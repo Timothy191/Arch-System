@@ -10,6 +10,13 @@ export const TIRE_POSITIONS = [
   'Rear Outer Right',
 ] as const;
 
+export const LOADER_TIRE_POSITIONS = [
+  'Front Left',
+  'Front Right',
+  'Rear Outer Left',
+  'Rear Outer Right',
+] as const;
+
 export const TIRE_ACTIVITY_MODES = ['replace', 'remove', 'install', 'inspect'] as const;
 export const TIRE_CONDITION_STATUSES = ['good', 'warning', 'critical'] as const;
 export const TIRE_REMOVED_OUTCOMES = ['inventory', 'scrapped'] as const;
@@ -83,7 +90,12 @@ export type VehicleLayoutKey =
   | 'Grader'
   | 'FuelBowser'
   | 'Waterbowser'
+  | 'Loader'
   | 'Compactor';
+
+export function getPositionsForLayout(layout: VehicleLayoutKey): readonly string[] {
+  return layout === 'Loader' ? LOADER_TIRE_POSITIONS : TIRE_POSITIONS;
+}
 
 export function isWheeledMachine(machine: {
   readonly machine_type: string;
@@ -105,6 +117,14 @@ export function resolveVehicleLayout(
   const haystack = `${machine?.machine_type ?? ''} ${machine?.name ?? ''}`.toLowerCase();
   if (haystack.includes('compactor') || haystack.includes('roller') || haystack.includes('ckn-')) {
     return 'Compactor';
+  }
+  if (
+    haystack.includes('loader') ||
+    haystack.includes('fel') ||
+    haystack.includes('front-end') ||
+    haystack.includes('wheel loader')
+  ) {
+    return 'Loader';
   }
   if (haystack.includes('grader')) return 'Grader';
   if (haystack.includes('water') || haystack.includes('wb-')) return 'Waterbowser';

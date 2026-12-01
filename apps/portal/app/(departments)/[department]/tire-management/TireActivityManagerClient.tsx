@@ -23,6 +23,7 @@ import { type TyreSwapFieldValues, TyreSwapTable } from './TyreSwapTable';
 import {
   CRITICAL_TREAD_DEPTH_MM,
   classifyTireActivityType,
+  getPositionsForLayout,
   isWheeledMachine,
   parseTireActivityNote,
   resolveVehicleLayout,
@@ -503,6 +504,7 @@ export function TireActivityManagerClient({
   const showsOff = mode === 'remove' || mode === 'replace';
   const showsOn = mode === 'replace' || mode === 'install';
   const vehicleLayout = resolveVehicleLayout(selectedMachine);
+  const availablePositions = useMemo(() => getPositionsForLayout(vehicleLayout), [vehicleLayout]);
 
   useEffect(() => {
     if (!installedAtPosition) {
@@ -529,12 +531,19 @@ export function TireActivityManagerClient({
   const handleMachineChange = (nextMachineId: string) => {
     setMachineId(nextMachineId);
     setMachineHours(resolveMachineHoursDefault(nextMachineId, machines, installedTires));
+    const nextMachine = machines.find((machine) => machine.id === nextMachineId) ?? null;
+    const nextLayout = resolveVehicleLayout(nextMachine);
+    const nextPositions = getPositionsForLayout(nextLayout);
     const firstOnMachine = installedTires.find(
       (tire) => tire.machine_id === nextMachineId && tire.position === position
     );
     const fallback = installedTires.find((tire) => tire.machine_id === nextMachineId);
     const target = firstOnMachine ?? fallback;
-    if (target?.position) setPosition(target.position);
+    if (target?.position && nextPositions.includes(target.position)) {
+      setPosition(target.position);
+    } else if (!nextPositions.includes(position)) {
+      setPosition(nextPositions[0] ?? TIRE_POSITIONS[0]);
+    }
   };
 
   const handlePositionChange = (nextPosition: string) => {
@@ -958,7 +967,7 @@ export function TireActivityManagerClient({
                 className={INPUT_CLASS}
                 required
               >
-                {TIRE_POSITIONS.map((tirePosition) => (
+                {availablePositions.map((tirePosition) => (
                   <option key={tirePosition} value={tirePosition}>
                     {tirePosition}
                   </option>

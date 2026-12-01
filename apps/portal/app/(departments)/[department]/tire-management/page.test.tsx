@@ -589,26 +589,77 @@ describe('WheelPositionDiagram', () => {
     }
   );
 
-  it('exclusively renders adjacent dual rear wheels and 2 side-view sets for RDT', () => {
+  it('aligns front and outer rear tyres, places OL/OR ahead of IL/IR, and renders 3 side-view sets for RDT', () => {
     render(<WheelPositionDiagram layout="RDT" value="Front Left" onChange={jest.fn()} />);
 
-    expect(screen.queryByTestId('plan-rear-divider')).not.toBeInTheDocument();
+    expect(screen.getByTestId('plan-rear-divider')).toBeInTheDocument();
+    expect(screen.getByTestId('plan-layout-badge')).toHaveTextContent('RDT (6 tyres)');
+    expect(screen.getAllByTestId('plan-view-wheel')).toHaveLength(6);
 
+    const flRect = screen.getByLabelText('Select Front Left wheel position').querySelector('rect');
+    const frRect = screen.getByLabelText('Select Front Right wheel position').querySelector('rect');
     const olRect = screen
       .getByLabelText('Select Rear Outer Left wheel position')
+      .querySelector('rect');
+    const orRect = screen
+      .getByLabelText('Select Rear Outer Right wheel position')
       .querySelector('rect');
     const ilRect = screen
       .getByLabelText('Select Rear Inner Left wheel position')
       .querySelector('rect');
+    const irRect = screen
+      .getByLabelText('Select Rear Inner Right wheel position')
+      .querySelector('rect');
 
-    expect(olRect?.getAttribute('y')).toBe(ilRect?.getAttribute('y'));
-    expect(Number(olRect?.getAttribute('x'))).toBeLessThan(Number(ilRect?.getAttribute('x')));
+    expect(flRect?.getAttribute('x')).toBe(olRect?.getAttribute('x'));
+    expect(frRect?.getAttribute('x')).toBe(orRect?.getAttribute('x'));
+    expect(Number(olRect?.getAttribute('y'))).toBeLessThan(Number(ilRect?.getAttribute('y')));
+    expect(Number(orRect?.getAttribute('y'))).toBeLessThan(Number(irRect?.getAttribute('y')));
+    expect(screen.getAllByTestId('side-view-wheel')).toHaveLength(3);
+  });
+
+  it('renders Front V configuration with exactly 4 tyres when Loader is selected', () => {
+    render(<WheelPositionDiagram machineType="Loader" value="Front Left" onChange={jest.fn()} />);
+
+    const planSvg = screen.getByLabelText('Vehicle wheel position plan view');
+    expect(planSvg).toHaveAttribute('data-layout', 'Loader');
+    expect(planSvg).toHaveAttribute('data-variant', 'front-v');
+    expect(screen.getByTestId('loader-front-v')).toBeInTheDocument();
+    expect(screen.getByTestId('plan-layout-badge')).toHaveTextContent('Loader · Front V (4 tyres)');
+    expect(screen.getAllByTestId('plan-view-wheel')).toHaveLength(4);
     expect(screen.getAllByTestId('side-view-wheel')).toHaveLength(2);
   });
 
   it('renders only 2 side-view wheel sets for Compactor', () => {
     render(<WheelPositionDiagram layout="Compactor" value="Front Left" onChange={jest.fn()} />);
     expect(screen.getAllByTestId('side-view-wheel')).toHaveLength(2);
+  });
+
+  it('dynamically updates wheel diagram and position options when switching between RDT and Loader', () => {
+    render(
+      <TireActivityManagerClient
+        todayStr="2026-12-01"
+        machines={[
+          { id: 'm-rdt', name: 'DT-01', machine_type: 'RDT', serial_number: 'SN-RDT' },
+          { id: 'm-ldr', name: 'FEL-01', machine_type: 'Loader', serial_number: 'SN-LDR' },
+        ]}
+        tires={[]}
+        recentActivities={[]}
+      />
+    );
+
+    const planSvg = screen.getByLabelText('Vehicle wheel position plan view');
+    expect(planSvg).toHaveAttribute('data-layout', 'RDT');
+    expect(screen.getAllByTestId('plan-view-wheel')).toHaveLength(6);
+    expect(screen.getAllByTestId('side-view-wheel')).toHaveLength(3);
+
+    fireEvent.change(screen.getByLabelText('Machine'), { target: { value: 'm-ldr' } });
+
+    expect(planSvg).toHaveAttribute('data-layout', 'Loader');
+    expect(planSvg).toHaveAttribute('data-variant', 'front-v');
+    expect(screen.getAllByTestId('plan-view-wheel')).toHaveLength(4);
+    expect(screen.getAllByTestId('side-view-wheel')).toHaveLength(2);
+    expect(screen.getByLabelText('Wheel Position').querySelectorAll('option')).toHaveLength(4);
   });
 });
 

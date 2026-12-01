@@ -3,7 +3,12 @@
 /* cspell:ignore Tyre Waterbowser */
 
 import { cn } from '@repo/ui/lib/utils';
-import { resolveVehicleLayout, TIRE_POSITIONS, type VehicleLayoutKey } from './tire-constants';
+import {
+  getPositionsForLayout,
+  resolveVehicleLayout,
+  type TIRE_POSITIONS,
+  type VehicleLayoutKey,
+} from './tire-constants';
 
 export interface WheelPositionDiagramProps {
   readonly layout?: VehicleLayoutKey;
@@ -21,15 +26,6 @@ type WheelCoordMap = Readonly<
   Record<(typeof TIRE_POSITIONS)[number], { x: number; y: number; glyph: string }>
 >;
 
-const RDT_TOP_WHEELS: WheelCoordMap = {
-  'Front Left': { x: 36, y: 54, glyph: 'FL' },
-  'Front Right': { x: 204, y: 54, glyph: 'FR' },
-  'Rear Outer Left': { x: 8, y: 190, glyph: 'OL' },
-  'Rear Inner Left': { x: 64, y: 190, glyph: 'IL' },
-  'Rear Inner Right': { x: 176, y: 190, glyph: 'IR' },
-  'Rear Outer Right': { x: 232, y: 190, glyph: 'OR' },
-};
-
 const STACKED_TOP_WHEELS: WheelCoordMap = {
   'Front Left': { x: 36, y: 38, glyph: 'FL' },
   'Front Right': { x: 204, y: 38, glyph: 'FR' },
@@ -39,35 +35,48 @@ const STACKED_TOP_WHEELS: WheelCoordMap = {
   'Rear Inner Right': { x: 204, y: 198, glyph: 'IR' },
 };
 
+const LOADER_TOP_WHEELS: Readonly<Record<string, { x: number; y: number; glyph: string }>> = {
+  'Front Left': { x: 36, y: 66, glyph: 'FL' },
+  'Front Right': { x: 204, y: 66, glyph: 'FR' },
+  'Rear Outer Left': { x: 36, y: 192, glyph: 'RL' },
+  'Rear Outer Right': { x: 204, y: 192, glyph: 'RR' },
+};
+
 const SIDE_WHEELS: Readonly<Record<VehicleLayoutKey, readonly number[]>> = {
   ADT: [58, 204, 260],
-  RDT: [64, 248],
+  RDT: [58, 204, 260],
   Grader: [58, 204, 260],
   FuelBowser: [58, 204, 260],
   Waterbowser: [58, 204, 260],
+  Loader: [64, 248],
   Compactor: [64, 248],
 };
 
 const LAYOUT_COPY: Readonly<Record<VehicleLayoutKey, { title: string; detail: string }>> = {
   ADT: {
     title: 'ADT · Articulated Dump Truck',
-    detail: '2 front tyres · 4 rear tyres in stacked tandem pairs (OL/OR above IL/IR)',
+    detail: '2 front tyres · 4 rear tyres in stacked tandem pairs (OL/OR ahead of IL/IR)',
   },
   RDT: {
     title: 'RDT · Rigid Dump Truck',
-    detail: '2 front tyres · 4 rear tyres in dual pairs, aligned in 2 side-view sets',
+    detail:
+      '2 front tyres · 4 rear tyres (OL/OR ahead of IL/IR), 1 front + 2 rear sets in side view',
   },
   Grader: {
     title: 'Grader · Motor Grader',
-    detail: '2 front tyres · 4 rear tyres in stacked tandem pairs (OL/OR above IL/IR)',
+    detail: '2 front tyres · 4 rear tyres in stacked tandem pairs (OL/OR ahead of IL/IR)',
   },
   FuelBowser: {
     title: 'Fuel Bowser · Service & Fuel Truck',
-    detail: '2 front tyres · 4 rear tyres in stacked tandem pairs (OL/OR above IL/IR)',
+    detail: '2 front tyres · 4 rear tyres in stacked tandem pairs (OL/OR ahead of IL/IR)',
   },
   Waterbowser: {
     title: 'Waterbowser · Water Spray Truck',
-    detail: '2 front tyres · 4 rear tyres in stacked tandem pairs (OL/OR above IL/IR)',
+    detail: '2 front tyres · 4 rear tyres in stacked tandem pairs (OL/OR ahead of IL/IR)',
+  },
+  Loader: {
+    title: 'Loader · Front V Wheel Loader',
+    detail: 'Front V configuration · 4 tyres total (2 front · 2 rear)',
   },
   Compactor: {
     title: 'Compactor · Roller Compactor',
@@ -90,8 +99,9 @@ export function WheelPositionDiagram({
   const sideWheels = SIDE_WHEELS[resolvedLayout] ?? SIDE_WHEELS.RDT;
   const copy = LAYOUT_COPY[resolvedLayout] ?? LAYOUT_COPY.RDT;
   const isCompactor = resolvedLayout === 'Compactor';
-  const isRdt = resolvedLayout === 'RDT';
-  const topWheels = isRdt ? RDT_TOP_WHEELS : STACKED_TOP_WHEELS;
+  const isLoader = resolvedLayout === 'Loader';
+  const positions = getPositionsForLayout(resolvedLayout);
+  const topWheels = isLoader ? LOADER_TOP_WHEELS : STACKED_TOP_WHEELS;
 
   const handleKeyDown = (event: React.KeyboardEvent<SVGGElement>, position: string) => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -108,47 +118,75 @@ export function WheelPositionDiagram({
           className
         )}
       >
-        <figcaption className="mb-2 font-semibold text-[11px] text-[var(--text-secondary)] uppercase tracking-wider">
-          Plan view · select a wheel
+        <figcaption className="mb-2 flex items-center justify-between gap-2 font-semibold text-[11px] text-[var(--text-secondary)] uppercase tracking-wider">
+          <span>Plan view · select a wheel</span>
+          <span
+            data-testid="plan-layout-badge"
+            className="rounded border border-[var(--accent-gold)]/40 bg-[var(--accent-gold)]/10 px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-heading)]"
+          >
+            {isLoader
+              ? `Loader · Front V (${positions.length} tyres)`
+              : `${resolvedLayout} (${positions.length} tyres)`}
+          </span>
         </figcaption>
         <svg
           viewBox="0 0 280 300"
           role="group"
           aria-label="Vehicle wheel position plan view"
           data-layout={resolvedLayout}
+          data-variant={isLoader ? 'front-v' : 'standard'}
           className="mx-auto h-64 w-auto"
         >
           <text
             x="140"
-            y={isRdt ? 24 : 22}
+            y="22"
             textAnchor="middle"
             className="fill-[var(--text-muted)] font-semibold text-[11px]"
           >
             FRONT
           </text>
-          {isRdt ? (
+          {isLoader ? (
             <>
+              <path
+                data-testid="loader-front-v"
+                d="M 56 36 L 140 54 L 224 36"
+                fill="none"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="stroke-[var(--accent-gold)]"
+              />
+              <line
+                data-testid="plan-rear-divider"
+                x1="20"
+                y1="146"
+                x2="260"
+                y2="146"
+                strokeWidth="1.5"
+                strokeDasharray="4 3"
+                className="stroke-[var(--accent-gold)]/60"
+              />
               <rect
                 x="48"
-                y="78"
+                y="84"
                 width="184"
                 height="12"
                 rx="3"
                 className="fill-[var(--text-muted)]/40"
               />
               <rect
-                x="20"
-                y="214"
-                width="240"
+                x="48"
+                y="210"
+                width="184"
                 height="12"
                 rx="3"
                 className="fill-[var(--text-muted)]/40"
               />
               <rect
                 x="132"
-                y="84"
+                y="90"
                 width="16"
-                height="136"
+                height="126"
                 rx="6"
                 className="fill-[var(--text-muted)]/25"
               />
@@ -199,13 +237,15 @@ export function WheelPositionDiagram({
               />
             </>
           )}
-          {TIRE_POSITIONS.map((position) => {
-            const wheel = topWheels[position];
+          {positions.map((position) => {
+            const wheel = topWheels[position as keyof typeof topWheels];
+            if (!wheel) return null;
             const isSelected = value === position;
             // Compactor renders plain wheel outlines with no tyre tread detailing
             return (
               <g
                 key={position}
+                data-testid="plan-view-wheel"
                 role="button"
                 tabIndex={0}
                 aria-pressed={isSelected}
@@ -247,7 +287,7 @@ export function WheelPositionDiagram({
           })}
           <text
             x="140"
-            y={isRdt ? 286 : 282}
+            y="282"
             textAnchor="middle"
             className="fill-[var(--text-muted)] font-semibold text-[11px]"
           >
