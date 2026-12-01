@@ -122,6 +122,11 @@ export const metadata: Metadata = {
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
   manifest: '/manifest.json',
+  // `./` resolves against the current route pathname, so every page emits a
+  // self-referencing canonical on the canonical origin (metadataBase).
+  alternates: {
+    canonical: './',
+  },
   // AGENT-TRACE: This is an authenticated industrial operations portal (SCADA telemetry,
   // employee records, shift closeout). Nothing here belongs in a search index. Enforced in
   // three places: this directive, `app/robots.ts`, and the `X-Robots-Tag` response header in
