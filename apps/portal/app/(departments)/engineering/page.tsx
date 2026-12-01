@@ -25,7 +25,7 @@ import {
 const MS_PER_DAY = 86_400_000;
 const HISTORY_WINDOW_DAYS = 30;
 const QUICK_LINK_CLASS =
-  'inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-1.5 font-medium text-[var(--text-heading)] text-xs transition-colors hover:border-[var(--border-emphasis)]';
+  'inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-1.5 font-medium text-[var(--text-heading)] text-xs transition-all hover:border-[var(--border-emphasis)] hover:bg-[var(--bg-tertiary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]/50 active:scale-[0.98]';
 
 async function safeQueryCount(fn: () => PromiseLike<{ count?: number | null }>): Promise<number> {
   try {
@@ -209,6 +209,13 @@ export default async function EngineeringDashboardPage() {
             <Link href="/engineering/machines" className={QUICK_LINK_CLASS}>
               <Cpu className="h-3.5 w-3.5 text-accent-green" aria-hidden="true" />
               Machine Panels
+            </Link>
+            <Link href="/engineering/tire-management" className={QUICK_LINK_CLASS}>
+              <EngineeringTireTreadIcon
+                className="h-3.5 w-3.5 text-accent-gold"
+                aria-hidden="true"
+              />
+              Tire Management
             </Link>
             <p className="ml-1 text-[var(--text-muted)] text-xs">
               {new Date().toLocaleDateString('en-US', {

@@ -149,6 +149,9 @@ describe('Engineering Department Route Module', () => {
 
       expect(screen.getByText('Engineering Hub')).toBeInTheDocument();
       expect(screen.getByText('FLEET HEALTH & TELEMETRY')).toBeInTheDocument();
+      const tireManagementLink = screen.getByRole('link', { name: 'Tire Management' });
+      expect(tireManagementLink).toHaveAttribute('href', '/engineering/tire-management');
+      expect(tireManagementLink.tagName).toBe('A');
       expect(screen.getByText('4')).toBeInTheDocument();
       expect(screen.getByText('7')).toBeInTheDocument();
       expect(screen.getByText('CAT 797F #12')).toBeInTheDocument();
