@@ -630,8 +630,16 @@ describe('WheelPositionDiagram', () => {
     expect(screen.getAllByTestId('side-view-wheel')).toHaveLength(2);
   });
 
-  it('renders only 2 side-view wheel sets for Compactor', () => {
-    render(<WheelPositionDiagram layout="Compactor" value="Front Left" onChange={jest.fn()} />);
+  it('renders front roller mechanism, omits mid-rear bar, and renders 2 rear tyres for Compactor', () => {
+    render(
+      <WheelPositionDiagram layout="Compactor" value="Rear Outer Left" onChange={jest.fn()} />
+    );
+
+    expect(screen.getByTestId('compactor-front-roller')).toBeInTheDocument();
+    expect(screen.getByTestId('plan-layout-badge')).toHaveTextContent(
+      'Compactor (1 roller · 2 tyres)'
+    );
+    expect(screen.getAllByTestId('plan-view-wheel')).toHaveLength(2);
     expect(screen.getAllByTestId('side-view-wheel')).toHaveLength(2);
   });
 
@@ -680,6 +688,19 @@ describe('TyreSwapTable', () => {
       screen.getByRole('table', { name: 'Tyre Off and Tyre On changeout table' })
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Tyre Off serial number')).toHaveValue('TIRE-001');
+
+    const offCells = Array.from(document.querySelectorAll('[data-column="tyre-off"]'));
+    const onCells = Array.from(document.querySelectorAll('[data-column="tyre-on"]'));
+    expect(offCells.length).toBeGreaterThan(1);
+    expect(onCells.length).toBeGreaterThan(1);
+    expect(offCells[0]).toHaveClass('bg-red-100/75');
+    for (const cell of offCells.slice(1)) {
+      expect(cell).toHaveClass('bg-red-50/80');
+    }
+    expect(onCells[0]).toHaveClass('bg-emerald-100/75');
+    for (const cell of onCells.slice(1)) {
+      expect(cell).toHaveClass('bg-emerald-50/80');
+    }
 
     fireEvent.change(screen.getByLabelText('Tyre Off tra'), { target: { value: '9' } });
     expect(onChange).toHaveBeenCalledWith('off', 'tra', '9');

@@ -35,9 +35,11 @@ export interface TyreSwapTableProps {
 const FIELD_INPUT_CLASS =
   'w-full rounded-md border border-[var(--border-default)] bg-white px-2 py-1.5 text-xs text-[var(--text-heading)] focus:border-[var(--accent-gold)] focus:outline-none disabled:bg-[var(--bg-secondary)] disabled:text-[var(--text-muted)] read-only:bg-[var(--bg-secondary)] read-only:text-[var(--text-secondary)]';
 const ROW_LABEL_CLASS =
-  'border-[var(--border-default)] border-b px-3 py-2 font-medium text-[var(--text-secondary)] text-xs';
-const CELL_CLASS = 'border-[var(--border-default)] border-b px-3 py-2 align-top';
-const GROUP_HEADER_CLASS = 'border-[var(--border-default)] border-b px-3 py-3 text-left align-top';
+  'border-[var(--text-muted)]/30 border-b-2 px-3 py-2 font-medium text-[var(--text-secondary)] text-xs';
+const CELL_CLASS = 'border-[var(--text-muted)]/30 border-b-2 border-l-2 px-3 py-2 align-top';
+const GROUP_HEADER_CLASS = 'border-[var(--text-muted)]/30 border-b-2 px-3 py-3 text-left align-top';
+const TYRE_OFF_COL_CLASS = 'bg-red-50/80';
+const TYRE_ON_COL_CLASS = 'bg-emerald-50/80';
 
 const FIELD_ROWS = [
   { key: 'serial', label: 'Serial Number', placeholder: 'TIRE-2026-041' },
@@ -138,7 +140,11 @@ export function TyreSwapTable({
                 Field
               </span>
             </th>
-            <th scope="col" className={cn(GROUP_HEADER_CLASS, 'bg-amber-500/[0.04]')}>
+            <th
+              scope="col"
+              data-column="tyre-off"
+              className={cn(GROUP_HEADER_CLASS, 'border-l-2 bg-red-100/75')}
+            >
               <div className="flex items-center gap-2">
                 <TyreArtwork variant="worn" className="h-9 w-9 shrink-0" />
                 <div>
@@ -151,7 +157,11 @@ export function TyreSwapTable({
                 </div>
               </div>
             </th>
-            <th scope="col" className={cn(GROUP_HEADER_CLASS, 'bg-emerald-500/[0.04]')}>
+            <th
+              scope="col"
+              data-column="tyre-on"
+              className={cn(GROUP_HEADER_CLASS, 'border-l-2 bg-emerald-100/75')}
+            >
               <div className="flex items-center gap-2">
                 <TyreArtwork variant="new" className="h-9 w-9 shrink-0" />
                 <div>
@@ -172,10 +182,16 @@ export function TyreSwapTable({
               <th scope="row" className={ROW_LABEL_CLASS}>
                 {field.label}
               </th>
-              <td className={cn(CELL_CLASS, !showOff && 'opacity-50')}>
+              <td
+                data-column="tyre-off"
+                className={cn(CELL_CLASS, TYRE_OFF_COL_CLASS, !showOff && 'opacity-50')}
+              >
                 {renderField('off', field)}
               </td>
-              <td className={cn(CELL_CLASS, !showOn && 'opacity-50')}>
+              <td
+                data-column="tyre-on"
+                className={cn(CELL_CLASS, TYRE_ON_COL_CLASS, !showOn && 'opacity-50')}
+              >
                 {renderField('on', field)}
               </td>
             </tr>
@@ -189,7 +205,7 @@ export function TyreSwapTable({
                 <th scope="row" className={ROW_LABEL_CLASS}>
                   {row.label}
                 </th>
-                <td className={CELL_CLASS}>
+                <td data-column="tyre-off" className={cn(CELL_CLASS, TYRE_OFF_COL_CLASS)}>
                   {row.side === 'off' ? (
                     <label className={cn(checkboxLabelClass(isChecked), !isActive && 'opacity-50')}>
                       <input
@@ -206,7 +222,7 @@ export function TyreSwapTable({
                     <span className={DISABLED_CELL_CLASS}>—</span>
                   )}
                 </td>
-                <td className={CELL_CLASS}>
+                <td data-column="tyre-on" className={cn(CELL_CLASS, TYRE_ON_COL_CLASS)}>
                   {row.side === 'on' ? (
                     <label className={cn(checkboxLabelClass(isChecked), !isActive && 'opacity-50')}>
                       <input

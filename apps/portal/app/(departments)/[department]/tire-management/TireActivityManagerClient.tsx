@@ -54,6 +54,7 @@ const FILTER_PILL_BASE = 'rounded-lg px-3 py-1.5 font-medium text-xs transition-
 const TH_CLASS =
   'px-3 py-2.5 font-semibold text-[var(--text-muted)] text-[11px] uppercase tracking-wider';
 const TD_CLASS = 'px-3 py-2.5 text-[var(--text-secondary)] text-xs';
+const FORM_GRID_SECTION_CLASS = 'rounded-xl border-2 border-[var(--text-muted)]/35 bg-white/75 p-4';
 
 const GOLD_SELECTED_CLASS =
   'gold-steel-border gold-steel-border-slim border-[var(--accent-gold)] bg-[var(--accent-gold)]/10 shadow-card-hover';
@@ -742,9 +743,19 @@ export function TireActivityManagerClient({
         collapsible
         data-testid="tire-activity-panel"
       >
-        <form onSubmit={handleSubmit} noValidate className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-            <div>
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          data-testid="tire-activity-form"
+          className="space-y-4"
+        >
+          <div
+            className={cn(
+              FORM_GRID_SECTION_CLASS,
+              'grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-0 lg:divide-x-2 lg:divide-[var(--text-muted)]/30'
+            )}
+          >
+            <div className="lg:pr-4">
               <span className={LABEL_CLASS}>Activity Type *</span>
               <ModeSelect
                 value={mode}
@@ -754,7 +765,7 @@ export function TireActivityManagerClient({
                 }}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 lg:pl-4">
               <div>
                 <label htmlFor="tire-action-date" className={LABEL_CLASS}>
                   Activity Date *
@@ -794,8 +805,13 @@ export function TireActivityManagerClient({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
-            <div className="space-y-4">
+          <div
+            className={cn(
+              FORM_GRID_SECTION_CLASS,
+              'grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] lg:gap-0 lg:divide-x-2 lg:divide-[var(--text-muted)]/30'
+            )}
+          >
+            <div className="space-y-4 lg:pr-4">
               <div>
                 <label htmlFor="tire-machine-select" className={LABEL_CLASS}>
                   Machine * <span className="normal-case tracking-normal">(wheeled only)</span>
@@ -842,7 +858,7 @@ export function TireActivityManagerClient({
 
             <div
               className={cn(
-                'rounded-xl border p-3',
+                'rounded-xl border p-3 lg:ml-4',
                 selectedMachine
                   ? cn(GOLD_SELECTED_CLASS, 'border')
                   : 'border-[var(--border-default)] bg-[var(--bg-secondary)]/60'
@@ -933,7 +949,7 @@ export function TireActivityManagerClient({
             </div>
           </div>
 
-          <div className="space-y-3">
+          <div className={cn(FORM_GRID_SECTION_CLASS, 'space-y-3')}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={LABEL_CLASS}>Wheel Position *</span>
               <div className="flex items-center gap-2">
@@ -993,14 +1009,14 @@ export function TireActivityManagerClient({
             onChange={handleSwapChange}
           />
 
-          <div>
+          <div className={FORM_GRID_SECTION_CLASS}>
             <label htmlFor="tire-reason-select" className={LABEL_CLASS}>
               Reason *
             </label>
             <TireReasonDropdown value={reason} onChange={setReason} />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-[var(--border-default)] border-t pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-[var(--text-muted)]/35 border-t-2 pt-4">
             <span className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
               <TyreArtwork variant="new" className="h-5 w-5" />
               Every submission writes an immutable tyre ledger entry.

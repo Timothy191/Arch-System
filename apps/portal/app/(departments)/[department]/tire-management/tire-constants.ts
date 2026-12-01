@@ -17,6 +17,8 @@ export const LOADER_TIRE_POSITIONS = [
   'Rear Outer Right',
 ] as const;
 
+export const COMPACTOR_TIRE_POSITIONS = ['Rear Outer Left', 'Rear Outer Right'] as const;
+
 export const TIRE_ACTIVITY_MODES = ['replace', 'remove', 'install', 'inspect'] as const;
 export const TIRE_CONDITION_STATUSES = ['good', 'warning', 'critical'] as const;
 export const TIRE_REMOVED_OUTCOMES = ['inventory', 'scrapped'] as const;
@@ -94,7 +96,9 @@ export type VehicleLayoutKey =
   | 'Compactor';
 
 export function getPositionsForLayout(layout: VehicleLayoutKey): readonly string[] {
-  return layout === 'Loader' ? LOADER_TIRE_POSITIONS : TIRE_POSITIONS;
+  if (layout === 'Loader') return LOADER_TIRE_POSITIONS;
+  if (layout === 'Compactor') return COMPACTOR_TIRE_POSITIONS;
+  return TIRE_POSITIONS;
 }
 
 export function isWheeledMachine(machine: {

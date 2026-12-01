@@ -42,6 +42,11 @@ const LOADER_TOP_WHEELS: Readonly<Record<string, { x: number; y: number; glyph: 
   'Rear Outer Right': { x: 204, y: 192, glyph: 'RR' },
 };
 
+const COMPACTOR_TOP_WHEELS: Readonly<Record<string, { x: number; y: number; glyph: string }>> = {
+  'Rear Outer Left': { x: 36, y: 188, glyph: 'RL' },
+  'Rear Outer Right': { x: 204, y: 188, glyph: 'RR' },
+};
+
 const SIDE_WHEELS: Readonly<Record<VehicleLayoutKey, readonly number[]>> = {
   ADT: [58, 204, 260],
   RDT: [58, 204, 260],
@@ -80,7 +85,7 @@ const LAYOUT_COPY: Readonly<Record<VehicleLayoutKey, { title: string; detail: st
   },
   Compactor: {
     title: 'Compactor · Roller Compactor',
-    detail: '2 front wheels · 4 rear wheels, aligned in 2 side-view sets',
+    detail: 'Front roller drum · 2 rear tyres, aligned in 2 side-view sets',
   },
 };
 
@@ -101,7 +106,11 @@ export function WheelPositionDiagram({
   const isCompactor = resolvedLayout === 'Compactor';
   const isLoader = resolvedLayout === 'Loader';
   const positions = getPositionsForLayout(resolvedLayout);
-  const topWheels = isLoader ? LOADER_TOP_WHEELS : STACKED_TOP_WHEELS;
+  const topWheels = isLoader
+    ? LOADER_TOP_WHEELS
+    : isCompactor
+      ? COMPACTOR_TOP_WHEELS
+      : STACKED_TOP_WHEELS;
 
   const handleKeyDown = (event: React.KeyboardEvent<SVGGElement>, position: string) => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -126,7 +135,9 @@ export function WheelPositionDiagram({
           >
             {isLoader
               ? `Loader · Front V (${positions.length} tyres)`
-              : `${resolvedLayout} (${positions.length} tyres)`}
+              : isCompactor
+                ? `Compactor (1 roller · ${positions.length} tyres)`
+                : `${resolvedLayout} (${positions.length} tyres)`}
           </span>
         </figcaption>
         <svg
@@ -189,6 +200,53 @@ export function WheelPositionDiagram({
                 height="126"
                 rx="6"
                 className="fill-[var(--text-muted)]/25"
+              />
+            </>
+          ) : isCompactor ? (
+            <>
+              <g data-testid="compactor-front-roller">
+                <rect
+                  x="100"
+                  y="36"
+                  width="80"
+                  height="60"
+                  rx="6"
+                  className="fill-[var(--bg-secondary)] stroke-2 stroke-[var(--accent-gold)]"
+                />
+                <text
+                  x="140"
+                  y="70"
+                  textAnchor="middle"
+                  className="pointer-events-none fill-[var(--text-heading)] font-semibold text-[10px] tracking-wider"
+                >
+                  ROLLER
+                </text>
+              </g>
+              <line
+                data-testid="plan-rear-divider"
+                x1="20"
+                y1="130"
+                x2="260"
+                y2="130"
+                strokeWidth="1.5"
+                strokeDasharray="4 3"
+                className="stroke-[var(--accent-gold)]/60"
+              />
+              <rect
+                x="132"
+                y="96"
+                width="16"
+                height="116"
+                rx="6"
+                className="fill-[var(--text-muted)]/25"
+              />
+              <rect
+                x="48"
+                y="206"
+                width="184"
+                height="12"
+                rx="3"
+                className="fill-[var(--text-muted)]/40"
               />
             </>
           ) : (
