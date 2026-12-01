@@ -103,7 +103,7 @@ export function useControlRoomSummary(deptId: string, today: string) {
           .eq('machine_operations.shift_date', today),
         supabase
           .from('hourly_loads')
-          .select('id', { count: 'exact', head: true })
+          .select('total_loads')
           .eq('department_id', deptId)
           .eq('load_date', today),
         supabase.from('machines').select('*', { count: 'exact', head: true }).eq('active', true),
@@ -128,7 +128,10 @@ export function useControlRoomSummary(deptId: string, today: string) {
       }
 
       const totalDelayHours = committedDelayHours + draftDelayHours;
-      const totalLoads = todayLoads.count ?? 0;
+      const totalLoads = (todayLoads.data ?? []).reduce(
+        (sum, row) => sum + (Number(row.total_loads) || 0),
+        0
+      );
       const machineCount = machines.count ?? 0;
 
       const currentHour = new Date().getHours();
