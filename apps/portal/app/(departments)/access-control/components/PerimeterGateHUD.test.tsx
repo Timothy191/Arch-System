@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom';
+import { useSupabaseRealtime } from '@repo/shared/hooks';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { type PerimeterGate, triggerGatePulse } from '../actions';
@@ -97,5 +98,47 @@ describe('PerimeterGateHUD', () => {
       );
       expect(toast.success).toHaveBeenCalledWith('Barrier pulsed successfully');
     });
+  });
+
+  it('renders golden-bordered status pills for telemetry and realtime status and matches site names on insert', () => {
+    (useSupabaseRealtime as jest.Mock).mockImplementationOnce(({ onInsert }) => {
+      mockOnInsertCallback = onInsert;
+      return {
+        status: 'CHANNEL_ERROR',
+        error: new Error('heartbeat timeout'),
+      };
+    });
+
+    const siteGates: PerimeterGate[] = [
+      {
+        id: 'BRAK-PIT',
+        name: 'Brakfontein Pit',
+        gateLocation: 'Brakfontein Pit',
+        type: 'boom_barrier',
+        zone: 'Registered Site • BRAK-PIT',
+        status: 'OFFLINE',
+        mode: 'Auto-Pulse',
+        cycleCountToday: 12,
+        lastEventTime: 'No recent activity',
+        lastEntityPassed: '—',
+        interlockActive: false,
+      },
+    ];
+
+    render(<PerimeterGateHUD initialGates={siteGates} />);
+
+    const offlinePill = screen.getByText('TELEMETRY OFFLINE');
+    expect(offlinePill.className).toContain('gold-steel-border');
+    expect(offlinePill.className).toContain('rounded-full');
+
+    const realtimeText = screen.getByText(/Realtime channel_error — heartbeat timeout/i);
+    const realtimePill = realtimeText.closest('div');
+    expect(realtimePill?.className).toContain('gold-steel-border');
+    expect(realtimePill?.className).toContain('rounded-full');
+
+    act(() => {
+      mockOnInsertCallback?.({ gate_location: 'Brakfontein Pit', badge_id: 'badge-99887766' });
+    });
+    expect(screen.getAllByText('13').length).toBeGreaterThanOrEqual(1);
   });
 });

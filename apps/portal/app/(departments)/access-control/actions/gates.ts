@@ -102,21 +102,121 @@ interface DbGateRow {
   last_heartbeat_at: string | null;
 }
 
+interface DbSiteRow {
+  id: string;
+  name: string;
+  site_code: string | null;
+  active: boolean | null;
+}
+
+function buildSiteGates(
+  sites: DbSiteRow[],
+  dbGates: DbGateRow[],
+  cycleCounts: Record<string, number>,
+  lastLogPerGate: Record<string, LastLogEntry>,
+  lastEntityNames: Record<string, string>,
+  nowMs: number
+): PerimeterGate[] {
+  return sites.map((site) => {
+    const code = (site.site_code?.trim() || site.id.slice(0, 8)).toUpperCase();
+    const siteNameLower = site.name.trim().toLowerCase();
+    const codeLower = code.toLowerCase();
+
+    const matchedGate = dbGates.find((g) => {
+      const gId = g.id.trim().toLowerCase();
+      const gName = g.name.trim().toLowerCase();
+      const gLoc = g.gate_location.trim().toLowerCase();
+      return gId === codeLower || gName === siteNameLower || gLoc === siteNameLower;
+    });
+
+    const candidateKeys = new Set<string>([siteNameLower, codeLower]);
+    if (matchedGate?.gate_location) {
+      candidateKeys.add(matchedGate.gate_location.trim().toLowerCase());
+    }
+
+    let count = 0;
+    let latestLog: LastLogEntry | undefined;
+    let latestEntityName: string | undefined;
+
+    for (const [loc, locCount] of Object.entries(cycleCounts)) {
+      if (candidateKeys.has(loc.trim().toLowerCase())) {
+        count += locCount;
+      }
+    }
+
+    for (const [loc, entry] of Object.entries(lastLogPerGate)) {
+      if (!candidateKeys.has(loc.trim().toLowerCase())) continue;
+      if (!latestLog || entry.scanned_at > latestLog.scanned_at) {
+        latestLog = entry;
+        latestEntityName = lastEntityNames[loc];
+      }
+    }
+
+    const lastEventTime = latestLog
+      ? formatRelativeTime(latestLog.scanned_at)
+      : 'No recent activity';
+    const lastEntityPassed = latestLog ? (latestEntityName ?? '—') : '—';
+
+    const heartbeatMs = matchedGate?.last_heartbeat_at
+      ? Date.parse(matchedGate.last_heartbeat_at)
+      : Number.NaN;
+    const hasLiveHeartbeat =
+      Number.isFinite(heartbeatMs) && nowMs - heartbeatMs <= HEARTBEAT_TTL_MS;
+
+    let status: PerimeterGate['status'];
+    if (matchedGate?.is_maintenance) {
+      status = 'MAINTENANCE';
+    } else if (!hasLiveHeartbeat) {
+      status = 'OFFLINE';
+    } else if (matchedGate?.interlock_active) {
+      status = 'INTERLOCK_ARMED';
+    } else {
+      status = 'ONLINE';
+    }
+
+    const rawType = matchedGate?.gate_type ?? 'BOOM_BARRIER';
+    const interlockActive = matchedGate?.interlock_active ?? false;
+
+    return {
+      id: code,
+      name: site.name,
+      gateLocation: site.name,
+      type: mapGateType(rawType),
+      zone: matchedGate?.zone ?? `Registered Site • ${code}`,
+      status,
+      mode: mapGateMode(rawType, interlockActive),
+      cycleCountToday: count,
+      lastEventTime,
+      lastEntityPassed,
+      interlockActive,
+    };
+  });
+}
+
 export async function getLivePerimeterGates(): Promise<PerimeterGate[]> {
   const { supabase, departmentId } = await assertAccessControlRole();
 
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
 
-  const gatesRes = await supabase
-    .from('perimeter_gates')
-    .select(
-      'id, name, gate_location, zone, gate_type, interlock_active, is_maintenance, last_heartbeat_at'
-    )
-    .order('id', { ascending: true })
-    .limit(50);
+  const [sitesRes, gatesRes] = await Promise.all([
+    supabase
+      .from('sites')
+      .select('id, name, site_code, active')
+      .eq('active', true)
+      .is('deleted_at', null)
+      .order('name', { ascending: true })
+      .limit(50),
+    supabase
+      .from('perimeter_gates')
+      .select(
+        'id, name, gate_location, zone, gate_type, interlock_active, is_maintenance, last_heartbeat_at'
+      )
+      .order('id', { ascending: true })
+      .limit(50),
+  ]);
 
-  if (gatesRes.error) {
+  if (sitesRes.error && gatesRes.error) {
     throw new DatabaseError('Failed to load perimeter gates telemetry', {
       operation: 'select',
       table: 'perimeter_gates',
@@ -124,8 +224,16 @@ export async function getLivePerimeterGates(): Promise<PerimeterGate[]> {
     });
   }
 
+  if (sitesRes.error) {
+    logger.warn({
+      event: 'sites_telemetry_fallback_to_gates',
+      error: sitesRes.error.message,
+    });
+  }
+
+  const dbSites = (sitesRes.data ?? []) as DbSiteRow[];
   const dbGates = (gatesRes.data ?? []) as DbGateRow[];
-  if (dbGates.length === 0) {
+  if (dbSites.length === 0 && dbGates.length === 0) {
     return [];
   }
 
@@ -217,6 +325,10 @@ export async function getLivePerimeterGates(): Promise<PerimeterGate[]> {
   }
 
   const nowMs = Date.now();
+  if (dbSites.length > 0) {
+    return buildSiteGates(dbSites, dbGates, cycleCounts, lastLogPerGate, lastEntityNames, nowMs);
+  }
+
   return dbGates.map((gate) => {
     const count = cycleCounts[gate.gate_location] ?? 0;
     const lastLog = lastLogPerGate[gate.gate_location];

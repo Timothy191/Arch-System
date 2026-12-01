@@ -16,6 +16,13 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { triggerGatePulse } from '../actions';
 
+const ACTION_PILL_BAR_CLASS =
+  'gold-steel-border gold-steel-border-slim flex w-full items-center gap-2 rounded-full border border-accent-gold/55 bg-[var(--material-ultra-thin)] p-1 shadow-2xs backdrop-blur-md lg:w-auto';
+const QUICK_ACTIONS_PILL_CLASS =
+  'gold-steel-border gold-steel-border-slim flex w-full items-center justify-center gap-1.5 rounded-full border border-accent-gold/50 bg-white px-3.5 py-1.5 font-bold text-[var(--text-heading)] text-xs shadow-2xs transition-all hover:border-accent-gold hover:text-[var(--accent-blue)] active:scale-95 lg:w-auto';
+const OVERRIDE_PILL_CLASS =
+  'gold-steel-border gold-steel-border-slim flex shrink-0 items-center gap-1.5 rounded-full border border-accent-gold/50 bg-amber-500/10 px-3.5 py-1.5 font-bold text-amber-800 text-xs transition-all hover:bg-amber-500 hover:text-white active:scale-95';
+
 const ACTION_ITEMS = [
   {
     href: '/access-control/access-logs',
@@ -93,7 +100,7 @@ export function QuickActionHub() {
         </div>
 
         {/* Right: Interactive Dropdown + Pulse Button */}
-        <div className="flex w-full items-center gap-2 lg:w-auto">
+        <div className={ACTION_PILL_BAR_CLASS}>
           {/* Dropdown for actions */}
           <div className="relative flex-1 lg:flex-none">
             <button
@@ -101,7 +108,7 @@ export function QuickActionHub() {
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
               aria-expanded={isDropdownOpen}
               aria-haspopup="menu"
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--accent-blue)]/30 bg-white px-3 py-1.5 font-bold text-[var(--text-heading)] text-xs shadow-2xs transition-all hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] active:scale-95 lg:w-auto"
+              className={QUICK_ACTIONS_PILL_CLASS}
             >
               <Zap className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
               <span>Quick Actions</span>
@@ -143,7 +150,7 @@ export function QuickActionHub() {
             type="button"
             onClick={handleFastGatePulse}
             disabled={pulseLoading}
-            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 font-bold text-amber-800 text-xs transition-all hover:bg-amber-500 hover:text-white active:scale-95"
+            className={OVERRIDE_PILL_CLASS}
           >
             <Zap className="h-3.5 w-3.5" />
             <span>{pulseLoading ? 'Logging...' : 'Log Gate Override'}</span>

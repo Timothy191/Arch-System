@@ -24,6 +24,10 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 const GRAPH_PANEL_CLASS =
   'gold-steel-border gold-steel-border-slim rounded-xl border border-accent-gold/55 bg-white p-4 shadow-2xs';
+const GOLD_STATUS_PILL_BASE =
+  'gold-steel-border gold-steel-border-slim inline-flex items-center gap-1.5 rounded-full border border-accent-gold/55 px-3 py-0.5 font-mono shadow-2xs backdrop-blur-md';
+const REALTIME_STATUS_PILL_CLASS =
+  'gold-steel-border gold-steel-border-slim inline-flex items-center gap-2 rounded-full border border-accent-gold/55 bg-[var(--material-ultra-thin)] px-3 py-1 font-mono text-[var(--text-secondary)] text-xs shadow-2xs backdrop-blur-md';
 
 interface PerimeterGateHUDProps {
   initialGates: PerimeterGate[];
@@ -42,13 +46,21 @@ export function PerimeterGateHUD({ initialGates }: PerimeterGateHUDProps) {
     event: 'INSERT',
     onInsert: useCallback((record: Record<string, unknown>) => {
       const gateLocation = record.gate_location as string | undefined;
-      const gateId = GATE_LOCATION_TO_ID[gateLocation ?? ''];
-      if (!gateId) return;
+      if (!gateLocation) return;
 
+      const mappedGateId = GATE_LOCATION_TO_ID[gateLocation];
+      const normalizedLoc = gateLocation.trim().toLowerCase();
       const badgeId = record.badge_id as string | undefined;
+
       setGates((current) =>
         current.map((g) => {
-          if (g.id !== gateId) return g;
+          const matchesMapped = mappedGateId && g.id === mappedGateId;
+          const matchesSite =
+            g.id.trim().toLowerCase() === normalizedLoc ||
+            g.name.trim().toLowerCase() === normalizedLoc ||
+            (g.gateLocation?.trim().toLowerCase() ?? '') === normalizedLoc;
+
+          if (!matchesMapped && !matchesSite) return g;
           return {
             ...g,
             cycleCountToday: g.cycleCountToday + 1,
@@ -125,7 +137,8 @@ export function PerimeterGateHUD({ initialGates }: PerimeterGateHUDProps) {
               <span>Perimeter Barriers &amp; Gate Telemetry HUD</span>
               <span
                 className={cn(
-                  'rounded px-2 py-0.5 font-mono font-semibold text-[11px]',
+                  GOLD_STATUS_PILL_BASE,
+                  'font-semibold text-[11px]',
                   perimeterStatusBadge.cls
                 )}
               >
@@ -139,7 +152,7 @@ export function PerimeterGateHUD({ initialGates }: PerimeterGateHUDProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 font-mono text-[var(--text-secondary)] text-xs">
+        <div className={REALTIME_STATUS_PILL_CLASS}>
           {isRealtimeConnected ? (
             <>
               <Activity className="h-3.5 w-3.5 animate-pulse text-emerald-500" />
@@ -369,7 +382,12 @@ export function PerimeterGateHUD({ initialGates }: PerimeterGateHUDProps) {
       </div>
 
       {/* Grid of Gates */}
-      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div
+        className={cn(
+          'grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3',
+          gates.length <= 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-5'
+        )}
+      >
         {gates.map((gate) => {
           const isPulsing = pulsingGateId === gate.id;
           const isArmed = gate.status === 'INTERLOCK_ARMED';
