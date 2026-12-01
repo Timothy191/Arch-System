@@ -5,13 +5,13 @@
 
 ## Coverage
 
-- Documented agent-content surfaces: **149/149** (100%).
+- Documented agent-content surfaces: **150/150** (100%).
 - Agent definitions: 19
 - Registry cards: 19
 - Skills: 26
 - Rules: 57
 - A2A schemas: 4
-- Hook scripts: 10
+- Hook scripts: 11
 
 ## Agents
 
@@ -152,6 +152,7 @@
 | `.qoder/hooks/code-intelligence-gate.sh` | — | no |
 | `.qoder/hooks/commit-guard.sh` | — | no |
 | `.qoder/hooks/lint-migration.sh` | — | no |
+| `.qoder/hooks/memory-autocommit.sh` | — | no |
 | `.qoder/hooks/protect-paths.sh` | — | no |
 
 ## Root Directives
