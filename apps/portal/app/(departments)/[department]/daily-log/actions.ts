@@ -3,6 +3,7 @@
 import { AuthError, DatabaseError, ForbiddenError, ValidationError } from '@repo/errors';
 import { cacheInvalidateTags } from '@repo/redis';
 import { createServerSupabaseClient } from '@repo/supabase/server';
+import { getOperationalToday } from '@repo/utils';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { triggerPluginHook } from '@/lib/plugins/consumers';
@@ -57,7 +58,7 @@ export async function createDailyLog(payload: CreateDailyLogPayload) {
 
   const { data: employee, error: employeeError } = await supabase
     .from('employees')
-    .select('role, department_id, accessible_departments')
+    .select('id, role, department_id, accessible_departments')
     .eq('auth_id', user.id)
     .single();
 
@@ -77,16 +78,21 @@ export async function createDailyLog(payload: CreateDailyLogPayload) {
   }
 
   const normalizedNotes = parsed.data.notes === '' ? null : parsed.data.notes;
+  const effectiveLogDate =
+    parsed.data.today ??
+    (typeof getOperationalToday === 'function' ? getOperationalToday() : undefined) ??
+    new Date().toISOString().slice(0, 10);
 
   const { data: logData, error } = await supabase
     .from('daily_logs')
     .insert({
       department_id: parsed.data.departmentId,
-      log_date: parsed.data.today,
+      log_date: effectiveLogDate,
       shift: parsed.data.shift,
       notes: normalizedNotes,
+      ...(employee.id ? { created_by: employee.id } : {}),
     })
-    .select('id')
+    .select('id, log_date')
     .single();
 
   if (error) {
@@ -98,10 +104,14 @@ export async function createDailyLog(payload: CreateDailyLogPayload) {
   }
 
   if (parsed.data.isProduction && logData) {
+    const dailyLogDate =
+      (logData as { id: string; log_date?: string }).log_date ?? effectiveLogDate;
     const { error: prodError } = await supabase.from('production_logs').insert({
       daily_log_id: logData.id,
+      daily_log_date: dailyLogDate,
       coal_tonnes: parsed.data.actualCoalTonnes ?? 0,
       waste_tonnes: parsed.data.actualWasteTonnes ?? 0,
+      ...(employee.id ? { created_by: employee.id } : {}),
     });
     if (prodError) {
       throw new DatabaseError('Saved daily log, but failed to save production metrics', {
@@ -112,15 +122,25 @@ export async function createDailyLog(payload: CreateDailyLogPayload) {
     }
   }
 
-  await cacheInvalidateTags(['table:daily_logs']);
+  await cacheInvalidateTags([
+    'table:daily_logs',
+    ...(parsed.data.isProduction ? ['table:production_logs'] : []),
+  ]);
   await triggerPluginHook('onLogCreated', {
     id: logData?.id,
     department_id: parsed.data.departmentId,
-    log_date: parsed.data.today,
+    log_date: effectiveLogDate,
     shift: parsed.data.shift,
     notes: normalizedNotes,
     is_production: parsed.data.isProduction ?? false,
   });
   revalidatePath('/');
+  if (parsed.data.isProduction) {
+    revalidatePath('/production');
+    revalidatePath('/production/history');
+    revalidatePath('/production/reports');
+    revalidatePath('/control-room');
+    revalidatePath('/hub');
+  }
   return { success: true, id: logData?.id };
 }

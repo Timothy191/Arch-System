@@ -165,6 +165,7 @@ export async function GET(req: Request): Promise<NextResponse> {
         success: true,
         canCertify,
         ...snapshot,
+        parallelDeploymentMetrics: snapshot.parallelDeploymentMetrics ?? null,
       },
       {
         status: HTTP_OK,

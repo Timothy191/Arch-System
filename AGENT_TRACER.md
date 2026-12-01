@@ -6,6 +6,15 @@
 
 <!-- cspell:ignore commandcode autohand Autohand styleguides EOVERRIDE PLAYWRIGHT_MISE_DIR btrim unevidenced fastapi agentsroom typegen fulcra uvx -->
 
+## [2026-12-01T18:40:00+02:00] - Parallel Multi-Agent Deployment Framework, 3-Layer Real Tests & Full Platform Sync
+
+- **Parallel Multi-Agent Deployment System (`@repo/agents` & `tools/scripts/parallel-agent-deploy.mjs`)**:
+  - Added `packages/agents/src/parallel-deployment.ts` (`decomposeTaskIntoSegments` with DAG cycle checks & automatic disjoint-path serialization, `allocateWorkerPool` with dynamic CPU/memory sizing & LPT least-loaded scheduling, `PathLockRegistry` atomic mutexes with `0` race violations, `SynchronizedCoordinator` event-driven handoffs with SHA-256 checksums, retry/failover isolation, `QualityGate` intermediate + cross-agent parity validation, and `runParallelScalabilityBenchmark`), plus zero-mock Jest suite (`packages/agents/src/parallel-deployment.test.ts`), CLI (`pnpm agent:parallel:benchmark`), and architecture runbook (`docs/architecture/parallel-multi-agent-deployment.md`).
+  - Integrated `ParallelDeploymentTelemetryPanel` into Quality Intelligence (`apps/portal/app/(departments)/control-room/quality-intelligence/`, `evidence-loader.ts`, and `/api/control-room/quality-intelligence`).
+- **3-Layer Real Verification & P0 Hardening Consolidation**:
+  - Replaced mock-heavy test builders in `apps/portal/lib/control-room-shift-report.test.ts` and `apps/portal/app/(departments)/[department]/shift-compilation/page.test.tsx` with real `@supabase/supabase-js` HTTP loopback (`apps/portal/test/helpers/local-postgrest-server.ts`) and real `ShiftCompilationPage`/`ShiftCompilationClient` rendering; added live TCP Redis + Cloud Supabase integration tests (`apps/portal/test/integration/p0-hardening.integration.test.ts`) and PostgreSQL 17 Docker replay (`packages/database/tests/p0-migrations-240-241-replay.mjs`).
+  - Extracted `persistChecklistReport` from `control-room/shift-closeout/page.tsx` to `control-room-shift-report.ts` (`audit:rsc` 0 violations), removed 4 dead exports (`knip`), updated `cspell.json`, pushed migrations `239`–`241` to Cloud Supabase, and aligned federated production URL to `https://plantcorarch.app`.
+
 ## [2026-11-27T12:16:00+02:00] - Engineering Tire Management & Breakdowns 18-Item Design Feedback Overhaul
 
 - **Design System Primitives (`@repo/ui` & `@repo/theme`)**:

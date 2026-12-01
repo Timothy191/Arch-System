@@ -195,6 +195,10 @@ export function useControlRoomSummary(deptId: string, today: string) {
     gcTime: QUERY_GC_TIME_MS,
     retry: shouldRetryQuery,
     retryDelay: calculateRetryDelay,
+    // AGENT-TRACE: Control Room KPIs must track live capture (loads, delays, SMR
+    // closeouts). Poll while the dashboard is visible; SCADA cards use Realtime CDC.
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   });
 }
 

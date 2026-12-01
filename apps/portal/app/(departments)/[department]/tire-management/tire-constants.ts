@@ -62,15 +62,6 @@ export const TIRE_MAKES = [
   'Other',
 ] as const;
 
-export const WHEELED_MACHINE_TYPES = [
-  'Dump Truck',
-  'Grader',
-  'Loader',
-  'Water Truck',
-  'Light Vehicle',
-  'Compactor',
-] as const;
-
 const WHEELED_TYPE_TOKENS = [
   'dump truck',
   'dumper',
@@ -170,7 +161,6 @@ export const TIRE_PROOF_ALLOWED_MIME = 'application/pdf';
 export const TIRE_PROOF_SIGNED_URL_TTL_SECONDS = 3600;
 
 export type TireActivityMode = (typeof TIRE_ACTIVITY_MODES)[number];
-export type TireConditionStatus = (typeof TIRE_CONDITION_STATUSES)[number];
 export type TireRemovedOutcome = (typeof TIRE_REMOVED_OUTCOMES)[number];
 export type TireActivityType = 'removal' | 'replacement' | 'installation' | 'inspection';
 

@@ -1,25 +1,32 @@
 /**
  * @jest-environment node
  */
-import { getShiftReport, submitShiftReport } from './control-room-shift-report';
+import { createServerSupabaseClient } from '@repo/supabase/server';
+import { createServiceRoleClient } from '@repo/supabase/service-role';
+import { AuthError } from '@/lib/errors/error-classes';
+import { LocalPostgrestServer } from '@/test/helpers/local-postgrest-server';
+import {
+  getShiftReport,
+  persistChecklistReport,
+  submitShiftReport,
+} from './control-room-shift-report';
+
+const server = new LocalPostgrestServer();
 
 jest.mock('@repo/supabase/server', () => ({
-  createServerSupabaseClient: jest.fn(),
+  createServerSupabaseClient: jest.fn(async () => server.createClient()),
 }));
 
 jest.mock('@repo/supabase/service-role', () => ({
-  createServiceRoleClient: jest.fn(),
+  createServiceRoleClient: jest.fn(() => server.createClient()),
 }));
 
-const mockLogAuditEvent = jest.fn();
-jest.mock('./audit', () => ({ logAuditEvent: (...args: unknown[]) => mockLogAuditEvent(...args) }));
-
-jest.mock('@/lib/errors/error-logger', () => ({ logError: jest.fn() }));
-
-const { createServerSupabaseClient } = jest.requireMock('@repo/supabase/server');
-const { createServiceRoleClient } = jest.requireMock('@repo/supabase/service-role');
-
-const DEPT_ID = '12345678-1234-4234-8234-1234567890ab';
+const DEPT_ID = '0f160914-d92e-45d9-9547-d3d1a11ef6a1';
+const OTHER_DEPT_ID = '00000000-0000-4000-8000-000000000099';
+const AUTH_USER_ID = '00000000-0000-4000-8000-0000000000a1';
+const AUTH_USER_2_ID = '00000000-0000-4000-8000-0000000000a2';
+const EMP_ID = '00000000-0000-4000-8000-0000000000e1';
+const EMP_2_ID = '00000000-0000-4000-8000-0000000000e2';
 const DATE = '2026-08-18';
 const SHIFT = 'day' as const;
 
@@ -39,193 +46,282 @@ const validInput = {
   supervisorSignature: null,
 };
 
-// Server client resolves a single terminal result per table (auth + reads).
-const serverResults: Record<string, { data: unknown; error: unknown }> = {};
-// Service client resolves from a per-table FIFO queue: the existing-lookup
-// (maybeSingle) consumes the first entry, the write (single) the second.
-const serviceQueues: Record<string, { data: unknown; error: unknown }[]> = {};
-const insertCalls: { table: string; args: unknown }[] = [];
-const updateCalls: { table: string; args: unknown }[] = [];
-
-function makeBuilder(table: string, resolve: () => { data: unknown; error: unknown }) {
-  const chain: Record<string, any> = {
-    select: jest.fn(() => chain),
-    eq: jest.fn(() => chain),
-    update: jest.fn((args: unknown) => {
-      updateCalls.push({ table, args });
-      return chain;
-    }),
-    insert: jest.fn((args: unknown) => {
-      insertCalls.push({ table, args });
-      return chain;
-    }),
-    maybeSingle: jest.fn(() => Promise.resolve(resolve())),
-    single: jest.fn(() => Promise.resolve(resolve())),
+function defaultEmployee(overrides: Record<string, unknown> = {}) {
+  return {
+    id: EMP_ID,
+    auth_id: AUTH_USER_ID,
+    role: 'operator',
+    department_id: DEPT_ID,
+    accessible_departments: [],
+    deleted_at: null,
+    ...overrides,
   };
-  return chain;
 }
 
-function mockServerClient(
-  overrides: { user?: unknown; employee?: unknown; report?: unknown } = {}
-) {
-  const { user = { id: 'user-1' }, employee = { id: 'emp-1' }, report = null } = overrides;
-  const builders: Record<string, ReturnType<typeof makeBuilder>> = {};
-  const from = jest.fn((table: string) => {
-    if (!builders[table]) {
-      builders[table] = makeBuilder(
-        table,
-        () => serverResults[table] ?? { data: null, error: null }
-      );
-    }
-    return builders[table];
+describe('control-room-shift-report (LocalPostgrestServer)', () => {
+  beforeAll(async () => {
+    await server.start();
   });
-  createServerSupabaseClient.mockResolvedValue({
-    auth: { getUser: jest.fn().mockResolvedValue({ data: { user }, error: null }) },
-    from,
-  });
-  // Wire per-table results for the server client.
-  serverResults.employees = { data: employee, error: null };
-  serverResults.control_room_shift_reports = { data: report, error: null };
-  return { from, builders };
-}
 
-function mockServiceClient(existing: unknown = null, writeResult: unknown = null) {
-  const builders: Record<string, ReturnType<typeof makeBuilder>> = {};
-  const from = jest.fn((table: string) => {
-    if (!builders[table]) {
-      builders[table] = makeBuilder(
-        table,
-        () => serviceQueues[table]?.shift() ?? { data: null, error: null }
-      );
-    }
-    return builders[table];
+  afterAll(async () => {
+    await server.stop();
   });
-  createServiceRoleClient.mockReturnValue({ from });
-  serviceQueues.control_room_shift_reports = [
-    { data: existing, error: null },
-    { data: writeResult, error: null },
-  ];
-  return { from, builders };
-}
 
-describe('submitShiftReport', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    delete serverResults.control_room_shift_reports;
-    delete serverResults.employees;
-    delete serviceQueues.control_room_shift_reports;
-    insertCalls.length = 0;
-    updateCalls.length = 0;
-  });
-
-  it('throws AuthError when user is not logged in', async () => {
-    mockServerClient({ user: null });
-    await expect(submitShiftReport(validInput)).rejects.toThrow('Unauthorized');
-  });
-
-  it('throws AuthError when employee record is missing', async () => {
-    mockServerClient({ employee: null });
-    await expect(submitShiftReport(validInput)).rejects.toThrow('Unauthorized');
-  });
-
-  it('inserts a new report when none exists for (dept, date, shift)', async () => {
-    mockServerClient();
-    mockServiceClient(null, { id: 'report-1' });
-
-    const result = await submitShiftReport(validInput);
-
-    expect(result).toEqual({ success: true, reportId: 'report-1' });
-    const insert = insertCalls.find((c) => c.table === 'control_room_shift_reports');
-    expect(insert).toBeDefined();
-    expect(insert!.args).toMatchObject({
-      department_id: DEPT_ID,
-      report_date: DATE,
-      shift_type: SHIFT,
-      operator_name: 'Jane Operator',
-      created_by: 'emp-1',
-    });
-    expect(updateCalls).toHaveLength(0);
-    expect(mockLogAuditEvent).toHaveBeenCalledWith({
-      action: 'insert',
-      tableName: 'control_room_shift_reports',
-      recordId: 'report-1',
-      departmentId: DEPT_ID,
+    server.reset({
+      user: { id: AUTH_USER_ID, email: 'jane.operator@plantcor.co.za' },
+      tables: {
+        employees: [defaultEmployee()],
+        control_room_shift_reports: [],
+        audit_logs: [],
+      },
     });
   });
 
-  it('updates the existing report in place, preserving created_by', async () => {
-    mockServerClient();
-    mockServiceClient({ id: 'report-1' }, { id: 'report-1' });
+  describe('submitShiftReport', () => {
+    it('throws AuthError when user is not logged in', async () => {
+      server.reset({
+        user: null,
+        tables: {
+          employees: [defaultEmployee()],
+          control_room_shift_reports: [],
+          audit_logs: [],
+        },
+      });
 
-    const result = await submitShiftReport(validInput);
-
-    expect(result).toEqual({ success: true, reportId: 'report-1' });
-    const update = updateCalls.find((c) => c.table === 'control_room_shift_reports');
-    expect(update).toBeDefined();
-    // created_by must NOT be in the update payload — original author preserved.
-    expect(update!.args).not.toHaveProperty('created_by');
-    expect(insertCalls).toHaveLength(0);
-    expect(mockLogAuditEvent).toHaveBeenCalledWith({
-      action: 'update',
-      tableName: 'control_room_shift_reports',
-      recordId: 'report-1',
-      departmentId: DEPT_ID,
+      await expect(submitShiftReport(validInput)).rejects.toBeInstanceOf(AuthError);
+      await expect(submitShiftReport(validInput)).rejects.toThrow('Unauthorized');
+      expect(server.tables.control_room_shift_reports).toHaveLength(0);
+      expect(server.tables.audit_logs).toHaveLength(0);
     });
-  });
 
-  it('rejects invalid input at the boundary', async () => {
-    mockServerClient();
-    await expect(submitShiftReport({ ...validInput, systemUptimePercent: 150 })).rejects.toThrow();
-    expect(createServiceRoleClient).not.toHaveBeenCalled();
-  });
-});
+    it('throws AuthError when employee record is missing', async () => {
+      server.reset({
+        user: { id: AUTH_USER_ID },
+        tables: {
+          employees: [],
+          control_room_shift_reports: [],
+          audit_logs: [],
+        },
+      });
 
-describe('getShiftReport', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    delete serverResults.control_room_shift_reports;
-    delete serverResults.employees;
-    delete serviceQueues.control_room_shift_reports;
-  });
+      await expect(submitShiftReport(validInput)).rejects.toBeInstanceOf(AuthError);
+      await expect(submitShiftReport(validInput)).rejects.toThrow('Unauthorized');
+      expect(server.tables.control_room_shift_reports).toHaveLength(0);
+    });
 
-  it('returns null when no report exists', async () => {
-    mockServerClient({ report: null });
-    await expect(getShiftReport(DEPT_ID, DATE, SHIFT)).resolves.toBeNull();
-  });
+    it('inserts a new report and persists a real audit_logs row via HTTP PostgREST', async () => {
+      const result = await submitShiftReport(validInput);
 
-  it('maps a stored report to the camelCase record shape', async () => {
-    mockServerClient({
-      report: {
-        id: 'report-1',
+      expect(result).toEqual({ success: true, reportId: expect.any(String) });
+      expect(createServerSupabaseClient).toHaveBeenCalled();
+      expect(createServiceRoleClient).toHaveBeenCalled();
+
+      expect(server.tables.control_room_shift_reports).toHaveLength(1);
+      expect(server.tables.control_room_shift_reports[0]).toMatchObject({
+        id: result.reportId,
         department_id: DEPT_ID,
         report_date: DATE,
         shift_type: SHIFT,
         operator_name: 'Jane Operator',
-        alarm_response_avg_seconds: 42,
-        incident_ack_avg_seconds: 18,
-        system_uptime_percent: 99.98,
-        missed_incidents_count: 0,
         summary_notes: 'Quiet shift',
-        checklist_items: [],
-        completed_checklist_count: 8,
-        total_checklist_count: 8,
-        supervisor_signature: null,
-        created_at: '2026-08-18T06:00:00Z',
-        updated_at: '2026-08-18T06:00:00Z',
-      },
+        created_by: EMP_ID,
+      });
+
+      expect(server.tables.audit_logs).toHaveLength(1);
+      expect(server.tables.audit_logs[0]).toMatchObject({
+        action: 'insert',
+        table_name: 'control_room_shift_reports',
+        record_id: result.reportId,
+        performed_by: EMP_ID,
+        department_id: DEPT_ID,
+      });
     });
 
-    const result = await getShiftReport(DEPT_ID, DATE, SHIFT);
+    it('updates the existing report in place while preserving original created_by', async () => {
+      const existingReportId = '00000000-0000-4000-8000-000000000101';
+      server.reset({
+        user: { id: AUTH_USER_2_ID, email: 'supervisor@plantcor.co.za' },
+        tables: {
+          employees: [
+            defaultEmployee({ id: EMP_ID, auth_id: AUTH_USER_ID }),
+            defaultEmployee({ id: EMP_2_ID, auth_id: AUTH_USER_2_ID, role: 'supervisor' }),
+          ],
+          control_room_shift_reports: [
+            {
+              id: existingReportId,
+              department_id: DEPT_ID,
+              report_date: DATE,
+              shift_type: SHIFT,
+              operator_name: 'Jane Operator',
+              alarm_response_avg_seconds: 42,
+              incident_ack_avg_seconds: 18,
+              system_uptime_percent: 99.98,
+              missed_incidents_count: 0,
+              summary_notes: 'Initial notes',
+              checklist_items: [],
+              completed_checklist_count: 8,
+              total_checklist_count: 8,
+              supervisor_signature: null,
+              created_by: EMP_ID,
+              created_at: '2026-08-18T06:00:00Z',
+              updated_at: '2026-08-18T06:00:00Z',
+            },
+          ],
+          audit_logs: [],
+        },
+      });
 
-    expect(result).toMatchObject({
-      id: 'report-1',
-      departmentId: DEPT_ID,
-      date: DATE,
-      shift: SHIFT,
-      operatorName: 'Jane Operator',
-      alarmResponseAvgSeconds: 42,
-      systemUptimePercent: 99.98,
-      checklistItems: [],
+      const result = await submitShiftReport({
+        ...validInput,
+        operatorName: 'Supervisor Two',
+        summaryNotes: 'Updated notes before lock',
+      });
+
+      expect(result).toEqual({ success: true, reportId: existingReportId });
+      expect(server.tables.control_room_shift_reports).toHaveLength(1);
+      expect(server.tables.control_room_shift_reports[0]).toMatchObject({
+        id: existingReportId,
+        operator_name: 'Supervisor Two',
+        summary_notes: 'Updated notes before lock',
+        // Original author must be preserved across revisions
+        created_by: EMP_ID,
+      });
+
+      expect(server.tables.audit_logs).toHaveLength(1);
+      expect(server.tables.audit_logs[0]).toMatchObject({
+        action: 'update',
+        table_name: 'control_room_shift_reports',
+        record_id: existingReportId,
+        performed_by: EMP_2_ID,
+        department_id: DEPT_ID,
+      });
+    });
+
+    it('rejects invalid input at the Zod boundary before touching the database', async () => {
+      await expect(
+        submitShiftReport({ ...validInput, systemUptimePercent: 150 })
+      ).rejects.toThrow();
+
+      expect(createServiceRoleClient).not.toHaveBeenCalled();
+      expect(server.tables.control_room_shift_reports).toHaveLength(0);
+      expect(server.tables.audit_logs).toHaveLength(0);
+    });
+
+    it('throws AuthError when employee role is viewer', async () => {
+      server.reset({
+        user: { id: AUTH_USER_ID },
+        tables: {
+          employees: [defaultEmployee({ role: 'viewer' })],
+          control_room_shift_reports: [],
+          audit_logs: [],
+        },
+      });
+
+      await expect(submitShiftReport(validInput)).rejects.toBeInstanceOf(AuthError);
+      await expect(submitShiftReport(validInput)).rejects.toThrow('Forbidden: role cannot submit');
+      expect(createServiceRoleClient).not.toHaveBeenCalled();
+      expect(server.tables.control_room_shift_reports).toHaveLength(0);
+    });
+
+    it('throws AuthError when non-admin employee lacks department access', async () => {
+      server.reset({
+        user: { id: AUTH_USER_ID },
+        tables: {
+          employees: [
+            defaultEmployee({
+              role: 'operator',
+              department_id: OTHER_DEPT_ID,
+              accessible_departments: [],
+            }),
+          ],
+          control_room_shift_reports: [],
+          audit_logs: [],
+        },
+      });
+
+      await expect(submitShiftReport(validInput)).rejects.toBeInstanceOf(AuthError);
+      await expect(submitShiftReport(validInput)).rejects.toThrow(
+        'Forbidden: department access denied'
+      );
+      expect(createServiceRoleClient).not.toHaveBeenCalled();
+      expect(server.tables.control_room_shift_reports).toHaveLength(0);
+    });
+
+    it('persists checklist report via persistChecklistReport server action wrapper', async () => {
+      await expect(persistChecklistReport(validInput)).resolves.toBeUndefined();
+
+      expect(server.tables.control_room_shift_reports).toHaveLength(1);
+      expect(server.tables.audit_logs).toHaveLength(1);
+      expect(server.tables.audit_logs[0]).toMatchObject({
+        action: 'insert',
+        table_name: 'control_room_shift_reports',
+      });
+    });
+  });
+
+  describe('getShiftReport', () => {
+    it('throws AuthError when user is not logged in', async () => {
+      server.reset({ user: null, tables: { control_room_shift_reports: [] } });
+
+      await expect(getShiftReport(DEPT_ID, DATE, SHIFT)).rejects.toBeInstanceOf(AuthError);
+      await expect(getShiftReport(DEPT_ID, DATE, SHIFT)).rejects.toThrow('Unauthorized');
+    });
+
+    it('returns null when no report exists', async () => {
+      await expect(getShiftReport(DEPT_ID, DATE, SHIFT)).resolves.toBeNull();
+    });
+
+    it('maps a stored report to the camelCase record shape', async () => {
+      const reportId = '00000000-0000-4000-8000-000000000202';
+      server.reset({
+        user: { id: AUTH_USER_ID },
+        tables: {
+          employees: [defaultEmployee()],
+          control_room_shift_reports: [
+            {
+              id: reportId,
+              department_id: DEPT_ID,
+              report_date: DATE,
+              shift_type: SHIFT,
+              operator_name: 'Jane Operator',
+              alarm_response_avg_seconds: '42',
+              incident_ack_avg_seconds: '18',
+              system_uptime_percent: '99.98',
+              missed_incidents_count: 0,
+              summary_notes: 'Quiet shift',
+              checklist_items: [],
+              completed_checklist_count: 8,
+              total_checklist_count: 8,
+              supervisor_signature: null,
+              created_at: '2026-08-18T06:00:00Z',
+              updated_at: '2026-08-18T06:00:00Z',
+            },
+          ],
+        },
+      });
+
+      const result = await getShiftReport(DEPT_ID, DATE, SHIFT);
+
+      expect(result).toMatchObject({
+        id: reportId,
+        departmentId: DEPT_ID,
+        date: DATE,
+        shift: SHIFT,
+        operatorName: 'Jane Operator',
+        alarmResponseAvgSeconds: 42,
+        incidentAckAvgSeconds: 18,
+        systemUptimePercent: 99.98,
+        missedIncidentsCount: 0,
+        summaryNotes: 'Quiet shift',
+        checklistItems: [],
+        completedChecklistCount: 8,
+        totalChecklistCount: 8,
+        supervisorSignature: null,
+        createdAt: '2026-08-18T06:00:00Z',
+        updatedAt: '2026-08-18T06:00:00Z',
+      });
     });
   });
 });

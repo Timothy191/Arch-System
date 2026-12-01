@@ -78,12 +78,10 @@ export function usePitConnectivity(options: UsePitConnectivityOptions = {}) {
     onStatusChange,
   } = options;
 
-  const [status, setStatus] = useState<PitConnectivityStatus>(() => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      return 'offline';
-    }
-    return 'online';
-  });
+  // AGENT-TRACE: Node >= 21 exposes a partial `navigator` global without `onLine`,
+  // so SSR must not derive status from it (server rendered Offline, client Connected
+  // → hydration mismatch). Start from a deterministic snapshot and reconcile on mount.
+  const [status, setStatus] = useState<PitConnectivityStatus>('online');
 
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [lastOnlineAt, setLastOnlineAt] = useState<Date | null>(() => new Date());

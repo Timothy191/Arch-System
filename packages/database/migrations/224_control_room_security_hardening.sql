@@ -484,7 +484,7 @@ CREATE POLICY "production_monthly_targets_write_authorized"
       WHERE e.auth_id = (SELECT auth.uid())
         AND e.deleted_at IS NULL
         AND e.role IN ('admin', 'supervisor', 'control_room_operator')
-        AND d.slug IN ('production', 'control-room', 'drilling')
+        AND d.name IN ('production', 'control-room', 'drilling')
     )
   )
   WITH CHECK (
@@ -499,7 +499,7 @@ CREATE POLICY "production_monthly_targets_write_authorized"
       WHERE e.auth_id = (SELECT auth.uid())
         AND e.deleted_at IS NULL
         AND e.role IN ('admin', 'supervisor', 'control_room_operator')
-        AND d.slug IN ('production', 'control-room', 'drilling')
+        AND d.name IN ('production', 'control-room', 'drilling')
     )
   );
 
@@ -516,7 +516,7 @@ CREATE POLICY "outbox_insert_authenticated"
     OR EXISTS (
       SELECT 1
       FROM public.employees e
-      JOIN public.departments d ON d.slug = 'control-room'
+      JOIN public.departments d ON d.name = 'control-room'
       WHERE e.auth_id = (SELECT auth.uid())
         AND e.deleted_at IS NULL
         AND e.role IN ('admin', 'supervisor', 'operator', 'control_room_operator')

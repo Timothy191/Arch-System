@@ -7,6 +7,7 @@ export * from './harness-engine';
 export * from './langfuse';
 export * from './memory';
 export * from './openrouter';
+export * from './parallel-deployment';
 export * from './prompt-envelope';
 export * from './quality-gate';
 export * from './reflection-engine';

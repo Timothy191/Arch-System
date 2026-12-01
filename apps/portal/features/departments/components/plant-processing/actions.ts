@@ -420,7 +420,7 @@ export async function savePlantHourlySheetAction(
           },
           { onConflict: 'department_id,log_date,shift' }
         )
-        .select('id')
+        .select('id, log_date')
         .maybeSingle();
 
       if (dailyLogError) {
@@ -435,6 +435,10 @@ export async function savePlantHourlySheetAction(
       if (dailyLogId) {
         const { error: prodLogError } = await supabase.from('production_logs').insert({
           daily_log_id: dailyLogId,
+          daily_log_date:
+            (logData as { id?: string; log_date?: string } | null)?.log_date ?? input.date,
+          created_by: employeeId,
+          updated_by: employeeId,
           coal_tonnes: totalCleanCoal,
           waste_tonnes: totalDiscard,
         });
@@ -632,16 +636,6 @@ export async function logPlantDelayAction(
 export async function quickAddPlantEquipmentAction(
   input: QuickAddPlantEquipmentInput
 ): Promise<{ success: boolean; equipmentName: string; message: string }> {
-  const parsed = quickAddPlantEquipmentSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      success: false,
-      equipmentName: '',
-      message: parsed.error.issues[0]?.message || 'Equipment name is required.',
-    };
-  }
-  const equipmentName = parsed.data.name;
-
   const supabase = await createServerSupabaseClient();
   // PERF: getAuthenticatedEmployee already verifies the user via auth.getUser();
   // a separate getUser() call doubled the Auth round-trip on every action.
@@ -651,10 +645,20 @@ export async function quickAddPlantEquipmentAction(
   if (!user || !authContext?.employee) {
     return {
       success: false,
-      equipmentName,
+      equipmentName: '',
       message: 'Unauthorized: valid session required.',
     };
   }
+
+  const parsed = quickAddPlantEquipmentSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      equipmentName: '',
+      message: parsed.error.issues[0]?.message || 'Equipment name is required.',
+    };
+  }
+  const equipmentName = parsed.data.name;
 
   try {
     const { data: deptRow } = await supabase

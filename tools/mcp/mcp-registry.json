@@ -159,6 +159,34 @@
         "GRAFANA_URL": "${GRAFANA_URL:-http://127.0.0.1:3005}",
         "GRAFANA_API_KEY": "${GRAFANA_API_KEY}"
       }
+    },
+    "agent-lsp": {
+      "name": "agent-lsp",
+      "description": "Multi-language LSP-to-MCP bridge (TypeScript, JavaScript, JSON, CSS, Tailwind CSS, HTML, YAML, Markdown, Bash, SQL, Dockerfile, Python, Rust, Go, Lua, C/C++, Biome)",
+      "required": false,
+      "category": "developer_tools",
+      "type": "stdio",
+      "command": "${HOME}/.local/bin/agent-lsp",
+      "args": ["--merge-config", "${REPO_ROOT}/.agents/lsp-config.json"]
+    },
+    "next-devtools": {
+      "name": "next-devtools",
+      "description": "Official Vercel Next.js 16+ DevTools MCP connector for live runtime errors, routes, and logs",
+      "required": false,
+      "category": "developer_tools",
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "next-devtools-mcp@latest"],
+      "cwd": "/tmp"
+    },
+    "fallow": {
+      "name": "fallow",
+      "description": "Fallow MIT codebase intelligence MCP server (dead code, complexity, duplication, architecture, health)",
+      "required": false,
+      "category": "developer_tools",
+      "type": "stdio",
+      "command": "${REPO_ROOT}/node_modules/.bin/fallow-mcp",
+      "args": []
     }
   }
 }

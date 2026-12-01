@@ -56,7 +56,7 @@ export async function submitShiftReport(
 
   const { data: employee } = await supabase
     .from('employees')
-    .select('id')
+    .select('id, role, department_id, accessible_departments')
     .eq('auth_id', user.id)
     .maybeSingle();
   if (!employee) {
@@ -67,6 +67,24 @@ export async function submitShiftReport(
 
   // AGENT-TRACE: Validate the full report payload at the boundary after authenticating caller
   const validated = controlRoomShiftReportSchema.parse(input);
+
+  // AGENT-TRACE: Authorization parity with POST /api/control-room/shift-closeout —
+  // the service-role write below bypasses RLS, so role and department access must
+  // be enforced here or any employee could file a report into any department.
+  if (!['admin', 'operator', 'supervisor'].includes(employee.role)) {
+    throw new AuthError('Forbidden: role cannot submit shift reports', {
+      context: { operation: 'submitShiftReport', role: employee.role },
+    });
+  }
+  if (
+    employee.role !== 'admin' &&
+    employee.department_id !== validated.departmentId &&
+    !employee.accessible_departments?.includes(validated.departmentId)
+  ) {
+    throw new AuthError('Forbidden: department access denied', {
+      context: { operation: 'submitShiftReport', departmentId: validated.departmentId },
+    });
+  }
 
   const serviceClient = createServiceRoleClient();
 
@@ -235,4 +253,11 @@ export async function autoSaveShiftReportDraft(
     });
     return { success: false, error: 'Failed to auto-save draft' };
   }
+}
+
+/**
+ * Persist control room shift closeout checklist confirmation via Server Action.
+ */
+export async function persistChecklistReport(report: ControlRoomShiftReportInput): Promise<void> {
+  await submitShiftReport(report);
 }

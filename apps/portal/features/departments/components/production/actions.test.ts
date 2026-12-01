@@ -41,6 +41,10 @@ jest.mock('@repo/supabase/server', () => ({
   createServerSupabaseClient: jest.fn(),
 }));
 
+jest.mock('@/lib/dept-registry', () => ({
+  getDeptId: jest.fn(async (slug: string) => (slug === 'production' ? 'uuid-prod' : null)),
+}));
+
 function makeSupabaseQuery(result: { data: unknown; error?: unknown } = { data: [], error: null }) {
   const query: Record<string, jest.Mock | ((r: (v: unknown) => unknown) => Promise<unknown>)> = {};
   for (const method of [
@@ -426,5 +430,160 @@ describe('production/actions.ts', () => {
     expect(perf.foremanSummary.totalCombinedDelayHours).toBe(2);
     expect(perf.foremanSummary.handoverNotes[0]).toContain('Clean coal seam exposure');
     expect(perf.delayGroups.find((g) => g.key === 'engineering')?.delayHours).toBe(1.5);
+  });
+
+  it('closes empty-array dept bypass on saveProductionPlatformTargets and enforces authz + Zod on upsertMonthlyProductionTarget', async () => {
+    (createServerSupabaseClient as jest.Mock).mockResolvedValue({
+      from: jest.fn(() => makeSupabaseQuery({ data: null, error: null })),
+    });
+
+    (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
+      user: { id: 'user-empty-dept' },
+      employee: {
+        id: 'emp-empty',
+        role: 'supervisor',
+        department_id: '',
+        accessible_departments: [],
+      },
+    });
+    await expect(
+      saveProductionPlatformTargets(DEFAULT_PRODUCTION_PLATFORM_TARGETS)
+    ).rejects.toThrow('Insufficient department access to modify production targets');
+
+    (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
+      user: { id: 'user-viewer' },
+      employee: {
+        id: 'emp-viewer',
+        role: 'viewer',
+        department_id: 'uuid-prod',
+        accessible_departments: ['production'],
+      },
+    });
+    await expect(
+      upsertMonthlyProductionTarget({
+        target_month: '2026-11',
+        coal_target_tonnes: 1000,
+        waste_target_tonnes: 2000,
+        bcm_target: 1500,
+      })
+    ).rejects.toThrow(/not permitted/i);
+
+    (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
+      user: { id: 'user-other-dept' },
+      employee: {
+        id: 'emp-other',
+        role: 'supervisor',
+        department_id: 'uuid-hr',
+        accessible_departments: ['hr'],
+      },
+    });
+    await expect(
+      upsertMonthlyProductionTarget({
+        target_month: '2026-11',
+        coal_target_tonnes: 1000,
+        waste_target_tonnes: 2000,
+        bcm_target: 1500,
+      })
+    ).rejects.toThrow('Insufficient department access to modify production targets');
+
+    (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
+      user: { id: 'user-uuid-sup' },
+      employee: {
+        id: 'emp-uuid',
+        role: 'supervisor',
+        department_id: 'uuid-prod',
+        accessible_departments: [],
+      },
+    });
+    await expect(
+      upsertMonthlyProductionTarget({
+        target_month: '2026/11',
+        coal_target_tonnes: 1000,
+        waste_target_tonnes: 2000,
+        bcm_target: 1500,
+      })
+    ).rejects.toThrow(/YYYY-MM/i);
+
+    (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
+      user: { id: 'user-uuid-sup' },
+      employee: {
+        id: 'emp-uuid',
+        role: 'supervisor',
+        department_id: 'uuid-prod',
+        accessible_departments: [],
+      },
+    });
+    const ok = await upsertMonthlyProductionTarget({
+      target_month: '2026-11',
+      coal_target_tonnes: 0,
+      waste_target_tonnes: 0,
+      bcm_target: 5000,
+      notes: 'Zero coal maintenance shutdown',
+    });
+    expect(ok.coal_target_tonnes).toBe(0);
+    expect(ok.waste_target_tonnes).toBe(0);
+    expect(ok.bcm_target).toBe(5000);
+  });
+
+  it('preserves explicit 0 targets and avoids synthetic coal/waste fabrication when production_logs is empty', async () => {
+    (createServerSupabaseClient as jest.Mock).mockResolvedValue({
+      from: jest.fn((table: string) => {
+        if (table === 'production_monthly_targets') {
+          return makeSupabaseQuery({
+            data: {
+              target_month: '2026-11',
+              coal_target_tonnes: 0,
+              waste_target_tonnes: 0,
+              bcm_target: 10000,
+              notes: 'Maintenance month',
+              updated_at: null,
+            },
+            error: null,
+          });
+        }
+        if (table === 'hourly_loads') {
+          return makeSupabaseQuery({
+            data: [
+              {
+                id: 'hl-1',
+                machine_id: 'm-1',
+                load_date: '2026-11-05',
+                shift_type: 'day',
+                material_type: 'Coal',
+                total_loads: 50,
+                machine: { name: 'DT-01', machine_type: 'Dump Truck', bin_factor: 20 },
+              },
+            ],
+            error: null,
+          });
+        }
+        if (table === 'material_density') {
+          return makeSupabaseQuery({
+            data: [
+              { material_type: 'Coal', density_factor: 1.5 },
+              { material_type: 'Waste', density_factor: 2.3 },
+              { material_type: 'Unspecified', density_factor: 2.0 },
+            ],
+            error: null,
+          });
+        }
+        return makeSupabaseQuery({ data: [], error: null });
+      }),
+    });
+
+    const report = await getProductionDepartmentData('2026-11', 'uuid-prod');
+    expect(report.target.coal_target_tonnes).toBe(0);
+    expect(report.target.waste_target_tonnes).toBe(0);
+    expect(report.totals.coalTonnes).toBe(0);
+    expect(report.totals.wasteTonnes).toBe(0);
+    expect(report.totals.totalBcm).toBe(1000);
+    expect(report.totals.expectedTonnesFromBcm).toBe(1500);
+    expect(report.totals.reconciliationDriftPct).toBe(0);
+
+    const dayRow = report.dailyRows.find((r) => r.date === '2026-11-05');
+    expect(dayRow?.hasData).toBe(true);
+    expect(dayRow?.totalCoalTonnes).toBe(0);
+    expect(dayRow?.totalWasteTonnes).toBe(0);
+    expect(dayRow?.totalBcm).toBe(1000);
   });
 });

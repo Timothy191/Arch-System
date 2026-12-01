@@ -4,6 +4,7 @@ import { createServerSupabaseClient } from '@repo/supabase/server';
 import { getCurrentShift } from '@repo/utils';
 import { connection } from 'next/server';
 import { getFleetOpeningSmrSnapshot } from '~/lib/control-room-fleet-smr';
+import { getShiftReport } from '~/lib/control-room-shift-report';
 import { getDepartmentContext, requireDepartment } from '~/lib/dept-context';
 import type { ShiftReportSummary } from '../../control-room/components/SupervisorApprovalPanel';
 import { getMultiSiteShiftReport, getUnifiedShiftReport } from './actions';
@@ -38,6 +39,7 @@ export default async function ShiftCompilationPage({
     principal,
     { closeoutFleet },
     { data: recentReportsData },
+    existingChecklistReport,
   ] = await Promise.all([
     getUnifiedShiftReport(deptId, shiftDate, shiftType),
     getMultiSiteShiftReport(deptId, shiftDate, shiftType),
@@ -51,6 +53,7 @@ export default async function ShiftCompilationPage({
       .eq('department_id', deptId)
       .order('created_at', { ascending: false })
       .limit(10),
+    getShiftReport(deptId, shiftDate, shiftType),
   ]);
 
   const recentCloseoutReports: ShiftReportSummary[] = (recentReportsData ?? []).map((r) => ({
@@ -105,6 +108,7 @@ export default async function ShiftCompilationPage({
         principal?.user?.email ||
         undefined
       }
+      initialChecklistReport={existingChecklistReport}
     />
   );
 }

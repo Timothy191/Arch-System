@@ -30,6 +30,18 @@ const ControlRoomWidgets = dynamic(
   }
 );
 
+function TargetBannerSkeleton() {
+  return <div className="h-20 animate-pulse rounded-2xl bg-[var(--bg-tertiary)]" />;
+}
+
+const MonthlyProductionTargetBanner = dynamic(
+  () =>
+    import('~/features/departments/components/production/ProductionDashboard').then(
+      (mod) => mod.MonthlyProductionTargetBanner
+    ),
+  { loading: () => <TargetBannerSkeleton /> }
+);
+
 function SummaryGridSkeleton() {
   return (
     <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
@@ -70,6 +82,11 @@ export default async function ControlRoomPage() {
         {/* Control Room Summary Grid - Client-side with React Query */}
         <Suspense fallback={<SummaryGridSkeleton />}>
           <ControlRoomSummaryGridClient deptId={deptId} today={today} />
+        </Suspense>
+
+        {/* Cross-Department Monthly Coal & Waste Target Pulled from Production */}
+        <Suspense fallback={<TargetBannerSkeleton />}>
+          <MonthlyProductionTargetBanner />
         </Suspense>
 
         {/* Quick Action Navigation Dropdown */}

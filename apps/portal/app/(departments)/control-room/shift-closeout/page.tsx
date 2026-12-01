@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { ErrorBoundary } from '~/components/ErrorBoundary';
 import { getFleetOpeningSmrSnapshot } from '~/lib/control-room-fleet-smr';
+import { getShiftReport, persistChecklistReport } from '~/lib/control-room-shift-report';
 import { getDepartmentContext } from '~/lib/dept-context';
 import { ControlRoomQuickNav } from '../components/ControlRoomQuickNav';
 import { ControlRoomSubtabs } from '../components/ControlRoomSubtabs';
@@ -23,19 +24,22 @@ export const metadata: Metadata = {
 
 async function ShiftCloseoutSection() {
   const { deptId, today } = await getDepartmentContext({ department: 'control-room' });
+  const currentShift = getCurrentShift();
   const supabase = await createServerSupabaseClient();
-  const [principal, { closeoutFleet: fleetData }, { data: recentReportsData }] = await Promise.all([
-    getAuthenticatedEmployee(supabase),
-    getFleetOpeningSmrSnapshot(supabase),
-    supabase
-      .from('control_room_shift_reports')
-      .select(
-        'id, report_date, shift_type, operator_name, status, submitter_id, created_by, approver_id, approval_note, approved_at, created_at'
-      )
-      .eq('department_id', deptId)
-      .order('created_at', { ascending: false })
-      .limit(10),
-  ]);
+  const [principal, { closeoutFleet: fleetData }, { data: recentReportsData }, existingReport] =
+    await Promise.all([
+      getAuthenticatedEmployee(supabase),
+      getFleetOpeningSmrSnapshot(supabase),
+      supabase
+        .from('control_room_shift_reports')
+        .select(
+          'id, report_date, shift_type, operator_name, status, submitter_id, created_by, approver_id, approval_note, approved_at, created_at'
+        )
+        .eq('department_id', deptId)
+        .order('created_at', { ascending: false })
+        .limit(10),
+      getShiftReport(deptId, today, currentShift),
+    ]);
 
   const recentReports: ShiftReportSummary[] = (recentReportsData ?? []).map((r) => ({
     id: r.id,
@@ -52,7 +56,6 @@ async function ShiftCloseoutSection() {
 
   const isSupervisorOrAdmin =
     principal?.employee?.role && ['supervisor', 'admin'].includes(principal.employee.role);
-  const currentShift = getCurrentShift();
 
   return (
     <div className="space-y-8">
@@ -69,6 +72,8 @@ async function ShiftCloseoutSection() {
         departmentSlug="control-room"
         date={today}
         shift={currentShift}
+        initialReport={existingReport}
+        onSubmitReport={persistChecklistReport}
         initialOperatorName={
           (principal?.user?.user_metadata?.full_name as string | undefined) ||
           principal?.user?.email ||

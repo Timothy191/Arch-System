@@ -170,8 +170,8 @@
 | --- | --- | --- |
 | Whiteboard claims | `.agents/a2a/whiteboard/claims.json` | valid |
 | Whiteboard canvas | `.agents/a2a/whiteboard/canvas.md` | valid |
-| Intercom log | `.agents/a2a/whiteboard/intercom.jsonl` | 1 record(s) |
-| A2A event log | `.agents/a2a/bus/event-log.jsonl` | 0 record(s) |
+| Intercom log | `.agents/a2a/whiteboard/intercom.jsonl` | 5 record(s) |
+| A2A event log | `.agents/a2a/bus/event-log.jsonl` | 18 record(s) |
 
 ## Related Artifacts
 

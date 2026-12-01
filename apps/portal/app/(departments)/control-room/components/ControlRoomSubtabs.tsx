@@ -20,12 +20,6 @@ import {
 import Link from 'next/link';
 import type { ElementType } from 'react';
 
-export const CONTROL_ROOM_ACTIVE_SUBTAB_CLASS =
-  'liquid-glass-light gold-steel-border gold-steel-border-slim inline-flex items-center gap-2 rounded-lg border border-white/40 bg-[var(--accent-blue)]/15 px-3.5 py-1.5 font-semibold text-[var(--accent-blue)] text-xs shadow-diffusion-sm shadow-window backdrop-blur-md transition-all active:scale-95';
-
-export const CONTROL_ROOM_INACTIVE_SUBTAB_CLASS =
-  'inline-flex items-center gap-2 rounded-lg border border-transparent px-3.5 py-1.5 font-medium text-[var(--text-heading)] text-xs transition-all hover:border-[var(--border-subtle)] hover:bg-black/[0.04] hover:text-[var(--accent-blue)]';
-
 export interface ControlRoomSubtabsProps {
   readonly departmentSlug?: string;
   readonly activeTab:

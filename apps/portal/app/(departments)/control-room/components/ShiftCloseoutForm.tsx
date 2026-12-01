@@ -28,26 +28,28 @@ interface CloseoutChecklistItem {
   status: 'pending' | 'completed' | 'failed' | 'n_a';
 }
 
+// AGENT-TRACE: Every closeout checklist item must start pending — operators
+// confirm each item individually; nothing may be auto-completed on load.
 const DEFAULT_CLOSEOUT_CHECKLIST: CloseoutChecklistItem[] = [
   {
     id: 'chk-scada-online',
     label: 'SCADA & pit telemetry feeds verified online prior to handover',
-    status: 'completed',
+    status: 'pending',
   },
   {
     id: 'chk-smr-reconciled',
     label: `All active fleet SMR readings, breakdowns, and delays reconciled to ${SHIFT_TARGET_HOURS}h`,
-    status: 'completed',
+    status: 'pending',
   },
   {
     id: 'chk-radio-dispatch',
     label: 'Primary and emergency pit radio dispatch channels tested',
-    status: 'completed',
+    status: 'pending',
   },
   {
     id: 'chk-handover-brief',
     label: 'Incoming shift operator briefed on open Engineering breakdowns and safety holds',
-    status: 'completed',
+    status: 'pending',
   },
 ];
 

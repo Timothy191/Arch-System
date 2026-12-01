@@ -3,10 +3,12 @@
 import { logger } from '@repo/logger/server';
 import { FixedWindowStrategy, MemoryStore, RateLimiter } from '@repo/rate-limiter';
 import { CacheCategory, cacheInvalidateTags } from '@repo/redis';
-import { getAuthenticatedEmployee } from '@repo/supabase';
+import { type AuthenticatedPrincipal, getAuthenticatedEmployee } from '@repo/supabase';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
 import { withCache } from '@/lib/cache-utils';
+import { getDeptId } from '@/lib/dept-registry';
 import {
   AuthError,
   DatabaseError,
@@ -172,6 +174,76 @@ function cloneDefaultPlatformTargets(): ProductionPlatformTargets {
   };
 }
 
+function parseFiniteNonNegativeOrFallback(value: unknown, fallback: number): number {
+  if (value === null || value === undefined || value === '') return fallback;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : fallback;
+}
+
+const monthlyProductionTargetInputSchema = z.object({
+  target_month: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}$/, 'Target month must be in YYYY-MM format'),
+  coal_target_tonnes: z.number().finite().min(0, 'Coal target must be >= 0'),
+  waste_target_tonnes: z.number().finite().min(0, 'Waste target must be >= 0'),
+  bcm_target: z.number().finite().min(0, 'BCM target must be >= 0'),
+  notes: z.string().max(500, 'Notes cannot exceed 500 characters').optional(),
+});
+
+async function assertProductionTargetWriteAccess(
+  principal: AuthenticatedPrincipal | null,
+  options: {
+    allowedRoles: readonly string[];
+    allowedDeptSlugs: readonly string[];
+    actionLabel: string;
+  }
+): Promise<AuthenticatedPrincipal & { employee: NonNullable<AuthenticatedPrincipal['employee']> }> {
+  if (!principal?.user) {
+    throw new AuthError('Unauthorized');
+  }
+  if (!principal.employee) {
+    throw new ForbiddenError('Employee profile required to modify production targets');
+  }
+
+  const role = (principal.employee.role ?? '').toLowerCase();
+  if (role === 'admin') {
+    return { ...principal, employee: principal.employee };
+  }
+  if (!options.allowedRoles.includes(role)) {
+    throw new ForbiddenError(
+      `Role '${role || 'unknown'}' is not permitted to perform ${options.actionLabel}`
+    );
+  }
+
+  const assigned = new Set<string>(
+    [
+      ...(principal.employee.department_id ? [principal.employee.department_id] : []),
+      ...(principal.employee.accessible_departments ?? []),
+      ...(principal.employee.writable_departments ?? []),
+    ].filter(Boolean)
+  );
+
+  if (assigned.size === 0) {
+    throw new ForbiddenError('Insufficient department access to modify production targets');
+  }
+
+  const hasSlugMatch = options.allowedDeptSlugs.some((slug) => assigned.has(slug));
+  if (hasSlugMatch) {
+    return { ...principal, employee: principal.employee };
+  }
+
+  const resolvedIds = await Promise.all(
+    options.allowedDeptSlugs.map((slug) => getDeptId(slug).catch(() => null))
+  );
+  const hasUuidMatch = resolvedIds.some((id) => Boolean(id && assigned.has(id)));
+  if (!hasUuidMatch) {
+    throw new ForbiddenError('Insufficient department access to modify production targets');
+  }
+
+  return { ...principal, employee: principal.employee };
+}
+
 /**
  * Shared SSoT query so ANY department (Production, Control Room, Drilling, Hub)
  * can pull the monthly Coal & Waste target and current actual progress.
@@ -193,9 +265,9 @@ async function getMonthlyProductionTarget(monthStr?: string): Promise<MonthlyPro
       const row = data as Record<string, unknown>;
       return {
         target_month: String(row.target_month || targetMonth),
-        coal_target_tonnes: Number(row.coal_target_tonnes) || 125000,
-        waste_target_tonnes: Number(row.waste_target_tonnes) || 350000,
-        bcm_target: Number(row.bcm_target) || 160000,
+        coal_target_tonnes: parseFiniteNonNegativeOrFallback(row.coal_target_tonnes, 125000),
+        waste_target_tonnes: parseFiniteNonNegativeOrFallback(row.waste_target_tonnes, 350000),
+        bcm_target: parseFiniteNonNegativeOrFallback(row.bcm_target, 160000),
         notes: (row.notes as string | null) ?? null,
         updated_at: (row.updated_at as string | null) ?? null,
       };
@@ -224,9 +296,9 @@ async function getMonthlyProductionTarget(monthStr?: string): Promise<MonthlyPro
       if (monthly) {
         return {
           target_month: targetMonth,
-          coal_target_tonnes: Number(monthly.coalTonnesTarget) || 125000,
-          waste_target_tonnes: Number(monthly.wasteTonnesTarget) || 350000,
-          bcm_target: Number(monthly.volumeBcmTarget) || 160000,
+          coal_target_tonnes: parseFiniteNonNegativeOrFallback(monthly.coalTonnesTarget, 125000),
+          waste_target_tonnes: parseFiniteNonNegativeOrFallback(monthly.wasteTonnesTarget, 350000),
+          bcm_target: parseFiniteNonNegativeOrFallback(monthly.volumeBcmTarget, 160000),
           notes: `${targetMonth} Target (from Admin Operational Targets)`,
           updated_at: null,
         };
@@ -264,22 +336,36 @@ export async function upsertMonthlyProductionTarget(input: {
   notes?: string;
 }): Promise<MonthlyProductionTarget> {
   const supabase = await createServerSupabaseClient();
-  const principal = await getAuthenticatedEmployee(supabase);
-  if (!principal?.user) {
-    throw new AuthError('Unauthorized');
+  const rawPrincipal = await getAuthenticatedEmployee(supabase);
+  const principal = await assertProductionTargetWriteAccess(rawPrincipal, {
+    allowedRoles: ['admin', 'supervisor', 'control_room_operator'],
+    allowedDeptSlugs: ['production', 'control-room', 'drilling'],
+    actionLabel: 'upsertMonthlyProductionTarget',
+  });
+
+  const parsed = monthlyProductionTargetInputSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues[0]?.message ?? 'Invalid monthly production target input'
+    );
   }
 
-  const month = input.target_month.trim();
-  const coalTarget = Math.max(0, Number(input.coal_target_tonnes) || 0);
-  const wasteTarget = Math.max(0, Number(input.waste_target_tonnes) || 0);
-  const bcmTarget = Math.max(0, Number(input.bcm_target) || 0);
+  const { allowed } = await targetsSaveLimiter.check(principal.user.id);
+  if (!allowed) {
+    throw new RateLimitError('Too many target updates. Please wait a minute before retrying.');
+  }
+
+  const month = parsed.data.target_month;
+  const coalTarget = parsed.data.coal_target_tonnes;
+  const wasteTarget = parsed.data.waste_target_tonnes;
+  const bcmTarget = parsed.data.bcm_target;
 
   const payload = {
     target_month: month,
     coal_target_tonnes: coalTarget,
     waste_target_tonnes: wasteTarget,
     bcm_target: bcmTarget,
-    notes: input.notes?.trim() || `${month} Production Target`,
+    notes: parsed.data.notes?.trim() || `${month} Production Target`,
     updated_by: principal.user.id,
     updated_at: new Date().toISOString(),
   };
@@ -295,7 +381,20 @@ export async function upsertMonthlyProductionTarget(input: {
     });
   }
 
-  await cacheInvalidateTags(['table:production_logs', 'table:daily_logs']);
+  logger.info({
+    event: 'production_monthly_target_upserted',
+    actorId: principal.user.id,
+    targetMonth: month,
+    coalTarget,
+    wasteTarget,
+    bcmTarget,
+  });
+
+  await cacheInvalidateTags([
+    'table:production_monthly_targets',
+    'table:production_logs',
+    'table:daily_logs',
+  ]);
   revalidatePath('/production');
   revalidatePath('/production/reports');
   revalidatePath('/control-room');
@@ -386,16 +485,12 @@ export async function saveProductionPlatformTargets(
   rawInput: ProductionPlatformTargets
 ): Promise<{ success: true; targets: ProductionPlatformTargets }> {
   const supabase = await createServerSupabaseClient();
-  const principal = await getAuthenticatedEmployee(supabase);
-  if (!principal?.user) {
-    throw new AuthError('Unauthorized');
-  }
-
-  const accessibleDepts = principal.employee?.accessible_departments ?? [];
-  const isAdmin = (principal.employee?.role ?? '').toLowerCase() === 'admin';
-  if (!isAdmin && accessibleDepts.length > 0 && !accessibleDepts.includes('production')) {
-    throw new ForbiddenError('Insufficient department access to modify production targets');
-  }
+  const rawPrincipal = await getAuthenticatedEmployee(supabase);
+  const principal = await assertProductionTargetWriteAccess(rawPrincipal, {
+    allowedRoles: ['admin', 'supervisor'],
+    allowedDeptSlugs: ['production'],
+    actionLabel: 'saveProductionPlatformTargets',
+  });
 
   const parsed = productionPlatformTargetsSchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -491,6 +586,7 @@ export async function saveProductionPlatformTargets(
 
   await cacheInvalidateTags([
     'config:production_platform_targets',
+    'table:production_monthly_targets',
     'table:production_logs',
     'table:daily_logs',
   ]);
@@ -529,6 +625,7 @@ export async function getProductionDepartmentData(
         { data: excavatorAssignments },
         { data: machineOps },
         { data: dozerRolls },
+        { data: materialDensities },
       ] = await Promise.all([
         getMonthlyProductionTarget(selectedMonth),
         supabase
@@ -540,13 +637,13 @@ export async function getProductionDepartmentData(
         supabase
           .from('hourly_loads')
           .select(
-            'id, machine_id, load_date, shift_type, total_loads, machine:machines!machine_id(name, machine_type, bin_factor)'
+            'id, machine_id, load_date, shift_type, material_type, total_loads, machine:machines!machine_id(name, machine_type, bin_factor)'
           )
           .gte('load_date', startDate)
           .lte('load_date', endDate),
         supabase
           .from('excavator_dumper_assignments')
-          .select('total_bcm, excavator_activity!inner(activity_date, shift_type)')
+          .select('total_bcm, material_type, excavator_activity!inner(activity_date, shift_type)')
           .gte('excavator_activity.activity_date', startDate)
           .lte('excavator_activity.activity_date', endDate),
         supabase
@@ -561,7 +658,27 @@ export async function getProductionDepartmentData(
           .select('id, machine_id, roll_date, shift_type, blade_passes, hours_operated')
           .gte('roll_date', startDate)
           .lte('roll_date', endDate),
+        supabase.from('material_density').select('material_type, density_factor'),
       ]);
+
+      let coalDensity = 1.45;
+      let wasteDensity = 2.25;
+      let unspecifiedDensity = 2.0;
+      for (const md of materialDensities ?? []) {
+        const factor = Number(md.density_factor);
+        if (!Number.isFinite(factor) || factor <= 0) continue;
+        const normType = (md.material_type ?? '').trim().toLowerCase();
+        if (normType === 'coal') coalDensity = factor;
+        else if (normType === 'waste') wasteDensity = factor;
+        else if (normType === 'unspecified') unspecifiedDensity = factor;
+      }
+
+      const classifyMaterial = (raw: string | null | undefined): 'coal' | 'waste' | 'other' => {
+        const norm = (raw ?? '').trim().toLowerCase();
+        if (norm === 'coal') return 'coal';
+        if (norm === 'waste') return 'waste';
+        return 'other';
+      };
 
       const logIds = (dailyLogs ?? []).map((l) => l.id);
       const { data: prodLogs } =
@@ -594,7 +711,13 @@ export async function getProductionDepartmentData(
         nightShiftWasteTonnes: number;
         haulTruckLoads: number;
         haulTruckBcm: number;
+        haulCoalBcm: number;
+        haulWasteBcm: number;
+        haulOtherBcm: number;
         excavatorBcm: number;
+        excavatorCoalBcm: number;
+        excavatorWasteBcm: number;
+        excavatorOtherBcm: number;
         dozerPushBcm: number;
         fleetOperatingHours: number;
         machineIds: Set<string>;
@@ -609,7 +732,13 @@ export async function getProductionDepartmentData(
         nightShiftWasteTonnes: 0,
         haulTruckLoads: 0,
         haulTruckBcm: 0,
+        haulCoalBcm: 0,
+        haulWasteBcm: 0,
+        haulOtherBcm: 0,
         excavatorBcm: 0,
+        excavatorCoalBcm: 0,
+        excavatorWasteBcm: 0,
+        excavatorOtherBcm: 0,
         dozerPushBcm: 0,
         fleetOperatingHours: 0,
         machineIds: new Set<string>(),
@@ -653,6 +782,10 @@ export async function getProductionDepartmentData(
         const bcm = loads * binFactor;
         b.haulTruckLoads += loads;
         b.haulTruckBcm += bcm;
+        const mat = classifyMaterial((hl as { material_type?: string | null }).material_type);
+        if (mat === 'coal') b.haulCoalBcm += bcm;
+        else if (mat === 'waste') b.haulWasteBcm += bcm;
+        else b.haulOtherBcm += bcm;
         if (hl.machine_id) b.machineIds.add(hl.machine_id);
       }
 
@@ -663,7 +796,12 @@ export async function getProductionDepartmentData(
         const date = act?.activity_date;
         if (!date) continue;
         const b = ensureDay(date);
-        b.excavatorBcm += Number(ea.total_bcm) || 0;
+        const exBcm = Number(ea.total_bcm) || 0;
+        b.excavatorBcm += exBcm;
+        const mat = classifyMaterial((ea as { material_type?: string | null }).material_type);
+        if (mat === 'coal') b.excavatorCoalBcm += exBcm;
+        else if (mat === 'waste') b.excavatorWasteBcm += exBcm;
+        else b.excavatorOtherBcm += exBcm;
       }
 
       for (const op of machineOps ?? []) {
@@ -703,20 +841,10 @@ export async function getProductionDepartmentData(
             b.fleetOperatingHours > 0;
 
           const totalBcm = Math.max(b.haulTruckBcm, b.excavatorBcm) + b.dozerPushBcm;
-          let dayCoal = b.dayShiftCoalTonnes;
-          let nightCoal = b.nightShiftCoalTonnes;
-          let dayWaste = b.dayShiftWasteTonnes;
-          let nightWaste = b.nightShiftWasteTonnes;
-
-          const loggedSum = dayCoal + nightCoal + dayWaste + nightWaste;
-          if (loggedSum === 0 && totalBcm > 0) {
-            const derivedCoal = Math.round(totalBcm * 0.28 * 1.55);
-            const derivedWaste = Math.round(totalBcm * 0.72 * 2.15);
-            dayCoal = Math.round(derivedCoal * 0.54);
-            nightCoal = derivedCoal - dayCoal;
-            dayWaste = Math.round(derivedWaste * 0.54);
-            nightWaste = derivedWaste - dayWaste;
-          }
+          const dayCoal = b.dayShiftCoalTonnes;
+          const nightCoal = b.nightShiftCoalTonnes;
+          const dayWaste = b.dayShiftWasteTonnes;
+          const nightWaste = b.nightShiftWasteTonnes;
 
           const totalCoalTonnes = dayCoal + nightCoal;
           const totalWasteTonnes = dayWaste + nightWaste;
@@ -769,9 +897,27 @@ export async function getProductionDepartmentData(
       const fleetOperatingHours = Number(totalFleetOperatingHours.toFixed(1));
       const stripRatio = coalTonnes > 0 ? Number((wasteTonnes / coalTonnes).toFixed(2)) : 0;
 
-      const expectedTonnesFromBcm = Math.round(totalBcm * 1.95);
+      let coalBcm = 0;
+      let wasteBcm = 0;
+      let otherBcm = 0;
+      for (const b of dayMap.values()) {
+        if (b.haulTruckBcm >= b.excavatorBcm) {
+          coalBcm += b.haulCoalBcm;
+          wasteBcm += b.haulWasteBcm;
+          otherBcm += b.haulOtherBcm;
+        } else {
+          coalBcm += b.excavatorCoalBcm;
+          wasteBcm += b.excavatorWasteBcm;
+          otherBcm += b.excavatorOtherBcm;
+        }
+        otherBcm += b.dozerPushBcm;
+      }
+
+      const expectedTonnesFromBcm = Math.round(
+        coalBcm * coalDensity + wasteBcm * wasteDensity + otherBcm * unspecifiedDensity
+      );
       const reconciliationDriftPct =
-        expectedTonnesFromBcm > 0
+        totalTonnes > 0 && expectedTonnesFromBcm > 0
           ? Number(
               (((totalTonnes - expectedTonnesFromBcm) / expectedTonnesFromBcm) * 100).toFixed(2)
             )
@@ -1173,16 +1319,22 @@ function getDelayCategoryName(cat: RawDelayEntry['delay_category']): string | nu
  */
 export async function getProductionPerformanceData(
   monthStr?: string,
-  _deptId?: string
+  deptId?: string
 ): Promise<ProductionPerformanceData> {
   const availableMonths = buildAvailableMonths();
   const selectedMonth = monthStr || availableMonths[0]!.value;
   const { startDate, endDate, totalDays, monthLabel } = getMonthDateBounds(selectedMonth);
 
   const supabase = await createServerSupabaseClient();
+  const baseLogsQuery = supabase.from('daily_logs').select('log_date, shift, notes');
+  const scopedLogsQuery =
+    deptId && typeof baseLogsQuery.eq === 'function'
+      ? baseLogsQuery.eq('department_id', deptId)
+      : baseLogsQuery;
+
   const [monthReport, targets, hourlyRes, excavatorRes, dozerRes, opsRes, logsRes] =
     await Promise.all([
-      getProductionDepartmentData(selectedMonth, _deptId),
+      getProductionDepartmentData(selectedMonth, deptId),
       getProductionPlatformTargets(),
       supabase
         .from('hourly_loads')
@@ -1206,9 +1358,7 @@ export async function getProductionPerformanceData(
         )
         .gte('shift_date', startDate)
         .lte('shift_date', endDate),
-      supabase
-        .from('daily_logs')
-        .select('log_date, shift, notes')
+      scopedLogsQuery
         .gte('log_date', startDate)
         .lte('log_date', endDate)
         .order('log_date', { ascending: false }),

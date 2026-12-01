@@ -1,9 +1,9 @@
 {
-  "capturedAt": "2026-12-01T11:00:37.456Z",
+  "capturedAt": "2026-12-01T16:46:22.353Z",
   "db": "/home/tim/local.db",
   "entities": 8993,
   "relations": 46165,
   "files": 782,
-  "ranged": 6851,
-  "rangedRatio": 0.7618
+  "ranged": 6854,
+  "rangedRatio": 0.7621
 }

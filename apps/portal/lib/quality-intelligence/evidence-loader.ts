@@ -66,6 +66,29 @@ export interface AgentVerifyEvidenceSummary {
   readonly gates: readonly AgentVerifyGateRecord[];
 }
 
+export interface ParallelDeploymentProfile {
+  readonly agents: number;
+  readonly durationMs: number;
+  readonly speedup: number;
+  readonly efficiencyPct: number;
+  readonly overheadPct: number;
+  readonly loadBalanceCv: number;
+  readonly qualityScore: number;
+}
+
+export interface ParallelDeploymentMetricsSummary {
+  readonly generatedAt: string;
+  readonly maxAgentsTested: number;
+  readonly peakSpeedupFactor: number;
+  readonly parallelEfficiencyPct: number;
+  readonly coordinationOverheadPct: number;
+  readonly raceConditionViolations: number;
+  readonly qualityParityPassed: boolean;
+  readonly singleAgentScore: number;
+  readonly multiAgentScore: number;
+  readonly profiles: readonly ParallelDeploymentProfile[];
+}
+
 export interface QualityIntelligenceSnapshot {
   readonly source: EvidenceSource;
   readonly loadedAt: string;
@@ -77,6 +100,7 @@ export interface QualityIntelligenceSnapshot {
   readonly certifications: readonly ReleaseCertification[];
   readonly latestCertification: ReleaseCertification | null;
   readonly agentVerifyEvidence: AgentVerifyEvidenceSummary | null;
+  readonly parallelDeploymentMetrics?: ParallelDeploymentMetricsSummary | null;
   readonly unavailableReasons: readonly string[];
 }
 
@@ -117,6 +141,29 @@ const agentVerifyEvidenceSchema = z.object({
   empiricalCoveragePct: z.number(),
   readinessClassification: z.string(),
   gates: z.array(agentVerifyGateSchema),
+});
+
+const parallelDeploymentProfileSchema = z.object({
+  agents: z.number(),
+  durationMs: z.number(),
+  speedup: z.number(),
+  efficiencyPct: z.number(),
+  overheadPct: z.number(),
+  loadBalanceCv: z.number(),
+  qualityScore: z.number(),
+});
+
+const parallelDeploymentMetricsSchema = z.object({
+  generatedAt: z.string(),
+  maxAgentsTested: z.number(),
+  peakSpeedupFactor: z.number(),
+  parallelEfficiencyPct: z.number(),
+  coordinationOverheadPct: z.number(),
+  raceConditionViolations: z.number(),
+  qualityParityPassed: z.boolean(),
+  singleAgentScore: z.number(),
+  multiAgentScore: z.number(),
+  profiles: z.array(parallelDeploymentProfileSchema),
 });
 
 function redactDeep<T>(value: T): T {
@@ -590,6 +637,28 @@ async function readJsonFileIfExists(filePath: string): Promise<unknown | null> {
   }
 }
 
+async function loadParallelDeploymentMetrics(
+  explicitRoot?: string
+): Promise<ParallelDeploymentMetricsSummary | null> {
+  const ciLocalDir = await resolveArtifactsRootDir(explicitRoot);
+  const candidatePaths = [path.join(ciLocalDir, 'parallel-deployment-metrics.json')];
+  if (explicitRoot) {
+    candidatePaths.push(path.join(explicitRoot, '.ci-local', 'parallel-deployment-metrics.json'));
+  }
+
+  for (const filePath of candidatePaths) {
+    const raw = await readJsonFileIfExists(filePath);
+    if (raw === null) {
+      continue;
+    }
+    const parsed = parallelDeploymentMetricsSchema.safeParse(raw);
+    if (parsed.success) {
+      return redactDeep(parsed.data);
+    }
+  }
+  return null;
+}
+
 async function readJsonDirectoryFiles(dirPath: string): Promise<unknown[]> {
   try {
     const entries = await readdir(dirPath);
@@ -716,9 +785,10 @@ function applyFiltersToCollection(options: {
   readonly collection: RawEvidenceCollection;
   readonly filters: QualityIntelligenceFilters;
   readonly source: EvidenceSource;
+  readonly parallelDeploymentMetrics: ParallelDeploymentMetricsSummary | null;
   readonly unavailableReasons: readonly string[];
 }): QualityIntelligenceSnapshot {
-  const { collection, filters, source, unavailableReasons } = options;
+  const { collection, filters, source, parallelDeploymentMetrics, unavailableReasons } = options;
   const runsById = new Map(collection.runs.map((run) => [run.runId, run]));
 
   const filteredRuns = collection.runs.filter((run) => matchesRunFilters(run, filters));
@@ -745,6 +815,7 @@ function applyFiltersToCollection(options: {
     certifications: filteredCertifications,
     latestCertification: filteredCertifications[0] ?? null,
     agentVerifyEvidence: collection.agentVerifyEvidence,
+    parallelDeploymentMetrics,
     unavailableReasons,
   };
 }
@@ -759,6 +830,7 @@ export async function loadQualityIntelligenceSnapshot(
 ): Promise<QualityIntelligenceSnapshot> {
   const filters = options.filters ?? {};
   const unavailableReasons: string[] = [];
+  const parallelDeploymentMetricsPromise = loadParallelDeploymentMetrics(options.artifactsRootDir);
 
   if (options.supabase) {
     const dbResult = await querySupabaseQualityTables(options.supabase);
@@ -768,12 +840,16 @@ export async function loadQualityIntelligenceSnapshot(
         collection: dbResult.collection,
         filters,
         source: 'supabase',
+        parallelDeploymentMetrics: await parallelDeploymentMetricsPromise,
         unavailableReasons,
       });
     }
   }
 
-  const localResult = await loadLocalArtifacts(options.artifactsRootDir);
+  const [localResult, parallelDeploymentMetrics] = await Promise.all([
+    loadLocalArtifacts(options.artifactsRootDir),
+    parallelDeploymentMetricsPromise,
+  ]);
   if (localResult.reason) {
     unavailableReasons.push(localResult.reason);
   }
@@ -782,6 +858,7 @@ export async function loadQualityIntelligenceSnapshot(
       collection: localResult.collection,
       filters,
       source: 'local_artifacts',
+      parallelDeploymentMetrics,
       unavailableReasons,
     });
   }
@@ -797,6 +874,7 @@ export async function loadQualityIntelligenceSnapshot(
     certifications: [],
     latestCertification: null,
     agentVerifyEvidence: null,
+    parallelDeploymentMetrics,
     unavailableReasons,
   };
 }

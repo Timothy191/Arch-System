@@ -78,6 +78,8 @@
   "private": true,
   "scripts": {
     "review": "bash tools/scripts/kilo-review.sh",
+    "agent:parallel": "node tools/scripts/parallel-agent-deploy.mjs",
+    "agent:parallel:benchmark": "node tools/scripts/parallel-agent-deploy.mjs --benchmark",
     "agent:swarm": "node tools/scripts/run-swarm.cjs",
     "analyze": "ANALYZE=true pnpm --filter portal build",
     "analyze:turbopack": "pnpm turbo run analyze:turbopack --filter=portal",

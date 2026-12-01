@@ -42,6 +42,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type ParallelDeploymentMetricsSummary,
+  ParallelDeploymentTelemetryPanel,
+} from './ParallelDeploymentTelemetryPanel';
 
 // ---------------------------------------------------------------------------
 // Public API Types
@@ -57,6 +61,7 @@ export interface QualityIntelligenceApiResponse {
   readonly latestCertification?: ReleaseCertification | null;
   readonly releaseCertification?: ReleaseCertification | null;
   readonly certifications?: readonly ReleaseCertification[];
+  readonly parallelDeploymentMetrics?: ParallelDeploymentMetricsSummary | null;
   readonly canCertify: boolean;
   readonly source?: string;
   readonly loadedAt?: string;
@@ -1604,6 +1609,9 @@ export function QualityIntelligenceConsole() {
           )}
         </GlassCard>
       </section>
+
+      {/* Parallel Agent Deployment Telemetry */}
+      <ParallelDeploymentTelemetryPanel metrics={data?.parallelDeploymentMetrics ?? null} />
     </section>
   );
 }

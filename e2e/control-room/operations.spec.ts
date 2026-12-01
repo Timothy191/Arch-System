@@ -27,11 +27,22 @@ test.describe('Control Room Operations & E2E User Journey (Login -> Hub -> Contr
         timeout: 15000,
       });
 
-      // Verify quick action links exist
-      await expect(page.getByRole('link', { name: /Machine Operations/i }).first()).toBeVisible();
-      await expect(page.getByRole('link', { name: /Update Loads/i }).first()).toBeVisible();
-      await expect(page.getByRole('link', { name: /Shift Operations/i }).first()).toBeVisible();
-      await expect(page.getByRole('link', { name: /Shift Closeout/i }).first()).toBeVisible();
+      // Verify consolidated Quick Actions dropdown exposes every operational workflow
+      const quickActions = page.getByTestId('control-room-action-dropdown-trigger');
+      await expect(quickActions).toBeVisible();
+      await quickActions.click();
+      const quickActionsMenu = page.getByRole('menu');
+      await expect(
+        quickActionsMenu.getByRole('menuitem', { name: /Machine Operations/i })
+      ).toBeVisible();
+      await expect(quickActionsMenu.getByRole('menuitem', { name: /Update Loads/i })).toBeVisible();
+      await expect(
+        quickActionsMenu.getByRole('menuitem', { name: /Shift Operations/i })
+      ).toBeVisible();
+      await expect(
+        quickActionsMenu.getByRole('menuitem', { name: /Shift Closeout/i })
+      ).toBeVisible();
+      await page.keyboard.press('Escape');
       expect(pageErrors).toEqual([]);
     });
 
@@ -67,10 +78,11 @@ test.describe('Control Room Operations & E2E User Journey (Login -> Hub -> Contr
       // Verify Tire Health & Inspection Activity banner is removed
       await expect(page.getByText('Tire Health & Inspection Activity')).toHaveCount(0);
 
-      // Verify Fleet Availability & SMU Performance table shows seeded machines with SMR
+      // Verify Fleet Availability & SMU Performance table shows fleet units with SMR
+      // (fleet codes rotate with the seed; assert the code families rather than exact units)
       await expect(page.getByText('Fleet Availability & SMU Performance')).toBeVisible();
-      await expect(page.getByText('BD-19').first()).toBeVisible();
-      await expect(page.getByText('DR-001').first()).toBeVisible();
+      await expect(page.getByText(/BD-\d+/).first()).toBeVisible();
+      await expect(page.getByText(/DR-\d+/).first()).toBeVisible();
 
       // Switch to Shift Closeout tab and verify Shift Production & SMR Ledger form
       await page.getByRole('tab', { name: /Shift Closeout/i }).click();

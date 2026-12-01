@@ -1,6 +1,6 @@
 {
-  "lastUpdated": "2026-12-01T12:45:04.558Z",
-  "totalRetrospectives": 2,
+  "lastUpdated": "2026-12-01T16:46:24.386Z",
+  "totalRetrospectives": 4,
   "entries": [
     {
       "id": "compaction-01948484",
@@ -12,6 +12,18 @@
       "id": "compaction-0f439c19",
       "category": "context-compaction",
       "errorSignature": "compaction_decision:consolidate_state_spine",
+      "preventionRule": "Always persist .handoff/handoff.{md,json} at >= 70% fill and route /compact/compact (< 25% fill) through consolidate_state_spine to preserve warm LLM prefix cache."
+    },
+    {
+      "id": "compaction-af4bc360",
+      "category": "context-compaction",
+      "errorSignature": "compaction_decision:execute_full_compact",
+      "preventionRule": "Always persist .handoff/handoff.{md,json} at >= 70% fill and route /compact/compact (< 25% fill) through consolidate_state_spine to preserve warm LLM prefix cache."
+    },
+    {
+      "id": "compaction-e9c508b0",
+      "category": "context-compaction",
+      "errorSignature": "compaction_decision:execute_full_compact",
       "preventionRule": "Always persist .handoff/handoff.{md,json} at >= 70% fill and route /compact/compact (< 25% fill) through consolidate_state_spine to preserve warm LLM prefix cache."
     }
   ]

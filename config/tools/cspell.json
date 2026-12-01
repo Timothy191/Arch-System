@@ -228,6 +228,26 @@
     "subpages",
     "lintsinghua",
     "TOCTOU",
-    "speculationrules"
+    "speculationrules",
+    "Anson",
+    "EOVERRIDE",
+    "artiforge",
+    "bradlc",
+    "esbenp",
+    "frontendchecklist",
+    "gopls",
+    "langserver",
+    "langservers",
+    "pcss",
+    "postgrestools",
+    "sumneko",
+    "taplo",
+    "upserted",
+    "changeouts",
+    "unfilterable",
+    "unwired",
+    "queryability",
+    "NOLOGIN",
+    "rolname"
   ]
 }

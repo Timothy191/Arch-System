@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Download,
   Layers,
+  PlusCircle,
   Printer,
   RefreshCw,
   Target,
@@ -16,6 +17,7 @@ import {
 import Link from 'next/link';
 import { useMemo, useState, useTransition } from 'react';
 import { toast } from 'sonner';
+import { createDailyLog } from '@/app/(departments)/[department]/daily-log/actions';
 import type { ProductionMonthReportData } from './actions';
 import { getProductionDepartmentData, upsertMonthlyProductionTarget } from './actions';
 
@@ -31,6 +33,9 @@ const ACTION_PILL_LINK_CLASS =
 const TH_RIGHT_CLASS = 'px-3 py-2.5 text-right';
 const TD_NUM_MUTED_CLASS = 'px-3 py-2.5 text-right font-mono text-[var(--text-secondary)]';
 const TD_NUM_EMPTY_CLASS = 'px-3 py-2.5 text-right font-mono text-[var(--text-muted)]';
+const INPUT_TEXT_CLASS =
+  'w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-primary)] px-3 py-2 text-[var(--text-heading)] text-sm';
+const INPUT_MONO_CLASS = `${INPUT_TEXT_CLASS} font-mono`;
 
 export function ProductionCommandCenterClient({
   initialData,
@@ -39,6 +44,7 @@ export function ProductionCommandCenterClient({
   const [report, setReport] = useState<ProductionMonthReportData>(initialData);
   const [selectedMonth, setSelectedMonth] = useState<string>(initialData.selectedMonth);
   const [showTargetEditor, setShowTargetEditor] = useState(false);
+  const [showShiftLogEditor, setShowShiftLogEditor] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const [targetForm, setTargetForm] = useState({
@@ -46,6 +52,14 @@ export function ProductionCommandCenterClient({
     waste_target_tonnes: initialData.target.waste_target_tonnes,
     bcm_target: initialData.target.bcm_target,
     notes: initialData.target.notes ?? '',
+  });
+
+  const [shiftLogForm, setShiftLogForm] = useState({
+    logDate: initialData.dailyRows[0]?.date ?? `${initialData.selectedMonth}-01`,
+    shift: 'day' as 'day' | 'night',
+    actualCoalTonnes: 0,
+    actualWasteTonnes: 0,
+    notes: '',
   });
 
   const handleMonthChange = (nextMonth: string) => {
@@ -60,10 +74,43 @@ export function ProductionCommandCenterClient({
           bcm_target: nextData.target.bcm_target,
           notes: nextData.target.notes ?? '',
         });
+        setShiftLogForm((prev) => ({
+          ...prev,
+          logDate: nextData.dailyRows[0]?.date ?? `${nextMonth}-01`,
+        }));
       } catch (err) {
         toast.error(
           err instanceof Error ? err.message : 'Failed to load monthly production report'
         );
+      }
+    });
+  };
+
+  const handleSaveShiftLog = (e: React.FormEvent) => {
+    e.preventDefault();
+    startTransition(async () => {
+      try {
+        await createDailyLog({
+          departmentId: deptId,
+          today: shiftLogForm.logDate,
+          shift: shiftLogForm.shift,
+          actualCoalTonnes: Number(shiftLogForm.actualCoalTonnes) || 0,
+          actualWasteTonnes: Number(shiftLogForm.actualWasteTonnes) || 0,
+          notes: shiftLogForm.notes.trim() || null,
+          isProduction: true,
+        });
+        const refreshed = await getProductionDepartmentData(selectedMonth, deptId);
+        setReport(refreshed);
+        setShowShiftLogEditor(false);
+        setShiftLogForm((prev) => ({
+          ...prev,
+          actualCoalTonnes: 0,
+          actualWasteTonnes: 0,
+          notes: '',
+        }));
+        toast.success(`Shift tonnage logged for ${shiftLogForm.logDate} (${shiftLogForm.shift}).`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Failed to log shift tonnage');
       }
     });
   };
@@ -217,6 +264,17 @@ export function ProductionCommandCenterClient({
               type="button"
               size="sm"
               variant="outline"
+              onClick={() => setShowShiftLogEditor((v) => !v)}
+              className="gap-1.5 text-xs"
+            >
+              <PlusCircle className="h-3.5 w-3.5 text-emerald-600" />
+              Log Shift Tonnage
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
               onClick={handleExportCsv}
               className="gap-1.5 text-xs"
             >
@@ -346,6 +404,153 @@ export function ProductionCommandCenterClient({
               >
                 <CheckCircle2 className="h-4 w-4" />
                 {isPending ? 'Saving Target…' : 'Save & Broadcast Monthly Target'}
+              </Button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
+
+      {/* ── Shift Tonnage & Handover Log Drawer ── */}
+      {showShiftLogEditor && (
+        <GlassCard className="space-y-4 border-2 border-emerald-500/40 p-6">
+          <div className="flex items-center justify-between border-[var(--border-subtle)] border-b pb-3">
+            <div>
+              <h3 className="flex items-center gap-2 font-bold text-[var(--text-heading)] text-base">
+                <PlusCircle className="h-4 w-4 text-emerald-600" />
+                Log Shift Production Tonnage — {report.monthLabel}
+              </h3>
+              <p className="mt-0.5 text-[var(--text-secondary)] text-xs">
+                Records verified ROM Coal, Overburden Waste, and shift handover notes into{' '}
+                <code className="font-mono">daily_logs</code> and{' '}
+                <code className="font-mono">production_logs</code>.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveShiftLog} className="grid grid-cols-1 gap-4 md:grid-cols-4">
+            <div>
+              <label
+                htmlFor="shift-log-date"
+                className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
+              >
+                Shift Date *
+              </label>
+              <input
+                id="shift-log-date"
+                type="date"
+                required
+                value={shiftLogForm.logDate}
+                onChange={(e) => setShiftLogForm((prev) => ({ ...prev, logDate: e.target.value }))}
+                className={INPUT_MONO_CLASS}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="shift-log-shift"
+                className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
+              >
+                Shift *
+              </label>
+              <select
+                id="shift-log-shift"
+                value={shiftLogForm.shift}
+                onChange={(e) =>
+                  setShiftLogForm((prev) => ({
+                    ...prev,
+                    shift: e.target.value === 'night' ? 'night' : 'day',
+                  }))
+                }
+                className={INPUT_TEXT_CLASS}
+              >
+                <option value="day">Day Shift</option>
+                <option value="night">Night Shift</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="shift-log-coal"
+                className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
+              >
+                ROM Coal Tonnes (t) *
+              </label>
+              <input
+                id="shift-log-coal"
+                type="number"
+                min={0}
+                step={1}
+                required
+                value={shiftLogForm.actualCoalTonnes}
+                onChange={(e) =>
+                  setShiftLogForm((prev) => ({
+                    ...prev,
+                    actualCoalTonnes: Number(e.target.value),
+                  }))
+                }
+                className={INPUT_MONO_CLASS}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="shift-log-waste"
+                className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
+              >
+                Overburden Waste Tonnes (t) *
+              </label>
+              <input
+                id="shift-log-waste"
+                type="number"
+                min={0}
+                step={1}
+                required
+                value={shiftLogForm.actualWasteTonnes}
+                onChange={(e) =>
+                  setShiftLogForm((prev) => ({
+                    ...prev,
+                    actualWasteTonnes: Number(e.target.value),
+                  }))
+                }
+                className={INPUT_MONO_CLASS}
+              />
+            </div>
+
+            <div className="md:col-span-4">
+              <label
+                htmlFor="shift-log-notes"
+                className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
+              >
+                Shift Handover Notes
+              </label>
+              <textarea
+                id="shift-log-notes"
+                rows={2}
+                maxLength={2000}
+                value={shiftLogForm.notes}
+                onChange={(e) => setShiftLogForm((prev) => ({ ...prev, notes: e.target.value }))}
+                placeholder="Bench readiness, coal seam exposure, or handover remarks"
+                className={INPUT_TEXT_CLASS}
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-[var(--border-subtle)] border-t pt-2 md:col-span-4">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setShowShiftLogEditor(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isPending}
+                className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                {isPending ? 'Saving Shift Log…' : 'Save Shift Tonnage'}
               </Button>
             </div>
           </form>

@@ -11,6 +11,14 @@ const migration194 = readFileSync(
   new URL('194_fix_production_summary_rpc.sql', MIGRATIONS),
   'utf8'
 );
+const migration224 = readFileSync(
+  new URL('224_control_room_security_hardening.sql', MIGRATIONS),
+  'utf8'
+);
+const migration241 = readFileSync(
+  new URL('241_remediate_production_rls_and_partition_date.sql', MIGRATIONS),
+  'utf8'
+);
 
 const UNQUALIFIED_VIEW = /(?<!public\.)\bview_production_summary\b/;
 
@@ -44,4 +52,33 @@ test('Given migration 194, When both functions are extracted, Then they repair t
   assert.ok(refresh, 'refresh_production_summary is missing from 194');
   assert.match(refresh, /REFRESH MATERIALIZED VIEW public\.view_production_summary/);
   assert.doesNotMatch(refresh, UNQUALIFIED_VIEW);
+});
+
+test('Given migration 224, When department policies are checked, Then d.slug is absent and d.name is used', () => {
+  assert.doesNotMatch(migration224, /\bd\.slug\b/);
+  assert.match(migration224, /d\.name IN \('production', 'control-room', 'drilling'\)/);
+  assert.match(migration224, /JOIN public\.departments d ON d\.name = 'control-room'/);
+});
+
+test('Given migration 241, When production RLS, partition trigger, and hourly view are checked, Then all remediations are present', () => {
+  assert.match(
+    migration241,
+    /CREATE POLICY "production_monthly_targets_write_authorized"[\s\S]*?d\.name IN \('production', 'control-room', 'drilling'\)/
+  );
+  assert.match(
+    migration241,
+    /CREATE POLICY "report_templates_insert_admin"[\s\S]*?report_type = 'production_platform_targets'/
+  );
+  assert.match(
+    migration241,
+    /CREATE POLICY "report_templates_update_admin"[\s\S]*?report_type = 'production_platform_targets'/
+  );
+  assert.match(
+    migration241,
+    /CREATE TRIGGER trg_populate_production_logs_daily_log_date[\s\S]*?BEFORE INSERT ON public\.production_logs[\s\S]*?EXECUTE FUNCTION public\.populate_production_logs_daily_log_date\(\)/
+  );
+  assert.match(
+    migration241,
+    /CREATE MATERIALIZED VIEW public\.view_hourly_production[\s\S]*?COALESCE\(m\.bin_factor,\s*1\)\s*\*\s*COALESCE\(md\.density_factor,\s*2\.00\)/
+  );
 });

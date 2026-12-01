@@ -1,123 +1,235 @@
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
-import { getDepartmentContext, requireDepartment } from '~/lib/dept-context';
-import { getMultiSiteShiftReport, getUnifiedShiftReport } from './actions';
+import { LocalPostgrestServer } from '@/test/helpers/local-postgrest-server';
+import { clearDeptCache } from '~/lib/dept-registry';
 import ShiftCompilationPage from './page';
+
+const server = new LocalPostgrestServer();
 
 jest.mock('next/server', () => ({
   connection: jest.fn(async () => undefined),
 }));
 
-jest.mock('@repo/utils', () => ({
-  getCurrentShift: jest.fn(() => 'day'),
-}));
-
-jest.mock('@repo/supabase', () => ({
-  getAuthenticatedEmployee: jest.fn(async () => ({
-    user: {
-      id: 'user-1',
-      email: 'dispatch@plantcor.co.za',
-      user_metadata: { full_name: 'L. Dlamini' },
-    },
-    employee: { id: 'emp-1', role: 'supervisor' },
+jest.mock('next/navigation', () => ({
+  useRouter: jest.fn(() => ({
+    push: jest.fn(),
+    replace: jest.fn(),
+    refresh: jest.fn(),
+    back: jest.fn(),
+    forward: jest.fn(),
+    prefetch: jest.fn(),
   })),
-}));
-
-const mockLimit = jest.fn(async () => ({
-  data: [
-    {
-      id: 'rep-1',
-      report_date: '2026-10-22',
-      shift_type: 'day',
-      operator_name: 'L. Dlamini',
-      status: 'submitted',
-      submitter_id: 'emp-1',
-      created_by: 'emp-1',
-      approver_id: null,
-      approval_note: null,
-      approved_at: null,
-      created_at: '2026-10-22T06:00:00Z',
-    },
-  ],
-}));
-
-jest.mock('@repo/supabase/server', () => ({
-  createServerSupabaseClient: jest.fn(async () => ({
-    from: jest.fn(() => ({
-      select: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      order: jest.fn().mockReturnThis(),
-      limit: mockLimit,
-    })),
-  })),
-}));
-
-jest.mock('~/lib/control-room-fleet-smr', () => ({
-  getFleetOpeningSmrSnapshot: jest.fn(async () => ({ closeoutFleet: [] })),
-}));
-
-jest.mock('~/lib/dept-context', () => ({
-  getDepartmentContext: jest.fn(async ({ department }: { department: string }) => ({
-    deptId: 'dept-cr-01',
-    today: '2026-10-22',
-    dept: { name: department, displayName: 'Control Room', type: 'control_room' },
-  })),
-  requireDepartment: jest.fn((department: string, allowed: string) => {
-    if (department !== allowed) {
-      throw new Error('NEXT_NOT_FOUND');
-    }
+  useSearchParams: jest.fn(() => new URLSearchParams()),
+  usePathname: jest.fn(() => '/control-room/shift-compilation'),
+  notFound: jest.fn(() => {
+    throw new Error('NEXT_NOT_FOUND');
   }),
 }));
 
-jest.mock('./actions', () => ({
-  getUnifiedShiftReport: jest.fn(async () => ({
-    data: {
-      meta: {
-        department_id: 'dept-cr-01',
-        shift_date: '2026-10-22',
-        shift_type: 'day',
-        compiled_at: '2026-10-22T12:00:00Z',
-      },
-      shift_status: { status: 'open' },
-      production: { total_loads: 42, machines: [] },
-      fleet_performance: [],
-      breakdowns: [],
-      tire_management: [],
-    },
-  })),
-  getMultiSiteShiftReport: jest.fn(async () => ({ data: null })),
+jest.mock('@repo/supabase/server', () => ({
+  createServerSupabaseClient: jest.fn(async () => server.createClient()),
 }));
 
-jest.mock('./ShiftCompilationClient', () => ({
-  ShiftCompilationClient: ({
-    departmentSlug,
-    shiftDate,
-    shiftType,
-    initialSection,
-    initialReport,
-    recentCloseoutReports,
-  }: {
-    departmentSlug: string;
-    shiftDate: string;
-    shiftType: string;
-    initialSection: string;
-    initialReport: { production: { total_loads: number } };
-    recentCloseoutReports: Array<{ id: string }>;
-  }) => (
-    <div data-testid="shift-compilation-client">
-      <span data-testid="dept-slug">{departmentSlug}</span>
-      <span data-testid="shift-date">{shiftDate}</span>
-      <span data-testid="shift-type">{shiftType}</span>
-      <span data-testid="initial-section">{initialSection}</span>
-      <span data-testid="total-loads">{initialReport.production.total_loads}</span>
-      <span data-testid="recent-count">{recentCloseoutReports.length}</span>
-    </div>
-  ),
+jest.mock('@repo/supabase/service-role', () => ({
+  createServiceRoleClient: jest.fn(() => server.createClient()),
 }));
+
+jest.mock('@repo/supabase/client', () => ({
+  createBrowserSupabaseClient: jest.fn(() => server.createClient()),
+}));
+
+jest.mock('@repo/supabase/read-replica', () => ({
+  createReadReplicaClient: jest.fn(() => server.createClient()),
+}));
+
+const DEPT_ID = '0f160914-d92e-45d9-9547-d3d1a11ef6a1';
+const AUTH_USER_ID = 'auth-user-1';
+const EMP_ID = '00000000-0000-4000-8000-0000000000e1';
+const SUBMITTER_EMP_ID = '00000000-0000-4000-8000-0000000000e2';
+const MACHINE_ID = '00000000-0000-4000-8000-000000000301';
+const SHIFT_STATUS_ID = '00000000-0000-4000-8000-000000000401';
+
+function buildValidUnifiedReport(
+  overrides: { shiftDate?: string; shiftType?: 'day' | 'night' } = {}
+) {
+  const shiftDate = overrides.shiftDate ?? '2026-10-21';
+  const shiftType = overrides.shiftType ?? 'night';
+  return {
+    meta: {
+      department_id: DEPT_ID,
+      shift_date: shiftDate,
+      shift_type: shiftType,
+      compiled_at: '2026-10-21T22:00:00Z',
+    },
+    shift_status: {
+      id: SHIFT_STATUS_ID,
+      status: 'open',
+      closed_at: null,
+      closed_by: null,
+      approved_by: null,
+      notes: null,
+    },
+    production: {
+      total_loads: 42,
+      machines: [
+        {
+          machine_id: MACHINE_ID,
+          machine_name: 'EX-101',
+          machine_type: 'excavator',
+          total_loads: 42,
+          hourly_distribution: { '18': 20, '19': 22 },
+        },
+      ],
+    },
+    fleet_performance: [
+      {
+        machine_id: MACHINE_ID,
+        machine_name: 'EX-101',
+        machine_type: 'excavator',
+        hours_worked: 10.5,
+        start_time: '18:00',
+        end_time: '04:30',
+        start_smu: 1440,
+        end_smu: 1450.5,
+        breakdown_hours: 0,
+        delay_hours: 1.5,
+        mechanical_availability_pct: 100,
+      },
+    ],
+    breakdowns: [],
+    tire_management: [],
+  };
+}
+
+function buildValidMultiSiteReport(
+  overrides: { shiftDate?: string; shiftType?: 'day' | 'night' } = {}
+) {
+  const shiftDate = overrides.shiftDate ?? '2026-10-21';
+  const shiftType = overrides.shiftType ?? 'night';
+  return {
+    meta: {
+      department_id: DEPT_ID,
+      shift_date: shiftDate,
+      shift_type: shiftType,
+      status: 'open',
+      closed_at: null,
+      closed_by: null,
+      notes: null,
+    },
+    production: {},
+    rollover: { total_bcm: 0, entries: [] },
+    fleet_smu: {},
+    ancillary: [],
+    breakdowns: [],
+    bredell_workshop: [],
+  };
+}
+
+function defaultTables(extra: Record<string, Array<Record<string, unknown>>> = {}) {
+  return {
+    departments: [
+      {
+        id: DEPT_ID,
+        name: 'control-room',
+        display_name: 'Control Room',
+        type: 'control_room',
+      },
+    ],
+    employees: [
+      {
+        id: EMP_ID,
+        auth_id: AUTH_USER_ID,
+        role: 'supervisor',
+        department_id: DEPT_ID,
+        accessible_departments: [],
+        deleted_at: null,
+      },
+    ],
+    control_room_shift_reports: [
+      {
+        id: '00000000-0000-4000-8000-000000000501',
+        department_id: DEPT_ID,
+        report_date: '2026-10-20',
+        shift_type: 'day',
+        operator_name: 'L. Dlamini',
+        alarm_response_avg_seconds: 35,
+        incident_ack_avg_seconds: 15,
+        system_uptime_percent: 99.9,
+        missed_incidents_count: 0,
+        summary_notes: 'All telemetry nominal',
+        checklist_items: [],
+        completed_checklist_count: 4,
+        total_checklist_count: 4,
+        supervisor_signature: null,
+        status: 'submitted',
+        submitter_id: SUBMITTER_EMP_ID,
+        created_by: SUBMITTER_EMP_ID,
+        approver_id: null,
+        approval_note: null,
+        approved_at: null,
+        created_at: '2026-10-20T06:00:00Z',
+        updated_at: '2026-10-20T06:00:00Z',
+      },
+    ],
+    machines: [
+      {
+        id: MACHINE_ID,
+        name: 'EX-101',
+        machine_type: 'excavator',
+        active: true,
+        site_id: null,
+      },
+    ],
+    machine_operations: [
+      {
+        machine_id: MACHINE_ID,
+        end_smu: 1450.5,
+        shift_date: '2026-10-20',
+      },
+    ],
+    smr_readings: [
+      {
+        meter_id: MACHINE_ID,
+        reading: 1440,
+        reading_at: '2026-10-19T06:00:00Z',
+      },
+    ],
+    ...extra,
+  };
+}
 
 describe('ShiftCompilationPage ([department]/shift-compilation/page.tsx)', () => {
+  beforeAll(async () => {
+    await server.start();
+  });
+
+  afterAll(async () => {
+    await server.stop();
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
+    clearDeptCache();
+    server.reset({
+      user: {
+        id: AUTH_USER_ID,
+        email: 'dispatch@plantcor.co.za',
+        user_metadata: { full_name: 'L. Dlamini' },
+      },
+      tables: defaultTables(),
+      rpc: {
+        get_unified_shift_compilation: (args) =>
+          buildValidUnifiedReport({
+            shiftDate: String(args.p_shift_date ?? '2026-10-21'),
+            shiftType: (args.p_shift_type as 'day' | 'night') ?? 'night',
+          }),
+        get_multi_site_shift_compilation: (args) =>
+          buildValidMultiSiteReport({
+            shiftDate: String(args.p_shift_date ?? '2026-10-21'),
+            shiftType: (args.p_shift_type as 'day' | 'night') ?? 'night',
+          }),
+      },
+    });
   });
 
   it('requires control-room department and rejects other department slugs', async () => {
@@ -127,32 +239,53 @@ describe('ShiftCompilationPage ([department]/shift-compilation/page.tsx)', () =>
         searchParams: Promise.resolve({}),
       })
     ).rejects.toThrow('NEXT_NOT_FOUND');
-
-    expect(requireDepartment).toHaveBeenCalledWith('production', 'control-room');
-    expect(getDepartmentContext).not.toHaveBeenCalled();
   });
 
-  it('renders ShiftCompilationClient with fetched report and closeout summaries', async () => {
+  it('renders real ShiftCompilationClient handover view with PostgREST RPC data', async () => {
+    const jsx = await ShiftCompilationPage({
+      params: Promise.resolve({ department: 'control-room' }),
+      searchParams: Promise.resolve({ date: '2026-10-21', shift: 'night', tab: 'handover' }),
+    });
+    render(jsx);
+
+    expect(screen.getByRole('heading', { name: 'Shift Operations' })).toBeInTheDocument();
+    expect(screen.getByText('42 Loads')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Shift Handover/i })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+  });
+
+  it('renders closeout tab with real SupervisorApprovalPanel and ControlRoomChecklistWidget', async () => {
     const jsx = await ShiftCompilationPage({
       params: Promise.resolve({ department: 'control-room' }),
       searchParams: Promise.resolve({ date: '2026-10-21', shift: 'night', tab: 'closeout' }),
     });
     render(jsx);
 
-    expect(requireDepartment).toHaveBeenCalledWith('control-room', 'control-room');
-    expect(getUnifiedShiftReport).toHaveBeenCalledWith('dept-cr-01', '2026-10-21', 'night');
-    expect(getMultiSiteShiftReport).toHaveBeenCalledWith('dept-cr-01', '2026-10-21', 'night');
-    expect(screen.getByTestId('dept-slug')).toHaveTextContent('control-room');
-    expect(screen.getByTestId('shift-date')).toHaveTextContent('2026-10-21');
-    expect(screen.getByTestId('shift-type')).toHaveTextContent('night');
-    expect(screen.getByTestId('initial-section')).toHaveTextContent('closeout');
-    expect(screen.getByTestId('total-loads')).toHaveTextContent('42');
-    expect(screen.getByTestId('recent-count')).toHaveTextContent('1');
+    expect(screen.getByRole('heading', { name: 'Shift Operations' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Shift Closeout/i })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(screen.getByText('Supervisor Shift Closeout Governance')).toBeInTheDocument();
+    expect(screen.getByText('2026-10-20 — DAY Shift')).toBeInTheDocument();
+    expect(screen.getByText('Control Room Operations & Shift Checklist')).toBeInTheDocument();
   });
 
-  it('uses fallback report and default searchParams when compiledReport is null', async () => {
-    (getUnifiedShiftReport as jest.Mock).mockResolvedValueOnce({ data: null });
-    mockLimit.mockResolvedValueOnce({ data: null as unknown as [] });
+  it('falls back to 0 Loads when get_unified_shift_compilation returns null', async () => {
+    server.reset({
+      user: {
+        id: AUTH_USER_ID,
+        email: 'dispatch@plantcor.co.za',
+        user_metadata: { full_name: 'L. Dlamini' },
+      },
+      tables: defaultTables({ control_room_shift_reports: [] }),
+      rpc: {
+        get_unified_shift_compilation: () => null,
+        get_multi_site_shift_compilation: () => null,
+      },
+    });
 
     const jsx = await ShiftCompilationPage({
       params: Promise.resolve({ department: 'control-room' }),
@@ -160,10 +293,7 @@ describe('ShiftCompilationPage ([department]/shift-compilation/page.tsx)', () =>
     });
     render(jsx);
 
-    expect(screen.getByTestId('shift-date')).toHaveTextContent('2026-10-22');
-    expect(screen.getByTestId('shift-type')).toHaveTextContent('day');
-    expect(screen.getByTestId('initial-section')).toHaveTextContent('handover');
-    expect(screen.getByTestId('total-loads')).toHaveTextContent('0');
-    expect(screen.getByTestId('recent-count')).toHaveTextContent('0');
+    expect(screen.getByRole('heading', { name: 'Shift Operations' })).toBeInTheDocument();
+    expect(screen.getByText('0 Loads')).toBeInTheDocument();
   });
 });

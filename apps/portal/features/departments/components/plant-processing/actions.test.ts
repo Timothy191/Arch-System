@@ -195,6 +195,14 @@ describe('plant-processing actions', () => {
     expect(ok.message).toContain('1,500 t clean coal / 250 t discard');
     expect(mock.upsertHourlyMock).toHaveBeenCalledTimes(1);
     expect(mock.insertProdMock).toHaveBeenCalledTimes(1);
+    expect(mock.insertProdMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        daily_log_id: 'daily-log-1',
+        daily_log_date: '2026-10-22',
+        coal_tonnes: 1500,
+        waste_tonnes: 250,
+      })
+    );
   });
 
   it('logs new and updated plant delays via logPlantDelayAction', async () => {
@@ -256,15 +264,20 @@ describe('plant-processing actions', () => {
   });
 
   it('validates and inserts plant equipment via quickAddPlantEquipmentAction', async () => {
-    const blank = await quickAddPlantEquipmentAction({ name: '   ' });
-    expect(blank.success).toBe(false);
-
     const mock = buildWriteSupabaseMock();
     (createServerSupabaseClient as jest.Mock).mockResolvedValue(mock.client);
     (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce(null);
 
     const unauth = await quickAddPlantEquipmentAction({ name: 'Cone Crusher' });
     expect(unauth.success).toBe(false);
+
+    (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
+      user: { id: 'u-1', email: 'operator@plantcor.co.za' },
+      employee: { id: 'emp-1' },
+    });
+
+    const blank = await quickAddPlantEquipmentAction({ name: '   ' });
+    expect(blank.success).toBe(false);
 
     (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
       user: { id: 'u-1', email: 'operator@plantcor.co.za' },

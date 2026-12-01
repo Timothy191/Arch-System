@@ -6,6 +6,7 @@ import type { UnifiedShiftReport } from '@repo/contract/types/shift-compilation.
 import {
   BreakdownsShiftWidget,
   ControlRoomChecklistWidget,
+  type ExistingShiftReport,
   FleetKpiTable,
   MultiSiteShiftReportClient,
   ProductionSummaryCard,
@@ -18,6 +19,7 @@ import { cn } from '@repo/ui/lib/utils';
 import { CheckSquare, ClipboardCheck, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { submitShiftReport } from '~/lib/control-room-shift-report';
 import { ControlRoomSubtabs } from '../../control-room/components/ControlRoomSubtabs';
 import { SectionHeader } from '../../control-room/components/SectionHeader';
 import { ShiftCloseoutForm } from '../../control-room/components/ShiftCloseoutForm';
@@ -42,6 +44,7 @@ interface ShiftCompilationClientProps {
   currentEmployeeId?: string;
   currentRole?: string;
   initialOperatorName?: string;
+  initialChecklistReport?: ExistingShiftReport | null;
 }
 
 export function ShiftCompilationClient({
@@ -57,6 +60,7 @@ export function ShiftCompilationClient({
   currentEmployeeId,
   currentRole,
   initialOperatorName,
+  initialChecklistReport = null,
 }: ShiftCompilationClientProps) {
   const router = useRouter();
   const [modalOpen, setModalOpen] = useState(false);
@@ -192,6 +196,10 @@ export function ShiftCompilationClient({
             date={shiftDate}
             shift={shiftType}
             initialOperatorName={initialOperatorName}
+            initialReport={initialChecklistReport}
+            onSubmitReport={async (report) => {
+              await submitShiftReport(report);
+            }}
           />
         </div>
       ) : (

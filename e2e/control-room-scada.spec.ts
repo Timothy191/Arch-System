@@ -17,8 +17,9 @@ test.describe('Control Room SCADA Telemetry Panel E2E (TASK-10.8)', () => {
       timeout: PAGE_LOAD_TIMEOUT_MS,
     });
 
-    // Verify SCADA Dashboard sub-tab is active
-    const scadaSubTab = page.getByRole('link', { name: /SCADA Dashboard/i });
+    // Verify SCADA Dashboard sub-tab is active (trigger is the active-module link;
+    // the global nav also links here, so scope by test id to avoid strict-mode ambiguity)
+    const scadaSubTab = page.getByTestId('control-room-subtabs-trigger');
     await expect(scadaSubTab).toBeVisible();
     await expect(scadaSubTab).toHaveAttribute('aria-current', 'page');
 

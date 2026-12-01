@@ -1,0 +1,124 @@
+{
+  "servers": [
+    {
+      "language_id": "typescript",
+      "extensions": ["ts", "tsx", "mts", "cts"],
+      "command": [
+        "/home/tim/.local/share/mise/installs/node/24.15.0/bin/typescript-language-server",
+        "--stdio"
+      ]
+    },
+    {
+      "language_id": "javascript",
+      "extensions": ["js", "jsx", "mjs", "cjs"],
+      "command": [
+        "/home/tim/.local/share/mise/installs/node/24.15.0/bin/typescript-language-server",
+        "--stdio"
+      ]
+    },
+    {
+      "language_id": "json",
+      "extensions": ["json"],
+      "command": [
+        "/home/tim/.local/share/mise/installs/node/24.15.0/bin/vscode-json-language-server",
+        "--stdio"
+      ]
+    },
+    {
+      "language_id": "css",
+      "extensions": ["css", "scss", "less"],
+      "command": [
+        "/home/tim/.local/share/mise/installs/node/24.15.0/bin/vscode-css-language-server",
+        "--stdio"
+      ]
+    },
+    {
+      "language_id": "tailwindcss",
+      "extensions": ["pcss"],
+      "command": [
+        "/home/tim/.local/share/mise/installs/node/24.15.0/bin/tailwindcss-language-server",
+        "--stdio"
+      ]
+    },
+    {
+      "language_id": "html",
+      "extensions": ["html", "htm"],
+      "command": [
+        "/home/tim/.local/share/mise/installs/node/24.15.0/bin/vscode-html-language-server",
+        "--stdio"
+      ]
+    },
+    {
+      "language_id": "yaml",
+      "extensions": ["yaml", "yml"],
+      "command": [
+        "/home/tim/.local/share/mise/installs/node/24.15.0/bin/yaml-language-server",
+        "--stdio"
+      ]
+    },
+    {
+      "language_id": "markdown",
+      "extensions": ["md", "mdx"],
+      "command": ["/home/tim/.local/bin/marksman", "server"]
+    },
+    {
+      "language_id": "bash",
+      "extensions": ["sh", "bash", "zsh"],
+      "command": [
+        "/home/tim/.local/share/mise/installs/node/24.15.0/bin/bash-language-server",
+        "start"
+      ]
+    },
+    {
+      "language_id": "sql",
+      "extensions": ["sql"],
+      "command": ["/home/tim/.local/bin/sqls"]
+    },
+    {
+      "language_id": "dockerfile",
+      "extensions": ["dockerfile"],
+      "command": [
+        "/home/tim/.local/share/mise/installs/node/24.15.0/bin/docker-langserver",
+        "--stdio"
+      ]
+    },
+    {
+      "language_id": "python",
+      "extensions": ["py", "pyw"],
+      "command": [
+        "/home/tim/.local/share/mise/installs/node/24.15.0/bin/pyright-langserver",
+        "--stdio"
+      ]
+    },
+    {
+      "language_id": "rust",
+      "extensions": ["rs"],
+      "command": ["/home/tim/.cargo/bin/rust-analyzer"]
+    },
+    {
+      "language_id": "go",
+      "extensions": ["go"],
+      "command": ["/home/tim/.local/share/mise/installs/go/1.27.4/bin/gopls"]
+    },
+    {
+      "language_id": "lua",
+      "extensions": ["lua"],
+      "command": ["/usr/bin/lua-language-server"]
+    },
+    {
+      "language_id": "c",
+      "extensions": ["c", "h"],
+      "command": ["/usr/bin/clangd"]
+    },
+    {
+      "language_id": "cpp",
+      "extensions": ["cpp", "cc", "cxx", "c++", "hpp", "hxx"],
+      "command": ["/usr/bin/clangd"]
+    },
+    {
+      "language_id": "biome",
+      "extensions": ["jsonc"],
+      "command": ["/home/tim/Fork/Arch-System/node_modules/.bin/biome", "lsp-proxy"]
+    }
+  ]
+}

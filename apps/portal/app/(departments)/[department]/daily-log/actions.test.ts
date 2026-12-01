@@ -275,10 +275,21 @@ describe('createDailyLog server action', () => {
     expect(productionLogInserts).toEqual([
       {
         daily_log_id: 'daily-log-1',
+        daily_log_date: '2026-11-19',
         coal_tonnes: 1250,
         waste_tonnes: 3400,
       },
     ]);
+    expect(mockCacheInvalidateTags).toHaveBeenCalledWith([
+      'table:daily_logs',
+      'table:production_logs',
+    ]);
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/');
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/production');
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/production/history');
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/production/reports');
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/control-room');
+    expect(mockRevalidatePath).toHaveBeenCalledWith('/hub');
   });
 
   it('throws DatabaseError when daily_logs or production_logs insert fails', async () => {

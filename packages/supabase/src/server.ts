@@ -2,12 +2,12 @@
 
 import { serverLogger } from '@repo/logger';
 import { createServerClient } from '@supabase/ssr';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 import { resolveSupabasePublicConfig } from './config';
 import { normalizeSupabaseCookies } from './cookie-utils';
 
-export { createClient };
+export { createClient, type SupabaseClient };
 
 const SLOW_QUERY_THRESHOLD_MS = 500;
 const HTTP_STATUS_UNAUTHORIZED = 401;

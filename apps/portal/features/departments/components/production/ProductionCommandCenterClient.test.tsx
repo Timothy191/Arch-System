@@ -1,11 +1,16 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
-import type { ProductionMonthReportData } from './actions';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createDailyLog } from '@/app/(departments)/[department]/daily-log/actions';
+import { getProductionDepartmentData, type ProductionMonthReportData } from './actions';
 import { ProductionCommandCenterClient } from './ProductionCommandCenterClient';
 
 jest.mock('./actions', () => ({
   getProductionDepartmentData: jest.fn(),
   upsertMonthlyProductionTarget: jest.fn(),
+}));
+
+jest.mock('@/app/(departments)/[department]/daily-log/actions', () => ({
+  createDailyLog: jest.fn(),
 }));
 
 const mockReportData: ProductionMonthReportData = {
@@ -157,5 +162,40 @@ describe('ProductionCommandCenterClient', () => {
     fireEvent.click(csvButton);
 
     expect(createObjectURLMock).toHaveBeenCalled();
+  });
+
+  it('opens Log Shift Tonnage drawer and submits shift coal & waste tonnes via createDailyLog', async () => {
+    (createDailyLog as jest.Mock).mockResolvedValueOnce({ id: 'dl-new' });
+    (getProductionDepartmentData as jest.Mock).mockResolvedValueOnce(mockReportData);
+
+    render(<ProductionCommandCenterClient initialData={mockReportData} deptId="dept-prod-01" />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Log Shift Tonnage/i }));
+
+    fireEvent.change(screen.getByLabelText(/ROM Coal Tonnes/i), { target: { value: '2400' } });
+    fireEvent.change(screen.getByLabelText(/Overburden Waste Tonnes/i), {
+      target: { value: '6100' },
+    });
+    fireEvent.change(screen.getByLabelText(/Shift Handover Notes/i), {
+      target: { value: 'Clean seam 2 cut completed' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Shift Tonnage/i }));
+
+    await waitFor(() => {
+      expect(createDailyLog).toHaveBeenCalledWith({
+        departmentId: 'dept-prod-01',
+        today: '2026-03-10',
+        shift: 'day',
+        actualCoalTonnes: 2400,
+        actualWasteTonnes: 6100,
+        notes: 'Clean seam 2 cut completed',
+        isProduction: true,
+      });
+    });
+
+    await waitFor(() => {
+      expect(getProductionDepartmentData).toHaveBeenCalledWith('2026-03', 'dept-prod-01');
+    });
   });
 });

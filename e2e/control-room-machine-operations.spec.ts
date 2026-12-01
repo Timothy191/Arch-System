@@ -52,8 +52,10 @@ test.describe('Control Room Machine Operations E2E (TASK-10.5)', () => {
     const targetStopSmr = (startSmrValue + SMR_INCREMENT_HOURS).toFixed(1);
     await stopSmrInput.fill(targetStopSmr);
 
-    await expect(page.getByText('Hours Worked:')).toBeVisible();
-    await expect(page.getByText(`${SMR_INCREMENT_HOURS.toFixed(2)}h`)).toBeVisible();
+    const hoursWorkedCard = page.getByTestId('shift-hours-worked-card');
+    await expect(hoursWorkedCard).toBeVisible();
+    await expect(hoursWorkedCard.getByText('Shift Hours Worked')).toBeVisible();
+    await expect(hoursWorkedCard.getByText(`${SMR_INCREMENT_HOURS.toFixed(2)}h`)).toBeVisible();
 
     const saveButton = page.getByRole('button', { name: /Save Operation/i });
     await expect(saveButton).toBeVisible();

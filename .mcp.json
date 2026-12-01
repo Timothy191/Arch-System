@@ -38,6 +38,25 @@
       "description": "Chrome DevTools MCP for browser inspection and automation",
       "type": "stdio"
     },
+    "agent-lsp": {
+      "command": "/home/tim/.local/bin/agent-lsp",
+      "args": ["--merge-config", "/home/tim/Fork/Arch-System/.agents/lsp-config.json"],
+      "description": "Multi-language LSP-to-MCP bridge with unified Arch-System language server overlay",
+      "type": "stdio"
+    },
+    "next-devtools": {
+      "command": "/usr/bin/npx",
+      "args": ["-y", "next-devtools-mcp@latest"],
+      "cwd": "/tmp",
+      "description": "Official Vercel Next.js 16+ DevTools MCP connector for live runtime errors, routes, and logs",
+      "type": "stdio"
+    },
+    "fallow": {
+      "command": "/home/tim/Fork/Arch-System/node_modules/.bin/fallow-mcp",
+      "args": [],
+      "description": "Fallow MIT codebase intelligence MCP server (dead code, complexity, duplication, architecture)",
+      "type": "stdio"
+    },
     "frontend-checklist": {
       "url": "https://mcp.frontendchecklist.io",
       "description": "Front-End Checklist: 385 quality-gated frontend best practice rules for automated code review",
