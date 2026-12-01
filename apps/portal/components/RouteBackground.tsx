@@ -1,66 +1,92 @@
 'use client';
 
-import { Suspense, useEffect, useRef } from 'react';
+import { cn } from '@repo/ui/lib/utils';
+import { Suspense, useEffect, useRef, useState } from 'react';
 
 const BACKGROUND_VIDEO_SRC = '/background/global-background.mp4';
 
+export interface RouteBackgroundProps {
+  readonly className?: string;
+  readonly veilClassName?: string;
+}
+
 /**
  * RouteBackgroundInner
- * Renders the single global ambient background video as-is across all viewports.
+ * Renders the single unified ambient background across Hub, Engineering, and all department pages.
+ * Respects `prefers-reduced-motion`, pauses when hidden, and degrades gracefully to `--canvas-gradient`.
  */
-function RouteBackgroundInner() {
+function RouteBackgroundInner({ className, veilClassName }: RouteBackgroundProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoFailed, setVideoFailed] = useState(false);
 
   useEffect(() => {
     const videoEl = videoRef.current;
-    if (!videoEl) {
+    if (!videoEl || videoFailed) {
       return;
     }
+
+    const mediaQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
 
     // Imperatively set defaultMuted + muted + playsInline before play() for browser autoplay policies
     videoEl.defaultMuted = true;
     videoEl.muted = true;
     videoEl.playsInline = true;
 
-    const startPlayback = () => {
-      videoEl.play().catch(() => {});
-    };
-
-    startPlayback();
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
+    const syncPlayback = () => {
+      if (mediaQuery?.matches || document.visibilityState === 'hidden') {
         videoEl.pause();
         return;
       }
-      startPlayback();
+      videoEl.play().catch(() => {});
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    syncPlayback();
+
+    document.addEventListener('visibilitychange', syncPlayback);
+    mediaQuery?.addEventListener('change', syncPlayback);
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('visibilitychange', syncPlayback);
+      mediaQuery?.removeEventListener('change', syncPlayback);
     };
-  }, []);
+  }, [videoFailed]);
 
   return (
     <div
-      className="route-bg-video-container pointer-events-none fixed inset-0 z-route-bg"
+      data-testid="global-route-background"
+      className={cn(
+        'route-bg-video-container pointer-events-none fixed inset-0 z-route-bg',
+        className
+      )}
       aria-hidden="true"
     >
-      <video
-        id="route-bg-light-video"
-        ref={videoRef}
-        src={BACKGROUND_VIDEO_SRC}
-        className="route-bg-video h-full w-full object-cover object-center"
-        autoPlay
-        loop
-        muted
-        playsInline
-        disablePictureInPicture
-        preload="auto"
-      >
-        <source src={BACKGROUND_VIDEO_SRC} type="video/mp4" />
-      </video>
+      {!videoFailed && (
+        <video
+          id="route-bg-light-video"
+          ref={videoRef}
+          src={BACKGROUND_VIDEO_SRC}
+          className="route-bg-video h-full w-full object-cover object-center"
+          autoPlay
+          loop
+          muted
+          playsInline
+          disablePictureInPicture
+          preload="metadata"
+          onError={() => setVideoFailed(true)}
+        >
+          <source src={BACKGROUND_VIDEO_SRC} type="video/mp4" />
+        </video>
+      )}
+      <div
+        data-testid="route-bg-contrast-veil"
+        className={cn(
+          'pointer-events-none absolute inset-0 bg-gradient-to-b from-white/35 via-white/20 to-white/40',
+          veilClassName
+        )}
+        aria-hidden="true"
+      />
     </div>
   );
 }
@@ -69,10 +95,10 @@ function RouteBackgroundInner() {
  * RouteBackground
  * Suspense-wrapped boundary to isolate background rendering from SSR prerender tree.
  */
-export function RouteBackground() {
+export function RouteBackground(props: RouteBackgroundProps) {
   return (
     <Suspense fallback={null}>
-      <RouteBackgroundInner />
+      <RouteBackgroundInner {...props} />
     </Suspense>
   );
 }

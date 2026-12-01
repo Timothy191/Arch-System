@@ -555,7 +555,7 @@
   height: 100%;
   z-index: var(--z-route-bg, -9);
   overflow: hidden;
-  background-color: transparent;
+  background: var(--canvas-gradient, linear-gradient(135deg, #f3f4f6 0%, #f3f4f6 100%));
 }
 
 /* Video element — fills the container and maintains aspect ratio with object-fit.
