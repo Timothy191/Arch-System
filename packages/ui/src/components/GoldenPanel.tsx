@@ -35,7 +35,7 @@ const HEADER_ITEM_ACTIVE_CLASS =
 const HEADER_ITEM_IDLE_CLASS =
   'border-[var(--border-default)] bg-white/80 text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/45 hover:text-[var(--text-heading)]';
 const COLLAPSE_BTN_CLASS =
-  'inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] bg-white/85 px-2.5 py-1.5 font-medium text-[var(--text-secondary)] text-xs transition-colors hover:border-[var(--accent-gold)]/50 hover:text-[var(--text-heading)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]/50';
+  'gold-steel-border gold-steel-border-slim inline-flex items-center gap-1 rounded-lg bg-white/85 px-2.5 py-1.5 font-medium text-[var(--text-secondary)] text-xs transition-colors hover:text-[var(--text-heading)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]/50';
 
 export interface GoldenPanelHeaderItem {
   readonly id: string;

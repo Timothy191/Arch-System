@@ -46,9 +46,9 @@ const DROPZONE_BASE_CLASS =
   'gold-dropzone-lining gold-steel-border flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center transition-all';
 
 const FILTER_INPUT_CLASS =
-  'w-full rounded-lg border border-[var(--border-default)] bg-white py-1.5 pr-3 pl-8 text-xs text-[var(--text-heading)] focus:border-[var(--accent-gold)] focus:outline-none';
+  'gold-steel-border gold-steel-border-slim w-full rounded-lg bg-white py-1.5 pr-3 pl-8 text-[var(--text-heading)] text-xs focus:outline-none';
 const FILTER_SELECT_CLASS =
-  'rounded-lg border border-[var(--border-default)] bg-white px-2.5 py-1.5 text-xs text-[var(--text-heading)] focus:border-[var(--accent-gold)] focus:outline-none';
+  'gold-steel-border gold-steel-border-slim rounded-lg bg-white px-2.5 py-1.5 text-[var(--text-heading)] text-xs focus:outline-none';
 
 export function TireProofUpload({
   machineId,
@@ -229,7 +229,7 @@ export function TireProofUpload({
       <div className="space-y-4">
         <div
           data-testid="tire-proof-filter-bar"
-          className="flex flex-col gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-3 sm:flex-row sm:items-center"
+          className="gold-steel-border gold-steel-border-slim flex flex-col gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-3 sm:flex-row sm:items-center"
         >
           <div className="relative flex-1">
             <Search

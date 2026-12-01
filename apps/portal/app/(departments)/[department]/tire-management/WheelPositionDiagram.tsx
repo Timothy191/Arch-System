@@ -208,7 +208,7 @@ export function WheelPositionDiagram({
                   width="80"
                   height="60"
                   rx="6"
-                  className="fill-[var(--bg-secondary)] stroke-2 stroke-[var(--accent-gold)]"
+                  className="fill-[var(--bg-secondary)] stroke-2 stroke-black"
                 />
                 <text
                   x="140"
@@ -316,14 +316,14 @@ export function WheelPositionDiagram({
                   height={WHEEL_HEIGHT}
                   rx="7"
                   className={cn(
-                    'stroke-2 transition-colors',
+                    'stroke-2 stroke-black transition-colors',
                     isCompactor
                       ? isSelected
-                        ? 'fill-[var(--accent-gold)] stroke-[var(--accent-gold-hover)]'
-                        : 'fill-white stroke-[var(--accent-gold)]/60 hover:fill-[var(--bg-secondary)]'
+                        ? 'fill-[var(--accent-gold)]'
+                        : 'fill-white hover:fill-[var(--bg-secondary)]'
                       : isSelected
-                        ? 'fill-red-600 stroke-red-700'
-                        : 'fill-[var(--text-heading)] stroke-[var(--text-secondary)] hover:fill-[var(--text-secondary)]'
+                        ? 'fill-red-600'
+                        : 'fill-[var(--text-heading)] hover:fill-[var(--text-secondary)]'
                   )}
                 />
                 <text
@@ -382,7 +382,7 @@ export function WheelPositionDiagram({
                     width="44"
                     height="32"
                     rx="6"
-                    className="fill-[var(--bg-secondary)] stroke-2 stroke-[var(--accent-gold)]"
+                    className="fill-[var(--bg-secondary)] stroke-2 stroke-black"
                   />
                 </g>
               );
@@ -394,14 +394,14 @@ export function WheelPositionDiagram({
                   cy="86"
                   r="16"
                   className={cn(
-                    'stroke-2 transition-colors',
+                    'stroke-2 stroke-black transition-colors',
                     isCompactor
                       ? isHighlighted
-                        ? 'fill-[var(--accent-gold)] stroke-[var(--accent-gold-hover)]'
-                        : 'fill-white stroke-[var(--accent-gold)]/60'
+                        ? 'fill-[var(--accent-gold)]'
+                        : 'fill-white'
                       : isHighlighted
-                        ? 'fill-red-600 stroke-red-700'
-                        : 'fill-[var(--text-heading)] stroke-[var(--text-secondary)]'
+                        ? 'fill-red-600'
+                        : 'fill-[var(--text-heading)]'
                   )}
                 />
                 <circle cx={cx} cy="86" r="6" className="fill-[var(--bg-secondary)]" />

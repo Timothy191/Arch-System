@@ -47,14 +47,15 @@ interface TireActivityManagerClientProps {
 }
 
 const INPUT_CLASS =
-  'w-full rounded-lg border border-[var(--border-default)] bg-white px-3 py-2 text-sm text-[var(--text-heading)] focus:border-[var(--accent-gold)] focus:outline-none';
+  'gold-steel-border gold-steel-border-slim w-full rounded-lg bg-white px-3 py-2 text-[var(--text-heading)] text-sm focus:outline-none';
 const LABEL_CLASS =
   'mb-1 block font-semibold text-[var(--text-secondary)] text-xs uppercase tracking-wider';
 const FILTER_PILL_BASE = 'rounded-lg px-3 py-1.5 font-medium text-xs transition-colors';
 const TH_CLASS =
   'px-3 py-2.5 font-semibold text-[var(--text-muted)] text-[11px] uppercase tracking-wider';
 const TD_CLASS = 'px-3 py-2.5 text-[var(--text-secondary)] text-xs';
-const FORM_GRID_SECTION_CLASS = 'rounded-xl border-2 border-[var(--text-muted)]/35 bg-white/75 p-4';
+const FORM_GRID_SECTION_CLASS =
+  'gold-steel-border gold-steel-border-slim rounded-xl border-2 border-[var(--text-muted)]/35 bg-white/75 p-4';
 
 const GOLD_SELECTED_CLASS =
   'gold-steel-border gold-steel-border-slim border-[var(--accent-gold)] bg-[var(--accent-gold)]/10 shadow-card-hover';
@@ -781,7 +782,7 @@ export function TireActivityManagerClient({
                 }}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3 lg:pl-4">
+            <div className="gold-steel-border gold-steel-border-slim grid grid-cols-2 gap-3 rounded-xl p-3 lg:ml-4">
               <div>
                 <label htmlFor="tire-action-date" className={LABEL_CLASS}>
                   Activity Date *
@@ -1008,7 +1009,7 @@ export function TireActivityManagerClient({
             </div>
             <p
               data-testid="installed-tyre-status"
-              className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-3 py-2 text-[var(--text-secondary)] text-xs"
+              className="gold-steel-border gold-steel-border-slim rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-3 py-2 text-[var(--text-secondary)] text-xs"
             >
               {installedAtPosition
                 ? `Mounted at ${position}: ${installedAtPosition.serial_number} — ${installedAtPosition.brand} (${installedAtPosition.size})`
@@ -1108,7 +1109,7 @@ export function TireActivityManagerClient({
                 placeholder="Search serial, machine, job..."
                 value={ledgerSearch}
                 onChange={(event) => setLedgerSearch(event.target.value)}
-                className="rounded-lg border border-[var(--border-default)] bg-white py-1.5 pr-3 pl-8 text-xs focus:border-[var(--accent-gold)] focus:outline-none"
+                className="gold-steel-border gold-steel-border-slim rounded-lg bg-white py-1.5 pr-3 pl-8 text-xs focus:outline-none"
               />
             </div>
           </div>
