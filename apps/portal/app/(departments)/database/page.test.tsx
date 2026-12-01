@@ -25,6 +25,12 @@ jest.mock('next/server', () => ({
   connection: jest.fn(async () => undefined),
 }));
 
+const mockRequest = { host: 'localhost:3000' };
+
+jest.mock('next/headers', () => ({
+  headers: async () => ({ get: (name: string) => (name === 'host' ? mockRequest.host : null) }),
+}));
+
 jest.mock('next/navigation', () => ({
   notFound: jest.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
@@ -45,6 +51,8 @@ jest.mock('@/lib/errors/error-logger', () => ({
 describe('Database Admin Department Route Module', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRequest.host = 'localhost:3000';
+    delete process.env.GRAFANA_PUBLIC_URL;
   });
 
   describe('DatabaseDashboardPage (page.tsx)', () => {
@@ -76,6 +84,35 @@ describe('Database Admin Department Route Module', () => {
       expect(screen.getByText('Open Grafana (:9091)')).toBeInTheDocument();
       expect(screen.getByTestId('supabase-addons-health-card')).toBeInTheDocument();
       expect(screen.getByText('refresh-dept-production-summary')).toBeInTheDocument();
+    });
+
+    it('drops local-only monitoring links when the request is hosted', async () => {
+      mockRequest.host = 'app.example.com';
+      mockCreateReadReplicaClient.mockRejectedValue(new Error('Replica offline'));
+
+      const jsx = await DatabaseDashboardPage();
+      const { container } = render(jsx);
+
+      expect(container.querySelectorAll('a[href*="localhost"]')).toHaveLength(0);
+      expect(screen.queryByText('Open RedisInsight (:5540)')).not.toBeInTheDocument();
+      expect(screen.getByText(/Local sidecar/)).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Open Grafana/ })).not.toBeInTheDocument();
+      expect(screen.getByText(/GRAFANA_PUBLIC_URL/)).toBeInTheDocument();
+    });
+
+    it('links the Grafana button to GRAFANA_PUBLIC_URL when configured', async () => {
+      mockRequest.host = 'app.example.com';
+      process.env.GRAFANA_PUBLIC_URL = 'https://grafana.example.com';
+      mockCreateReadReplicaClient.mockRejectedValue(new Error('Replica offline'));
+
+      const jsx = await DatabaseDashboardPage();
+      render(jsx);
+
+      expect(screen.getByRole('link', { name: /Open Grafana/ })).toHaveAttribute(
+        'href',
+        'https://grafana.example.com'
+      );
+      expect(screen.queryByText(/GRAFANA_PUBLIC_URL/)).not.toBeInTheDocument();
     });
 
     it('parses Supabase Prometheus metric lines and aggregates labeled series accurately', () => {
