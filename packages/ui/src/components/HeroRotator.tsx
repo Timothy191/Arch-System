@@ -53,6 +53,13 @@ interface HeroSlideProps {
   offlineMachineCount: number;
 }
 
+const HERO_SLIDE_SURFACE_CLASS = cn(
+  'relative h-full w-full select-none overflow-hidden rounded-2xl',
+  'liquid-glass-light gold-steel-border gold-steel-border-slim border border-white/40 bg-white/60 shadow-window backdrop-blur-xl',
+  'transform-gpu transition-[box-shadow,transform] duration-500 ease-out',
+  'focus-within:ring-2 focus-within:ring-accent-gold/50'
+);
+
 const HeroSlide = memo(function HeroSlide({
   panel,
   idx,
@@ -67,6 +74,9 @@ const HeroSlide = memo(function HeroSlide({
   breakdownCount,
   offlineMachineCount,
 }: HeroSlideProps) {
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+
   // Calculate relative position (-1 is left, 1 is right, 0 is center)
   let diff = idx - activeIndex;
   if (diff > total / 2) diff -= total;
@@ -150,12 +160,71 @@ const HeroSlide = memo(function HeroSlide({
     }
   };
 
+  // rAF-driven 3D pointer tilt & specular sheen (zero React re-renders per mousemove = 60fps)
+  const handleSurfacePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!isCenter) return;
+      if (
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ) {
+        return;
+      }
+      const el = surfaceRef.current;
+      if (!el) return;
+      const clientX = e.clientX;
+      const clientY = e.clientY;
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(() => {
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const nx = (clientX - rect.left) / rect.width - 0.5; // -0.5 .. 0.5
+        const ny = (clientY - rect.top) / rect.height - 0.5;
+        const tiltX = (-ny * 6).toFixed(2); // deg
+        const tiltY = (nx * 8).toFixed(2); // deg
+        el.style.setProperty('--hero-tilt-x', tiltX);
+        el.style.setProperty('--hero-tilt-y', tiltY);
+        el.style.setProperty('--hero-lift', '-4px');
+        el.style.setProperty('--hero-glare-x', `${((nx + 0.5) * 100).toFixed(1)}%`);
+        el.style.setProperty('--hero-glare-y', `${((ny + 0.5) * 100).toFixed(1)}%`);
+        el.style.setProperty('--hero-glare-opacity', '0.16');
+      });
+    },
+    [isCenter]
+  );
+
+  const handleSurfacePointerLeave = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    const el = surfaceRef.current;
+    if (!el) return;
+    el.style.setProperty('--hero-tilt-x', '0');
+    el.style.setProperty('--hero-tilt-y', '0');
+    el.style.setProperty('--hero-lift', '0px');
+    el.style.setProperty('--hero-glare-opacity', '0');
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
   // PERF: far slides are fully transparent; skip mounting their heavy content
   // (SVG glow filters, scanlines, pulses, backdrop blurs) until they rotate in.
   const isInVisibleSlot = isCenter || isLeft1 || isLeft2 || isRight1 || isRight2;
+
+  // Multi-layered physical shadow system: Ambient + Directional + Specular Rim
   const cardElevationShadow = isCenter
-    ? '0 24px 48px -12px rgba(15, 23, 42, 0.2), 0 6px 16px -3px rgba(15, 23, 42, 0.08), inset 0 1px 0 0 rgba(255, 255, 255, 0.9)'
-    : '0 14px 28px -8px rgba(15, 23, 42, 0.14), inset 0 1px 0 0 rgba(255, 255, 255, 0.65)';
+    ? [
+        '0 34px 72px -18px color-mix(in oklch, var(--text-heading) 24%, transparent)',
+        'calc(var(--hero-tilt-y, 0) * -2px) calc(16px + var(--hero-tilt-x, 0) * 1.5px) 32px -10px color-mix(in oklch, var(--text-heading) 16%, transparent)',
+        '0 4px 12px -2px color-mix(in oklch, var(--text-heading) 8%, transparent)',
+        'inset 0 1px 0 0 color-mix(in oklch, white 92%, transparent)',
+      ].join(', ')
+    : '0 14px 28px -8px color-mix(in oklch, var(--text-heading) 14%, transparent), inset 0 1px 0 0 color-mix(in oklch, white 65%, transparent)';
 
   return (
     <div
@@ -182,27 +251,54 @@ const HeroSlide = memo(function HeroSlide({
       }}
     >
       {isInVisibleSlot && (
-        <div
-          className={cn(
-            'relative h-full w-full select-none overflow-hidden rounded-2xl',
-            'liquid-glass-light gold-steel-border gold-steel-border-slim border border-white/40 bg-white/60 shadow-window backdrop-blur-xl',
-            'transition-[box-shadow,transform] duration-500 ease-out',
-            isCenter ? 'hover:-translate-y-0.5' : 'pointer-events-none'
+        <>
+          {isCenter && (
+            <div
+              data-testid="hero-panel-contact-shadow"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-8 -bottom-3 h-6 rounded-full blur-xl transition-opacity duration-500"
+              style={{
+                background:
+                  'radial-gradient(ellipse at center, color-mix(in oklch, var(--text-heading) 26%, transparent) 0%, transparent 72%)',
+              }}
+            />
           )}
-          style={{ boxShadow: cardElevationShadow }}
-        >
-          <HeroCardContent
-            panel={panel}
-            idx={idx}
-            isActive={isCenter}
-            isNext={isNext}
-            failedImages={failedImages}
-            onImageError={onImageError}
-            incidentCount={incidentCount}
-            breakdownCount={breakdownCount}
-            offlineMachineCount={offlineMachineCount}
-          />
-        </div>
+          <div
+            ref={surfaceRef}
+            onPointerMove={handleSurfacePointerMove}
+            onPointerLeave={handleSurfacePointerLeave}
+            className={cn(HERO_SLIDE_SURFACE_CLASS, !isCenter && 'pointer-events-none')}
+            style={{
+              boxShadow: cardElevationShadow,
+              transform: isCenter
+                ? 'perspective(1400px) translate3d(0, var(--hero-lift, 0px), 12px) rotateX(calc(var(--hero-tilt-x, 0) * 1deg)) rotateY(calc(var(--hero-tilt-y, 0) * 1deg))'
+                : undefined,
+            }}
+          >
+            {isCenter && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-30 rounded-2xl transition-opacity duration-300"
+                style={{
+                  opacity: 'var(--hero-glare-opacity, 0)',
+                  background:
+                    'radial-gradient(circle at var(--hero-glare-x, 50%) var(--hero-glare-y, 50%), color-mix(in oklch, white 80%, transparent) 0%, transparent 55%)',
+                }}
+              />
+            )}
+            <HeroCardContent
+              panel={panel}
+              idx={idx}
+              isActive={isCenter}
+              isNext={isNext}
+              failedImages={failedImages}
+              onImageError={onImageError}
+              incidentCount={incidentCount}
+              breakdownCount={breakdownCount}
+              offlineMachineCount={offlineMachineCount}
+            />
+          </div>
+        </>
       )}
     </div>
   );

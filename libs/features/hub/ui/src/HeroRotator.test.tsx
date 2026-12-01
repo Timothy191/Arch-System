@@ -640,4 +640,112 @@ describe('HeroRotator', () => {
       expect.stringContaining('Depth recorded trend, latest')
     );
   });
+
+  it('replaces the Engineering Hero card with independent Tyre Management and Breakdowns Hero cards', () => {
+    const engineeringDept: Department = {
+      name: 'engineering',
+      displayName: 'Engineering',
+      route: '/engineering',
+      icon: 'Wrench',
+      description: 'Equipment specs, maintenance & CAD',
+      color: 'violet',
+      type: 'standard',
+      status: 'active',
+      stats: { label: 'Availability', value: '94%' },
+      trend: [88, 90, 92, 94],
+    };
+
+    render(<HeroRotator {...baseProps} departments={[engineeringDept]} breakdownCount={3} />);
+
+    // Residual Engineering Hero card must not be present
+    expect(screen.queryByTestId('hero-dept-icon-engineering')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Engineering', hidden: true })
+    ).not.toBeInTheDocument();
+
+    // Two independent Hero cards: Tyre Management and Breakdowns
+    expect(
+      screen.getByRole('heading', { name: 'Tyre Management', hidden: true })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Breakdowns', hidden: true })).toBeInTheDocument();
+    expect(screen.getByTestId('hero-dept-icon-tyre-management')).toBeInTheDocument();
+    expect(screen.getByTestId('hero-dept-icon-breakdowns')).toBeInTheDocument();
+
+    // Advance to Tyre Management and verify its CTAs and metrics
+    fireEvent.click(screen.getByLabelText('Next highlight'));
+    expect(screen.getByLabelText('2 of 3: Tyre Management')).toHaveAttribute(
+      'aria-hidden',
+      'false'
+    );
+    expect(screen.getByRole('link', { name: 'Tyre Management' })).toHaveAttribute(
+      'href',
+      '/engineering/tire-management'
+    );
+
+    // Advance to Breakdowns and verify its CTAs and live breakdown count
+    fireEvent.click(screen.getByLabelText('Next highlight'));
+    expect(screen.getByLabelText('3 of 3: Breakdowns')).toHaveAttribute('aria-hidden', 'false');
+    expect(screen.getByRole('link', { name: 'View Breakdowns' })).toHaveAttribute(
+      'href',
+      '/engineering/breakdowns'
+    );
+    expect(
+      within(screen.getByTestId('hero-telemetry-graph-breakdowns')).getByText('3')
+    ).toBeInTheDocument();
+  });
+
+  it('supports interactive keyboard scrubbing, zoom/pan controls, CSV export, and 3D contact shadow', () => {
+    const createObjectUrlMock = jest.fn(() => 'blob:mock-url');
+    const revokeObjectUrlMock = jest.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: createObjectUrlMock,
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: revokeObjectUrlMock,
+      configurable: true,
+    });
+
+    const { container } = render(<HeroRotator {...baseProps} departments={mockDepartments} />);
+
+    // Active slide renders grounded contact shadow for 3D floating depth
+    expect(screen.getByTestId('hero-panel-contact-shadow')).toBeInTheDocument();
+
+    // Advance to Drilling (which has a 3-point trend)
+    fireEvent.click(screen.getByLabelText('Next highlight'));
+    const drillingBox = screen.getByTestId('hero-telemetry-box-drilling');
+
+    // Keyboard scrubbing shows interactive tooltip
+    fireEvent.keyDown(drillingBox, { key: 'ArrowRight' });
+    expect(within(drillingBox).getByTestId('hero-graph-tooltip')).toBeInTheDocument();
+    expect(within(drillingBox).getByText('Pt 1')).toBeInTheDocument();
+
+    fireEvent.keyDown(drillingBox, { key: 'End' });
+    expect(within(drillingBox).getByText('Pt 3')).toBeInTheDocument();
+
+    fireEvent.keyDown(drillingBox, { key: 'Escape' });
+    expect(within(drillingBox).queryByTestId('hero-graph-tooltip')).not.toBeInTheDocument();
+
+    // Zoom in, reset, and export CSV
+    const zoomInBtn = within(drillingBox).getByTestId('hero-graph-zoom-in');
+    fireEvent.click(zoomInBtn);
+    expect(within(drillingBox).getByText('1.5x ZOOM')).toBeInTheDocument();
+
+    const resetBtn = within(drillingBox).getByTestId('hero-graph-reset');
+    fireEvent.click(resetBtn);
+    expect(within(drillingBox).queryByText('1.5x ZOOM')).not.toBeInTheDocument();
+
+    const exportBtn = within(drillingBox).getByTestId('hero-graph-export');
+    fireEvent.click(exportBtn);
+    expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlMock).toHaveBeenCalledWith('blob:mock-url');
+
+    // Invariant: still zero <circle> and zero nested <svg> inside telemetry graphs
+    expect(
+      container.querySelectorAll('[data-testid^="hero-telemetry-graph-"] circle')
+    ).toHaveLength(0);
+    expect(
+      container.querySelectorAll('[data-testid^="hero-telemetry-graph-"] svg svg')
+    ).toHaveLength(0);
+  });
 });

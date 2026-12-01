@@ -51,41 +51,106 @@ export const HeroRotator = memo(function HeroRotator({
       secondary: { href: secondaryHref, label: secondaryLabel, icon: ARROW_UP_RIGHT_ICON },
     };
 
-    const deptPanels = departments.map((dept): Panel => {
-      return {
-        id: dept.name,
-        name: dept.name,
-        title: toTitleCase(dept.displayName),
-        description: dept.description,
-        category: dept.type === 'control_room' ? 'SCADA & Telemetry' : 'Field Operations',
-        image:
-          dept.name === 'reports'
-            ? '/images/departments/control-room.webp'
-            : dept.name === 'executive' || dept.name === 'office' || dept.name === 'presentation'
-              ? '/images/departments/overview.webp'
-              : `/images/departments/${dept.name}.webp`,
-        video:
-          dept.name === 'reports'
-            ? '/images/departments/control-room.mp4'
-            : dept.name === 'executive' || dept.name === 'office' || dept.name === 'presentation'
-              ? '/images/departments/overview.mp4'
-              : `/images/departments/${dept.name}.mp4`,
-        stats: dept.stats,
-        trend: dept.trend,
-        status: dept.status,
-        icon: GOLD_LOGO_ICON,
-        iconBgColor: 'bg-accent-gold/10',
-        primary: dept.actions?.[0]
-          ? { href: dept.actions[0].href, label: dept.actions[0].label, icon: ARROW_UP_RIGHT_ICON }
-          : {
-              href: dept.route || `/${dept.name}`,
-              label: `Launch ${dept.displayName}`,
+    const deptPanels = departments.flatMap((dept): Panel[] => {
+      if (dept.name === 'engineering') {
+        return [
+          {
+            id: 'tyre-management',
+            name: 'tyre-management',
+            title: 'Tyre Management',
+            description:
+              'OTR tyre lifecycle tracking, wheel position monitoring, tread wear logs, repairs & fleet swaps',
+            category: 'Fleet Tyre Lifecycle',
+            image: '/images/departments/engineering.webp',
+            video: '/images/departments/engineering.mp4',
+            stats: dept.stats ? { label: 'Fleet Readiness', value: dept.stats.value } : undefined,
+            trend: dept.trend,
+            status: 'active',
+            icon: GOLD_LOGO_ICON,
+            iconBgColor: 'bg-accent-gold/10',
+            primary: {
+              href: '/engineering/tire-management',
+              label: 'Tyre Management',
               icon: ARROW_UP_RIGHT_ICON,
             },
-        secondary: dept.actions?.[1]
-          ? { href: dept.actions[1].href, label: dept.actions[1].label, icon: ARROW_UP_RIGHT_ICON }
-          : undefined,
-      };
+            secondary: {
+              href: '/engineering/reports',
+              label: 'Tyre Reports',
+              icon: ARROW_UP_RIGHT_ICON,
+            },
+          },
+          {
+            id: 'breakdowns',
+            name: 'breakdowns',
+            title: 'Breakdowns',
+            description:
+              'Real-time machine breakdown logging, fault diagnostics, downtime tracking & repair dispatch',
+            category: 'Maintenance & Reliability',
+            image: '/images/departments/engineering.webp',
+            video: '/images/departments/engineering.mp4',
+            stats: { label: 'Active Breakdowns', value: String(breakdownCount) },
+            trend: dept.trend,
+            status: breakdownCount > 0 ? 'maintenance' : 'active',
+            icon: GOLD_LOGO_ICON,
+            iconBgColor: 'bg-accent-gold/10',
+            primary: {
+              href: '/engineering/breakdowns',
+              label: 'View Breakdowns',
+              icon: ARROW_UP_RIGHT_ICON,
+            },
+            secondary: {
+              href: '/engineering/daily-log',
+              label: 'Maintenance Log',
+              icon: ARROW_UP_RIGHT_ICON,
+            },
+          },
+        ];
+      }
+
+      return [
+        {
+          id: dept.name,
+          name: dept.name,
+          title: toTitleCase(dept.displayName),
+          description: dept.description,
+          category: dept.type === 'control_room' ? 'SCADA & Telemetry' : 'Field Operations',
+          image:
+            dept.name === 'reports'
+              ? '/images/departments/control-room.webp'
+              : dept.name === 'executive' || dept.name === 'office' || dept.name === 'presentation'
+                ? '/images/departments/overview.webp'
+                : `/images/departments/${dept.name}.webp`,
+          video:
+            dept.name === 'reports'
+              ? '/images/departments/control-room.mp4'
+              : dept.name === 'executive' || dept.name === 'office' || dept.name === 'presentation'
+                ? '/images/departments/overview.mp4'
+                : `/images/departments/${dept.name}.mp4`,
+          stats: dept.stats,
+          trend: dept.trend,
+          status: dept.status,
+          icon: GOLD_LOGO_ICON,
+          iconBgColor: 'bg-accent-gold/10',
+          primary: dept.actions?.[0]
+            ? {
+                href: dept.actions[0].href,
+                label: dept.actions[0].label,
+                icon: ARROW_UP_RIGHT_ICON,
+              }
+            : {
+                href: dept.route || `/${dept.name}`,
+                label: `Launch ${dept.displayName}`,
+                icon: ARROW_UP_RIGHT_ICON,
+              },
+          secondary: dept.actions?.[1]
+            ? {
+                href: dept.actions[1].href,
+                label: dept.actions[1].label,
+                icon: ARROW_UP_RIGHT_ICON,
+              }
+            : undefined,
+        },
+      ];
     });
 
     return [overviewPanel, ...deptPanels];
@@ -97,6 +162,7 @@ export const HeroRotator = memo(function HeroRotator({
     secondaryHref,
     secondaryLabel,
     departments,
+    breakdownCount,
   ]);
 
   return (
