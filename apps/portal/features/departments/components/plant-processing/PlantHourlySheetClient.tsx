@@ -13,6 +13,7 @@ import {
 import Link from 'next/link';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { savePlantHourlySheetAction } from './actions';
+import { PlantDataSourceBadge } from './PlantDataSourceBadge';
 import { PlantDelaysWrapupSection } from './PlantDelaysWrapupSection';
 import { type EditableColumnKey, PlantHourlyMatrixSection } from './PlantHourlyMatrixSection';
 import { PlantHourlyRollupSection, type PlantHourlyTotals } from './PlantHourlyRollupSection';
@@ -22,6 +23,7 @@ import {
   buildDefaultHourlyRows,
   calculateRowYield,
   PLANT_SEAM_OPTIONS,
+  type PlantDataSource,
   type PlantHourlyRow,
   type PlantHourlySheetRecord,
   type PlantModuleId,
@@ -32,6 +34,7 @@ interface PlantHourlySheetClientProps {
   initialDate: string;
   initialSheets: PlantHourlySheetRecord[];
   initialDelays?: PlantDelayEntry[];
+  dataSource?: PlantDataSource;
   mode?: 'dashboard' | 'sheet' | 'combined';
 }
 
@@ -42,6 +45,7 @@ export function PlantHourlySheetClient({
   initialDate,
   initialSheets,
   initialDelays,
+  dataSource = 'seeded',
   mode = 'combined',
 }: PlantHourlySheetClientProps) {
   const showDashboard = mode === 'dashboard' || mode === 'combined';
@@ -59,7 +63,7 @@ export function PlantHourlySheetClient({
     initialSheets[0]?.rows?.[0]?.seamSource || PLANT_SEAM_OPTIONS[0] || 'Seam 2 ROM'
   );
   const [statusBanner, setStatusBanner] = useState<{
-    type: 'success' | 'info';
+    type: 'success' | 'info' | 'error';
     text: string;
   } | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -317,7 +321,7 @@ export function PlantHourlySheetClient({
         rows,
       });
       setStatusBanner({
-        type: 'success',
+        type: res.success ? 'success' : 'error',
         text: res.message,
       });
     });
@@ -344,6 +348,7 @@ export function PlantHourlySheetClient({
                   {selectedModule} · {selectedShift === 'day' ? 'Day Shift' : 'Night Shift'} ·{' '}
                   {totals.runHours}h Run
                 </span>
+                <PlantDataSourceBadge source={dataSource} testId="plant-data-source-badge" />
               </div>
               <p className="text-[var(--text-secondary)] text-xs">
                 {mode === 'sheet'
@@ -405,11 +410,19 @@ export function PlantHourlySheetClient({
       {/* Status Banner */}
       {statusBanner && (
         <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 font-medium text-emerald-900 text-xs"
+          role={statusBanner.type === 'error' ? 'alert' : 'status'}
+          className={
+            statusBanner.type === 'error'
+              ? 'flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 font-medium text-rose-900 text-xs'
+              : 'flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 font-medium text-emerald-900 text-xs'
+          }
         >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            {statusBanner.type === 'error' ? (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            )}
             <span>{statusBanner.text}</span>
           </div>
           <button

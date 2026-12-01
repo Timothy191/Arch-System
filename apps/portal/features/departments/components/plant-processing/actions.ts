@@ -1,17 +1,20 @@
 'use server';
 
+import { plantDelaysSchema, plantHourlyLogsSchema } from '@repo/contract';
 import { CacheCategory } from '@repo/redis';
 import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createReadReplicaClient } from '@repo/supabase/read-replica';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { getOperationalToday } from '@repo/utils';
 import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
 import { withCache } from '@/lib/cache-utils';
 import { tagDepartment, updateTags } from '@/lib/server-cache';
 import {
   buildDefaultHourlyRows,
   buildInitialPlantDelays,
   calculateRowYield,
+  type PlantDataSource,
   type PlantDelayCategory,
   type PlantDelayEntry,
   type PlantHourlyRow,
@@ -21,6 +24,14 @@ import {
   type PlantShiftType,
   type PlantWorkspaceData,
 } from './types';
+
+const quickAddPlantEquipmentSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Equipment name is required.')
+    .max(150, 'Equipment name must be 150 characters or less.'),
+});
 
 export interface SavePlantHourlySheetInput {
   date: string;
@@ -206,7 +217,9 @@ export async function getPlantProcessingWorkspaceData(
   };
 
   let initialSheets: PlantHourlySheetRecord[] = [defaultDaySheet, previousNightSheet];
-  const initialDelays: PlantDelayEntry[] = buildInitialPlantDelays(currentDate);
+  let initialDelays: PlantDelayEntry[] = buildInitialPlantDelays(currentDate);
+  let persistedSheetCount = 0;
+  let persistedDelayCount = 0;
 
   try {
     if (sheetRows && sheetRows.length > 0) {
@@ -232,6 +245,7 @@ export async function getPlantProcessingWorkspaceData(
           rows: s.rows ?? buildDefaultHourlyRows(s.shift),
         }));
 
+      persistedSheetCount = persistedSheets.length;
       if (persistedSheets.length > 0) {
         const persistedKeys = new Set(
           persistedSheets.map((s) => `${s.date}:${s.shift}:${s.moduleId}`)
@@ -276,22 +290,30 @@ export async function getPlantProcessingWorkspaceData(
         loggedBy: d.logged_by || operatorLabel,
         status: d.status ?? (d.end_time ? 'Resolved' : 'Active'),
       }));
-      return {
-        departmentId,
-        currentDate,
-        initialSheets,
-        initialDelays: [...mappedDelays, ...initialDelays],
-      };
+      persistedDelayCount = mappedDelays.length;
+      initialDelays = mappedDelays;
     }
   } catch {
-    // Ignore DB lookup errors and return baseline records
+    // Fall back to baseline records when DB lookup fails
   }
+
+  const dataSource: PlantDataSource =
+    persistedSheetCount === 0 && persistedDelayCount === 0
+      ? 'seeded'
+      : persistedSheetCount > 0 &&
+          persistedDelayCount > 0 &&
+          initialSheets.length === persistedSheetCount
+        ? 'live'
+        : 'mixed';
 
   return {
     departmentId,
     currentDate,
     initialSheets,
     initialDelays,
+    dataSource,
+    persistedSheetCount,
+    persistedDelayCount,
   };
 }
 
@@ -313,8 +335,36 @@ export async function savePlantHourlySheetAction(
   }
 
   const savedAt = new Date().toISOString();
+  const operatorName =
+    authContext?.user?.email?.split('@')[0] ||
+    user?.email?.split('@')[0] ||
+    'Plant Control Operator';
+
+  const totalRom = input.rows.reduce((sum, r) => sum + (Number(r.romFeedTonnes) || 0), 0);
   const totalCleanCoal = input.rows.reduce((sum, r) => sum + (Number(r.cleanCoalTonnes) || 0), 0);
   const totalDiscard = input.rows.reduce((sum, r) => sum + (Number(r.discardTonnes) || 0), 0);
+  const avgYield = totalRom > 0 ? Number(((totalCleanCoal / totalRom) * 100).toFixed(2)) : 0;
+
+  const parsedSheet = plantHourlyLogsSchema.safeParse({
+    department_id: null,
+    operation_date: input.date,
+    shift: input.shift,
+    module_id: input.moduleId,
+    operator_name: operatorName,
+    rows: input.rows as unknown as Record<string, unknown>[],
+    total_rom_tonnes: totalRom,
+    total_clean_coal_tonnes: totalCleanCoal,
+    total_discard_tonnes: totalDiscard,
+    avg_yield_pct: avgYield,
+  });
+
+  if (!parsedSheet.success) {
+    return {
+      success: false,
+      message: `Validation failed: ${parsedSheet.error.issues.map((i) => i.message).join('; ')}`,
+      savedAt,
+    };
+  }
 
   try {
     const { data: deptRow } = await supabase
@@ -325,17 +375,10 @@ export async function savePlantHourlySheetAction(
 
     const departmentId = (deptRow as { id?: string } | null)?.id;
     const employeeId = authContext?.employee?.id ?? user?.id;
-    const operatorName =
-      authContext?.user?.email?.split('@')[0] ||
-      user?.email?.split('@')[0] ||
-      'Plant Control Operator';
 
     // Persist hourly sheet to canonical public.plant_hourly_logs
     if (input.rows.length > 0) {
-      const totalRom = input.rows.reduce((sum, r) => sum + (Number(r.romFeedTonnes) || 0), 0);
-      const avgYield = totalRom > 0 ? Number(((totalCleanCoal / totalRom) * 100).toFixed(2)) : 0;
-
-      await fromPlantTable(supabase, 'plant_hourly_logs').upsert(
+      const { error: hourlyError } = await fromPlantTable(supabase, 'plant_hourly_logs').upsert(
         {
           ...(departmentId ? { department_id: departmentId } : {}),
           operation_date: input.date,
@@ -353,31 +396,56 @@ export async function savePlantHourlySheetAction(
           onConflict: 'operation_date,shift,module_id',
         }
       );
+
+      if (hourlyError) {
+        return {
+          success: false,
+          message: `Failed to save hourly sheet: ${hourlyError.message}`,
+          savedAt,
+        };
+      }
     }
 
     if (departmentId && employeeId) {
-      const { data: logData } = await supabase
+      const { data: logData, error: dailyLogError } = await supabase
         .from('daily_logs')
         .upsert(
           {
             department_id: departmentId,
-            date: input.date,
+            log_date: input.date,
             shift: input.shift,
-            logged_by: employeeId,
-            status: 'submitted',
+            created_by: employeeId,
+            updated_by: employeeId,
+            sync_status: 'synced',
           },
-          { onConflict: 'department_id,date,shift' }
+          { onConflict: 'department_id,log_date,shift' }
         )
         .select('id')
         .maybeSingle();
 
+      if (dailyLogError) {
+        return {
+          success: false,
+          message: `Hourly sheet saved, but daily log sync failed: ${dailyLogError.message}`,
+          savedAt,
+        };
+      }
+
       const dailyLogId = (logData as { id?: string } | null)?.id;
       if (dailyLogId) {
-        await supabase.from('production_logs').insert({
+        const { error: prodLogError } = await supabase.from('production_logs').insert({
           daily_log_id: dailyLogId,
           coal_tonnes: totalCleanCoal,
           waste_tonnes: totalDiscard,
         });
+
+        if (prodLogError) {
+          return {
+            success: false,
+            message: `Hourly sheet saved, but production log sync failed: ${prodLogError.message}`,
+            savedAt,
+          };
+        }
       }
     }
 
@@ -390,8 +458,12 @@ export async function savePlantHourlySheetAction(
     revalidatePath('/plant-processing');
     revalidatePath('/plant-processing/hourly-sheet');
     revalidatePath('/plant-processing/history');
-  } catch {
-    // Graceful fallback when running against read-only or preview DB
+  } catch (err) {
+    return {
+      success: false,
+      message: err instanceof Error ? err.message : 'Failed to save hourly sheet.',
+      savedAt,
+    };
   }
 
   return {
@@ -449,6 +521,30 @@ export async function logPlantDelayAction(
     status: hasEndTime ? 'Resolved' : 'Active',
   };
 
+  const parsedDelay = plantDelaysSchema.safeParse({
+    delay_date: input.date,
+    shift: input.shift,
+    circuit: input.circuit,
+    category: input.category,
+    impact_type: input.impactType,
+    start_time: input.startTime,
+    end_time: hasEndTime ? trimmedEndTime : null,
+    duration_minutes: newEntry.durationMinutes,
+    reason: newEntry.reason,
+    corrective_action: newEntry.correctiveAction,
+    logged_by: loggedBy,
+    status: newEntry.status,
+  });
+
+  if (!parsedDelay.success) {
+    return {
+      success: false,
+      entry: newEntry,
+      message: `Validation failed: ${parsedDelay.error.issues.map((i) => i.message).join('; ')}`,
+      isUpdate,
+    };
+  }
+
   try {
     const { data: deptRow } = await supabase
       .from('departments')
@@ -457,7 +553,6 @@ export async function logPlantDelayAction(
       .maybeSingle();
 
     const departmentId = (deptRow as { id?: string } | null)?.id;
-    const _employeeId = authContext?.employee?.id ?? user?.id;
 
     const delayRowPayload = {
       ...(departmentId ? { department_id: departmentId } : {}),
@@ -481,16 +576,41 @@ export async function logPlantDelayAction(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.id!);
 
     if (isUpdate && isUuid && input.id) {
-      await fromPlantTable(supabase, 'plant_delays').update(delayRowPayload).eq('id', input.id);
+      const { error: updateError } = await fromPlantTable(supabase, 'plant_delays')
+        .update(delayRowPayload)
+        .eq('id', input.id);
+      if (updateError) {
+        return {
+          success: false,
+          entry: newEntry,
+          message: `Failed to update delay: ${updateError.message}`,
+          isUpdate,
+        };
+      }
     } else {
-      await fromPlantTable(supabase, 'plant_delays').insert(delayRowPayload);
+      const { error: insertError } = await fromPlantTable(supabase, 'plant_delays').insert(
+        delayRowPayload
+      );
+      if (insertError) {
+        return {
+          success: false,
+          entry: newEntry,
+          message: `Failed to log delay: ${insertError.message}`,
+          isUpdate,
+        };
+      }
     }
 
     await updateTags([...PLANT_BASE_TAGS, ...PLANT_WORKSPACE_CACHE_TAGS]).catch(() => undefined);
     revalidatePath('/plant-processing/delays');
     revalidatePath('/plant-processing/history');
-  } catch {
-    // Graceful fallback when running against preview DB
+  } catch (err) {
+    return {
+      success: false,
+      entry: newEntry,
+      message: err instanceof Error ? err.message : 'Failed to log plant delay.',
+      isUpdate,
+    };
   }
 
   const message = isUpdate
@@ -512,14 +632,15 @@ export async function logPlantDelayAction(
 export async function quickAddPlantEquipmentAction(
   input: QuickAddPlantEquipmentInput
 ): Promise<{ success: boolean; equipmentName: string; message: string }> {
-  const equipmentName = input.name.trim();
-  if (!equipmentName) {
+  const parsed = quickAddPlantEquipmentSchema.safeParse(input);
+  if (!parsed.success) {
     return {
       success: false,
       equipmentName: '',
-      message: 'Equipment name is required.',
+      message: parsed.error.issues[0]?.message || 'Equipment name is required.',
     };
   }
+  const equipmentName = parsed.data.name;
 
   const supabase = await createServerSupabaseClient();
   // PERF: getAuthenticatedEmployee already verifies the user via auth.getUser();
@@ -530,7 +651,7 @@ export async function quickAddPlantEquipmentAction(
   if (!user || !authContext?.employee) {
     return {
       success: false,
-      equipmentName: input.name.trim(),
+      equipmentName,
       message: 'Unauthorized: valid session required.',
     };
   }
@@ -544,19 +665,31 @@ export async function quickAddPlantEquipmentAction(
 
     const departmentId = (deptRow as { id?: string } | null)?.id ?? null;
 
-    await supabase.from('machines').insert({
+    const { error: insertError } = await supabase.from('machines').insert({
       name: equipmentName,
       machine_type: 'Plant Equipment',
       active: true,
       ...(departmentId ? { department_id: departmentId } : {}),
     });
 
+    if (insertError) {
+      return {
+        success: false,
+        equipmentName,
+        message: `Failed to add equipment: ${insertError.message}`,
+      };
+    }
+
     await updateTags([...PLANT_BASE_TAGS, ...PLANT_WORKSPACE_CACHE_TAGS, 'table:machines']).catch(
       () => undefined
     );
     revalidatePath('/plant-processing/delays');
-  } catch {
-    // Graceful fallback when running against preview DB
+  } catch (err) {
+    return {
+      success: false,
+      equipmentName,
+      message: err instanceof Error ? err.message : 'Failed to add equipment.',
+    };
   }
 
   return {

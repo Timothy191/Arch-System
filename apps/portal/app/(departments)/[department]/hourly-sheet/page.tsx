@@ -21,6 +21,7 @@ export default async function DepartmentHourlySheetPage({
     <PlantHourlySheetClient
       initialDate={plantData.currentDate}
       initialSheets={plantData.initialSheets}
+      dataSource={plantData.dataSource}
       mode="sheet"
     />
   );

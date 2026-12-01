@@ -19,10 +19,12 @@ import {
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
+import { PlantDataSourceBadge } from './PlantDataSourceBadge';
 import { loadStoredPlantDelays, loadStoredPlantSheets } from './storage';
 import {
   calculateRowYield,
   type PlantDailyRollupRecord,
+  type PlantDataSource,
   type PlantDelayEntry,
   type PlantHourlySheetRecord,
   type PlantMonthlyRollupRecord,
@@ -32,6 +34,7 @@ interface PlantHistoryDatabaseClientProps {
   initialDate: string;
   initialSheets: PlantHourlySheetRecord[];
   initialDelays: PlantDelayEntry[];
+  dataSource?: PlantDataSource;
 }
 
 export type PlantReportGranularity = 'monthly' | 'daily' | 'hourly' | 'whatsapp';
@@ -171,6 +174,7 @@ export function PlantHistoryDatabaseClient({
   initialDate,
   initialSheets,
   initialDelays,
+  dataSource = 'seeded',
 }: PlantHistoryDatabaseClientProps) {
   const searchParams = useSearchParams?.() ?? null;
   const activeTabParam = searchParams?.get?.('tab') ?? null;
@@ -450,9 +454,12 @@ export function PlantHistoryDatabaseClient({
       {/* Database Header */}
       <div className="flex flex-col gap-4 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-secondary)] p-5 shadow-sm lg:flex-row lg:items-center lg:justify-between">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent-blue)]/25 bg-[var(--accent-blue)]/10 px-2.5 py-1 font-semibold text-[11px] text-[var(--accent-blue)] uppercase tracking-wider">
-            <Database className="h-3.5 w-3.5" />
-            Plant &amp; Processing Logged Telemetry Archive
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent-blue)]/25 bg-[var(--accent-blue)]/10 px-2.5 py-1 font-semibold text-[11px] text-[var(--accent-blue)] uppercase tracking-wider">
+              <Database className="h-3.5 w-3.5" />
+              Plant &amp; Processing Logged Telemetry Archive
+            </div>
+            <PlantDataSourceBadge source={dataSource} testId="plant-data-source-badge" />
           </div>
           <h1 className="font-bold text-[var(--text-heading)] text-xl tracking-tight sm:text-2xl">
             Plant &amp; Processing — Logged Info &amp; Reports Database

@@ -21,6 +21,7 @@ export default async function DepartmentDelaysPage({
     <PlantDelaysClient
       initialDate={plantData.currentDate}
       initialDelays={plantData.initialDelays}
+      dataSource={plantData.dataSource}
     />
   );
 }

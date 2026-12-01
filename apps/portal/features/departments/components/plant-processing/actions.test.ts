@@ -276,4 +276,128 @@ describe('plant-processing actions', () => {
     expect(added.equipmentName).toBe('Cone Crusher');
     expect(mock.insertMachineMock).toHaveBeenCalledTimes(1);
   });
+
+  it('uses log_date and department_id,log_date,shift conflict key on daily_logs upsert', async () => {
+    const upsertDailyLogMock = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        maybeSingle: jest.fn(async () => ({ data: { id: 'daily-log-1' }, error: null })),
+      }),
+    });
+
+    (createServerSupabaseClient as jest.Mock).mockResolvedValueOnce({
+      from: jest.fn((table: string) => {
+        if (table === 'departments') {
+          return {
+            select: jest.fn().mockReturnThis(),
+            eq: jest.fn().mockReturnThis(),
+            maybeSingle: jest.fn(async () => ({ data: { id: 'dept-pp-1' } })),
+          };
+        }
+        if (table === 'plant_hourly_logs') {
+          return { upsert: jest.fn(async () => ({ data: null, error: null })) };
+        }
+        if (table === 'daily_logs') {
+          return { upsert: upsertDailyLogMock };
+        }
+        if (table === 'production_logs') {
+          return { insert: jest.fn(async () => ({ data: null, error: null })) };
+        }
+        return {};
+      }),
+    });
+
+    (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
+      user: { id: 'u-1', email: 'operator@plantcor.co.za' },
+      employee: { id: 'emp-1' },
+    });
+
+    const baseRow = buildDefaultHourlyRows('day')[0]!;
+    const res = await savePlantHourlySheetAction({
+      date: '2026-12-01',
+      shift: 'day',
+      moduleId: 'DMS-MOD-1',
+      rows: [baseRow],
+    });
+
+    expect(res.success).toBe(true);
+    expect(upsertDailyLogMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        department_id: 'dept-pp-1',
+        log_date: '2026-12-01',
+        shift: 'day',
+        created_by: 'emp-1',
+        updated_by: 'emp-1',
+        sync_status: 'synced',
+      }),
+      { onConflict: 'department_id,log_date,shift' }
+    );
+  });
+
+  it('rejects invalid Zod payloads and propagates DB errors instead of swallowing them', async () => {
+    (getAuthenticatedEmployee as jest.Mock).mockResolvedValue({
+      user: { id: 'u-1', email: 'operator@plantcor.co.za' },
+      employee: { id: 'emp-1' },
+    });
+
+    (createServerSupabaseClient as jest.Mock).mockResolvedValue({
+      from: jest.fn((table: string) => {
+        if (table === 'departments') {
+          return {
+            select: jest.fn().mockReturnThis(),
+            eq: jest.fn().mockReturnThis(),
+            maybeSingle: jest.fn(async () => ({ data: { id: 'dept-pp-1' } })),
+          };
+        }
+        return {
+          upsert: jest.fn(async () => ({ data: null, error: { message: 'db write failed' } })),
+          insert: jest.fn(async () => ({ data: null, error: { message: 'delay insert failed' } })),
+        };
+      }),
+    });
+
+    const badSheet = await savePlantHourlySheetAction({
+      date: 'not-a-date',
+      shift: 'day',
+      moduleId: 'DMS-MOD-1',
+      rows: [],
+    });
+    expect(badSheet.success).toBe(false);
+    expect(badSheet.message).toContain('Validation failed');
+
+    const baseRow = buildDefaultHourlyRows('day')[0]!;
+    const dbErrSheet = await savePlantHourlySheetAction({
+      date: '2026-12-01',
+      shift: 'day',
+      moduleId: 'DMS-MOD-1',
+      rows: [baseRow],
+    });
+    expect(dbErrSheet.success).toBe(false);
+    expect(dbErrSheet.message).toContain('db write failed');
+
+    const badDelay = await logPlantDelayAction({
+      date: '2026-12-01',
+      shift: 'day',
+      circuit: 'Primary Crusher',
+      category: 'Mechanical',
+      impactType: 'Full Stoppage',
+      startTime: '08:00',
+      reason: '   ',
+      correctiveAction: '',
+    });
+    expect(badDelay.success).toBe(false);
+    expect(badDelay.message).toContain('Validation failed');
+
+    const dbErrDelay = await logPlantDelayAction({
+      date: '2026-12-01',
+      shift: 'day',
+      circuit: 'Primary Crusher',
+      category: 'Mechanical',
+      impactType: 'Full Stoppage',
+      startTime: '08:00',
+      reason: 'Belt slip',
+      correctiveAction: '',
+    });
+    expect(dbErrDelay.success).toBe(false);
+    expect(dbErrDelay.message).toContain('delay insert failed');
+  });
 });

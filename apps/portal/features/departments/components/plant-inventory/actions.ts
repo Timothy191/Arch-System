@@ -1,9 +1,11 @@
 'use server';
 
+import { plantInventoryItemsSchema, plantInventoryUsageSchema } from '@repo/contract';
 import { cacheInvalidateTags } from '@repo/redis';
 import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
 import {
   computeStockAutomatedFlags,
   type PlantInventoryCategory,
@@ -11,6 +13,13 @@ import {
   type PlantInventoryUsageEntryRecord,
   type PlantStockStatusFlag,
 } from './stock-flags';
+
+const updatePlantInventoryAmountsSchema = z.object({
+  id: z.string().trim().min(1, 'Item ID is required'),
+  code: z.string().trim().min(1, 'Item code is required').max(80),
+  amountRequired: z.number().finite().min(0),
+  amountPresent: z.number().finite().min(0),
+});
 
 interface UntypedTableBuilder {
   select: (columns: string) => {
@@ -58,6 +67,7 @@ function invalidatePlantInventoryCache() {
 export async function getPlantInventoryWorkspaceData(): Promise<{
   items: PlantInventoryStockItemRecord[];
   usage: PlantInventoryUsageEntryRecord[];
+  source: 'live';
 } | null> {
   try {
     const supabase = await createServerSupabaseClient();
@@ -156,7 +166,7 @@ export async function getPlantInventoryWorkspaceData(): Promise<{
           }))
         : [];
 
-    return { items, usage };
+    return { items, usage, source: 'live' };
   } catch {
     return null;
   }
@@ -171,14 +181,32 @@ export async function upsertPlantInventoryItemAction(input: {
   amountPresent: number;
   unit: string;
   plantEquipment: string;
-}): Promise<{ success: boolean; item?: PlantInventoryStockItemRecord }> {
+}): Promise<{ success: boolean; item?: PlantInventoryStockItemRecord; error?: string }> {
   try {
     const supabase = await createServerSupabaseClient();
     const authEmployee = await getAuthenticatedEmployee().catch(() => null);
     if (!authEmployee?.employee) {
-      return { success: false };
+      return { success: false, error: 'Unauthorized: valid session required.' };
     }
     const employeeId = authEmployee.employee.id;
+
+    const parsed = plantInventoryItemsSchema.safeParse({
+      stock: input.stock.trim(),
+      code: input.code.trim().toUpperCase(),
+      category: input.category,
+      description: input.description.trim(),
+      plant_equipment: input.plantEquipment.trim(),
+      unit: input.unit.trim() || 'units',
+      amount_required: Number(input.amountRequired),
+      amount_present: Number(input.amountPresent),
+    });
+
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: `Validation failed: ${parsed.error.issues.map((i) => i.message).join('; ')}`,
+      };
+    }
 
     const { data: deptRow } = await supabase
       .from('departments')
@@ -190,14 +218,14 @@ export async function upsertPlantInventoryItemAction(input: {
     const { data, error } = await fromTable(supabase, 'plant_inventory_items')
       .upsert(
         {
-          stock: input.stock.trim(),
-          code: input.code.trim().toUpperCase(),
-          category: input.category,
-          description: input.description.trim(),
-          amount_required: Number(input.amountRequired) || 0,
-          amount_present: Number(input.amountPresent) || 0,
-          unit: input.unit.trim() || 'units',
-          plant_equipment: input.plantEquipment.trim(),
+          stock: parsed.data.stock,
+          code: parsed.data.code,
+          category: parsed.data.category,
+          description: parsed.data.description,
+          amount_required: parsed.data.amount_required,
+          amount_present: parsed.data.amount_present,
+          unit: parsed.data.unit,
+          plant_equipment: parsed.data.plant_equipment,
           ...(departmentId ? { department_id: departmentId } : {}),
           ...(employeeId ? { updated_by: employeeId } : {}),
           updated_at: new Date().toISOString(),
@@ -212,7 +240,10 @@ export async function upsertPlantInventoryItemAction(input: {
     invalidatePlantInventoryCache();
 
     if (error || !data) {
-      return { success: false };
+      return {
+        success: false,
+        error: error?.message || 'Failed to save inventory item.',
+      };
     }
 
     const row = data as {
@@ -269,35 +300,56 @@ export async function updatePlantInventoryAmountsAction(input: {
   code: string;
   amountRequired: number;
   amountPresent: number;
-}): Promise<{ success: boolean }> {
+}): Promise<{ success: boolean; error?: string }> {
   try {
     const supabase = await createServerSupabaseClient();
     const authEmployee = await getAuthenticatedEmployee().catch(() => null);
     if (!authEmployee?.employee) {
-      return { success: false };
+      return { success: false, error: 'Unauthorized: valid session required.' };
     }
     const employeeId = authEmployee.employee.id;
 
+    const parsed = updatePlantInventoryAmountsSchema.safeParse({
+      id: input.id,
+      code: input.code,
+      amountRequired: Number(input.amountRequired),
+      amountPresent: Number(input.amountPresent),
+    });
+
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: `Validation failed: ${parsed.error.issues.map((i) => i.message).join('; ')}`,
+      };
+    }
+
     const payload = {
-      amount_required: Math.max(0, Number(input.amountRequired) || 0),
-      amount_present: Math.max(0, Number(input.amountPresent) || 0),
+      amount_required: parsed.data.amountRequired,
+      amount_present: parsed.data.amountPresent,
       ...(employeeId ? { updated_by: employeeId } : {}),
       updated_at: new Date().toISOString(),
     };
 
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.id);
-    if (isUuid) {
-      await fromTable(supabase, 'plant_inventory_items').update(payload).eq('id', input.id);
-    } else {
-      await fromTable(supabase, 'plant_inventory_items')
-        .update(payload)
-        .eq('code', input.code.toUpperCase());
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      parsed.data.id
+    );
+    const { error } = isUuid
+      ? await fromTable(supabase, 'plant_inventory_items').update(payload).eq('id', parsed.data.id)
+      : await fromTable(supabase, 'plant_inventory_items')
+          .update(payload)
+          .eq('code', parsed.data.code.toUpperCase());
+
+    if (error) {
+      return { success: false, error: error.message };
     }
 
     invalidatePlantInventoryCache();
     return { success: true };
-  } catch {
-    return { success: false };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to update stock amounts.',
+    };
   }
 }
 
@@ -313,34 +365,62 @@ export async function recordPlantInventoryUsageAction(input: {
   plantEquipment: string;
   description: string;
   loggedBy: string;
-}): Promise<{ success: boolean }> {
+}): Promise<{ success: boolean; error?: string }> {
   try {
     const supabase = await createServerSupabaseClient();
     const authEmployee = await getAuthenticatedEmployee().catch(() => null);
     if (!authEmployee?.employee) {
-      return { success: false };
+      return { success: false, error: 'Unauthorized: valid session required.' };
     }
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       input.stockId
     );
 
-    await fromTable(supabase, 'plant_inventory_usage').insert({
-      ...(isUuid ? { item_id: input.stockId } : {}),
-      stock_code: input.stockCode.toUpperCase(),
-      stock_name: input.stockName,
+    const parsed = plantInventoryUsageSchema.safeParse({
+      item_id: isUuid ? input.stockId : null,
+      stock_code: input.stockCode.trim().toUpperCase(),
+      stock_name: input.stockName.trim(),
       usage_date: input.date,
       shift: input.shift,
-      amount_used: Math.max(0.01, Number(input.amountUsed) || 0.01),
-      unit: input.unit || 'units',
-      circuit_area: input.circuitArea,
-      plant_equipment: input.plantEquipment,
-      description: input.description,
-      logged_by: input.loggedBy,
+      amount_used: Number(input.amountUsed),
+      unit: input.unit.trim() || 'units',
+      circuit_area: input.circuitArea.trim(),
+      plant_equipment: input.plantEquipment.trim(),
+      description: input.description.trim(),
+      logged_by: input.loggedBy.trim(),
     });
+
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: `Validation failed: ${parsed.error.issues.map((i) => i.message).join('; ')}`,
+      };
+    }
+
+    const { error } = await fromTable(supabase, 'plant_inventory_usage').insert({
+      ...(parsed.data.item_id ? { item_id: parsed.data.item_id } : {}),
+      stock_code: parsed.data.stock_code,
+      stock_name: parsed.data.stock_name,
+      usage_date: parsed.data.usage_date,
+      shift: parsed.data.shift,
+      amount_used: parsed.data.amount_used,
+      unit: parsed.data.unit,
+      circuit_area: parsed.data.circuit_area,
+      plant_equipment: parsed.data.plant_equipment,
+      description: parsed.data.description,
+      logged_by: parsed.data.logged_by,
+    });
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
 
     invalidatePlantInventoryCache();
     return { success: true };
-  } catch {
-    return { success: false };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to record stock usage.',
+    };
   }
 }

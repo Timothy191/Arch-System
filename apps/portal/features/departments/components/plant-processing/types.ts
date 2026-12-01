@@ -96,11 +96,16 @@ export interface PlantMonthlyRollupRecord {
   availabilityPct: number;
 }
 
+export type PlantDataSource = 'live' | 'mixed' | 'seeded';
+
 export interface PlantWorkspaceData {
   departmentId: string | null;
   currentDate: string;
   initialSheets: PlantHourlySheetRecord[];
   initialDelays: PlantDelayEntry[];
+  dataSource: PlantDataSource;
+  persistedSheetCount: number;
+  persistedDelayCount: number;
 }
 
 export const PLANT_SEAM_OPTIONS = [

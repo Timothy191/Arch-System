@@ -224,6 +224,7 @@ export default async function HistoryPage({
         initialDate={plantData.currentDate}
         initialSheets={plantData.initialSheets}
         initialDelays={plantData.initialDelays}
+        dataSource={plantData.dataSource}
       />
     );
   }

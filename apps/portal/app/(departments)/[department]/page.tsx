@@ -167,6 +167,7 @@ export default async function DepartmentDashboard({
         initialDate={plantData.currentDate}
         initialSheets={plantData.initialSheets}
         initialDelays={plantData.initialDelays}
+        dataSource={plantData.dataSource}
         mode="dashboard"
       />
     );

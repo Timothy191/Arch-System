@@ -32,6 +32,7 @@ export default async function ReportsPage({
         initialDate={plantData.currentDate}
         initialSheets={plantData.initialSheets}
         initialDelays={plantData.initialDelays}
+        dataSource={plantData.dataSource}
       />
     );
   }
