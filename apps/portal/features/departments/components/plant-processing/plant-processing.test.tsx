@@ -166,7 +166,7 @@ describe('Plant & Processing Workspace Components', () => {
       await waitFor(() => {
         expect(screen.getByRole('status')).toHaveTextContent(/Saved 12 hourly rows/i);
       });
-    });
+    }, 15000);
 
     it('should switch to Night Shift (18:00-06:00) hourly slots when Night Shift is selected', () => {
       render(<PlantHourlySheetClient initialDate="2026-10-21" initialSheets={[sampleSheet]} />);

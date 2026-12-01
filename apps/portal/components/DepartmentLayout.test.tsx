@@ -420,6 +420,13 @@ describe('DepartmentLayout — Control Room Department & Auto-hide Sidebar', () 
     expect(video).toHaveAttribute('loop');
     expect(video).toHaveAttribute('playsinline');
 
+    const commandHeader = screen.getByTestId('sidebar-command-header');
+    expect(commandHeader.className).toContain('bg-slate-900/[0.06]');
+    expect(commandHeader.className).not.toContain('gold-steel-border');
+    expect(screen.getByText('Active Command').className).toContain('text-amber-950');
+    expect(commandHeader.textContent).toContain('Engineering');
+    expect(commandHeader.innerHTML).toContain('text-slate-950');
+
     fireEvent.error(video);
     expect(screen.queryByTestId('engineering-sidebar-video')).not.toBeInTheDocument();
     expect(screen.getByTestId('engineering-sidebar-fallback-svg')).toBeInTheDocument();

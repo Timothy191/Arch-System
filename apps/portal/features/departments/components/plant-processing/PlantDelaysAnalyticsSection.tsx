@@ -1,7 +1,8 @@
 'use client';
 
+import { useThrottledDebounce } from '@repo/shared/hooks';
 import { Edit3, Filter, Search } from 'lucide-react';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { PlantDelayEntry } from './types';
 
 export interface PlantDelaysMetrics {
@@ -89,7 +90,10 @@ export function PlantDelaysAnalyticsSection({
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'OPEN' | 'RESOLVED'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const deferredSearchQuery = useThrottledDebounce(searchQuery, {
+    throttleMs: 250,
+    debounceMs: 300,
+  });
 
   const filteredDelays = useMemo(() => {
     return delays.filter((item) => {

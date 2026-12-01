@@ -204,7 +204,7 @@ function EngineeringSidebarBackground() {
             onError={handleVideoError}
             className="h-full w-full object-cover opacity-35"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-white/75 via-white/65 to-white/80" />
+          <div className="absolute inset-0 bg-gradient-to-b from-white/80 via-slate-100/75 to-white/85" />
         </>
       ) : (
         <svg
@@ -498,19 +498,19 @@ export function DepartmentLayout({
         <div
           data-testid="sidebar-command-header"
           className={cn(
-            'mx-2.5 mt-2 mb-1.5 border-accent-gold/30 border-b px-2.5 pb-2.5 transition-opacity duration-200',
+            'mx-2.5 mt-2 mb-1.5 rounded-xl border-slate-900/20 border-b bg-slate-900/[0.06] px-2.5 py-2.5 transition-opacity duration-200',
             isPinned || isOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
           )}
         >
           <div className="mb-1 flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-gold" aria-hidden="true" />
-            <span className="font-mono font-semibold text-[9px] text-accent-gold uppercase tracking-[0.18em]">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-800" aria-hidden="true" />
+            <span className="font-bold font-mono text-[10px] text-amber-950 uppercase tracking-[0.18em]">
               Active Command
             </span>
           </div>
           <div className="flex items-center gap-2.5">
             <span
-              className="flex h-6 w-6 shrink-0 items-center justify-center text-accent-gold"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-900/10 text-amber-900"
               aria-hidden="true"
             >
               {(() => {
@@ -519,7 +519,7 @@ export function DepartmentLayout({
                 return <DeptIcon className="h-4 w-4" />;
               })()}
             </span>
-            <span className="block min-w-0 flex-1 truncate font-semibold text-[15px] text-[var(--text-heading)] leading-tight tracking-tight">
+            <span className="block min-w-0 flex-1 truncate font-bold text-[15px] text-slate-950 leading-tight tracking-tight">
               {department.displayName}
             </span>
           </div>
