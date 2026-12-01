@@ -30,7 +30,7 @@
     "dependency-cruiser": "^18.7.0",
     "esbuild": "0.28.1",
     "fallow": "^3.35.0",
-    "glob": "^13.0.6",
+    "glob": "^14.0.6",
     "husky": "^9.1.7",
     "knip": "^5.45.0",
     "lint-staged": "^17.5.0",
