@@ -337,6 +337,11 @@ get-token.js
 .agents/memory_base/token-usage.json
 .blackboxcli/
 
+# Live compaction retrospective log, rewritten by the memory base on every session.
+# Local-only runtime state: committing it recreates the dirty-tree churn every compaction.
+.agents/memory_base/retrospectives/
+.agents/memory_base/retrospectives-archived/
+
 # Local agent/tooling output dirs (not source)
 graphify-out/
 .agentsroom/

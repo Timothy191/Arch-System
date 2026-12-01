@@ -41,6 +41,11 @@ health run; manual ledger edits are prohibited because they break the hash chain
 - When `AGENT_TRACER.md` is updated alongside portal or library feature deliveries, record or verify the corresponding operational runbook/catalog state so `docs.change-sync` remains at 100%.
 - Prune completed tasks with `coordinate list` review; completed records remain useful for
   audit but may be archived with the repository's normal hygiene process.
+- Memory-base bookkeeping is committed by the `.qoder/hooks/memory-autocommit.sh` Stop hook,
+  wired through the machine-local `.qoder/settings.local.json`. The live compaction log in
+  `.agents/memory_base/retrospectives*/` is gitignored — do not re-track those directories;
+  only the index files are auto-committed, path-scoped so concurrent agents' staged work is
+  never included.
 - Review thresholds quarterly; raising the documentation threshold above 100 is invalid.
 
 ## Recovery
