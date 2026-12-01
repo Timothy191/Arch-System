@@ -41,7 +41,7 @@ const ENGINEERING_PRINCIPAL = {
   },
 };
 
-function buildSupabaseMock() {
+function buildSupabaseMock(machine: Record<string, unknown> = { id: 'm1', name: 'DT-01' }) {
   const upload = jest.fn(async () => ({ error: null }));
   const remove = jest.fn(async () => ({ error: null }));
   const createSignedUrl = jest.fn(async () => ({
@@ -50,7 +50,7 @@ function buildSupabaseMock() {
   }));
   const insertSingle = jest.fn(async () => ({ data: { id: 'doc-1' }, error: null }));
   const insert = jest.fn(() => ({ select: () => ({ single: insertSingle }) }));
-  const machineSingle = jest.fn(async () => ({ data: { id: 'm1', name: 'DT-01' }, error: null }));
+  const machineSingle = jest.fn(async () => ({ data: machine, error: null }));
 
   const client = {
     from: jest.fn((table: string) => {
@@ -173,6 +173,31 @@ describe('POST /api/engineering/tire-management/proofs', () => {
         machineName: 'DT-01',
         signedUrl: 'https://signed.example/proof.pdf',
       })
+    );
+  });
+
+  it("uses the machine's department when the employee has no department_id", async () => {
+    const mock = buildSupabaseMock({
+      id: 'm1',
+      name: 'DT-01',
+      department_id: 'dept-engineering-uuid',
+    });
+    mockCreateServerSupabaseClient.mockResolvedValue(mock.client);
+    mockGetAuthenticatedEmployee.mockResolvedValue({
+      user: { id: 'user-3' },
+      employee: {
+        id: 'emp-3',
+        role: 'operator',
+        department_id: null,
+        accessible_departments: ['engineering'],
+      },
+    });
+
+    const response = await POST(buildRequest(pdfFile()));
+
+    expect(response.status).toBe(201);
+    expect(mockLogAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ departmentId: 'dept-engineering-uuid' })
     );
   });
 });

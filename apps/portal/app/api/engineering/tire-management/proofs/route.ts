@@ -49,10 +49,6 @@ async function handleUpload(request: Request): Promise<NextResponse> {
   if (!principal.employee || !hasTireManagementAccess(principal.employee)) {
     return errorResponse('Insufficient permissions for engineering tire management', 403);
   }
-  const departmentId = principal.employee.department_id;
-  if (!departmentId) {
-    return errorResponse('Your account is not assigned to a department', 403);
-  }
 
   const contentLength = Number(request.headers.get('content-length') ?? '0');
   if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BYTES) {
@@ -112,12 +108,19 @@ async function handleUpload(request: Request): Promise<NextResponse> {
 
   const { data: machineRow, error: machineError } = await supabase
     .from('machines')
-    .select('id, name')
+    .select('id, name, department_id')
     .eq('id', machineId)
     .single();
 
   if (machineError || !machineRow) {
     return errorResponse('Selected machine could not be found', 400);
+  }
+
+  // The machine's owning department is the document owner; RLS verifies the
+  // caller can access it. Fall back to the employee's department.
+  const departmentId = machineRow.department_id ?? principal.employee.department_id;
+  if (!departmentId) {
+    return errorResponse('Your account is not assigned to a department', 403);
   }
 
   // Step 4: Rate limit handled by withRateLimit wrapper
