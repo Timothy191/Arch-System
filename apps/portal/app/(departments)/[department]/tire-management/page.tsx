@@ -197,7 +197,7 @@ export default async function TireManagementPage({
 
       {/* #2 Engineering Department Bespoke Vector Visuals & Metrics Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <GlassCard className="bg-[var(--material-regular)]">
+        <GlassCard className="bg-white/60">
           <div className="flex items-start justify-between gap-3">
             <div>
               <span className="font-semibold text-[var(--text-muted)] text-xs uppercase tracking-wider">
@@ -216,7 +216,7 @@ export default async function TireManagementPage({
           </div>
         </GlassCard>
 
-        <GlassCard className="bg-[var(--material-regular)]">
+        <GlassCard className="bg-white/60">
           <div className="flex items-start justify-between gap-3">
             <div>
               <span className="font-semibold text-[var(--text-muted)] text-xs uppercase tracking-wider">
@@ -235,7 +235,7 @@ export default async function TireManagementPage({
           </div>
         </GlassCard>
 
-        <GlassCard className="bg-[var(--material-regular)]">
+        <GlassCard className="bg-white/60">
           <div className="flex items-start justify-between gap-3">
             <div>
               <span className="font-semibold text-[var(--text-muted)] text-xs uppercase tracking-wider">
@@ -252,7 +252,7 @@ export default async function TireManagementPage({
           </div>
         </GlassCard>
 
-        <GlassCard className="bg-[var(--material-regular)]">
+        <GlassCard className="bg-white/60">
           <div className="flex items-start justify-between gap-3">
             <div>
               <span className="font-semibold text-[var(--text-muted)] text-xs uppercase tracking-wider">

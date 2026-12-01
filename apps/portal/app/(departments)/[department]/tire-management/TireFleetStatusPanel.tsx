@@ -32,10 +32,11 @@ const SEARCH_INPUT_CLASS =
   'gold-steel-border gold-steel-border-slim rounded-lg py-1.5 pr-3 pl-8 text-[var(--text-heading)] text-xs focus:outline-none';
 const TH_CLASS =
   'px-5 py-3 font-semibold text-[var(--text-muted)] text-xs uppercase tracking-wider';
-const VIEW_TAB_BASE = 'rounded-md px-3 py-1 font-semibold text-xs transition-colors';
+const VIEW_TAB_BASE = 'rounded-md px-3 py-1 font-semibold text-xs transition-all';
 const VIEW_TAB_ACTIVE =
-  'gold-steel-border gold-steel-border-slim bg-[var(--accent-gold)]/15 text-[var(--text-heading)] shadow-2xs';
-const VIEW_TAB_IDLE = 'text-[var(--text-muted)] hover:text-[var(--text-heading)]';
+  'gold-steel-border gold-steel-border-slim gold-text-shimmer bg-[var(--accent-gold)]/15 shadow-2xs';
+const VIEW_TAB_IDLE =
+  'text-[var(--text-muted)] hover:border-[var(--accent-gold)]/40 hover:text-[var(--text-heading)]';
 const STATUS_FILTER_LABELS: Readonly<Record<FleetStatusFilter, string>> = {
   all: 'All Fleet Tires',
   installed: 'Installed Active',

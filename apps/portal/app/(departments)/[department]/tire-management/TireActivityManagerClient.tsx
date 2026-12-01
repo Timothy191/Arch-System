@@ -1052,7 +1052,10 @@ export function TireActivityManagerClient({
         data-testid="tire-activity-ledger-panel"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg border border-[var(--border-default)] bg-white p-0.5">
+            <div
+              data-testid="ledger-filter-bar"
+              className="gold-steel-border gold-steel-border-slim inline-flex rounded-lg border border-[var(--accent-gold)]/40 bg-white/80 p-0.5"
+            >
               {(
                 [
                   { id: 'all', label: 'All' },
@@ -1069,7 +1072,7 @@ export function TireActivityManagerClient({
                   className={cn(
                     FILTER_PILL_BASE,
                     ledgerFilter === pill.id
-                      ? cn(GOLD_SELECTED_CLASS, 'border')
+                      ? cn(GOLD_SELECTED_CLASS, 'gold-text-shimmer border')
                       : 'text-[var(--text-muted)] hover:text-[var(--text-heading)]'
                   )}
                 >

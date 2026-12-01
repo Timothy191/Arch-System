@@ -331,6 +331,73 @@ export function DepartmentLayout({
           }
         }}
       >
+        {department.name === 'engineering' && (
+          <div
+            data-testid="engineering-sidebar-bg"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0 overflow-hidden opacity-35"
+          >
+            <svg
+              viewBox="0 0 240 600"
+              className="h-full w-full"
+              preserveAspectRatio="xMidYMid slice"
+            >
+              <defs>
+                <pattern id="eng-sidebar-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+                  <path
+                    d="M 24 0 L 0 0 0 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="0.6"
+                    className="text-[var(--text-muted)]/35"
+                  />
+                </pattern>
+              </defs>
+              <rect width="240" height="600" fill="url(#eng-sidebar-grid)" />
+              <g
+                className="origin-[180px_130px] motion-safe:animate-[spin_36s_linear_infinite]"
+                fill="none"
+              >
+                <circle
+                  cx="180"
+                  cy="130"
+                  r="52"
+                  strokeWidth="1.5"
+                  strokeDasharray="8 6"
+                  className="stroke-[var(--accent-gold)]/45"
+                />
+                <circle
+                  cx="180"
+                  cy="130"
+                  r="34"
+                  strokeWidth="1"
+                  className="stroke-[var(--text-muted)]/35"
+                />
+              </g>
+              <g
+                className="origin-[60px_430px] motion-safe:animate-[spin_48s_linear_infinite_reverse]"
+                fill="none"
+              >
+                <circle
+                  cx="60"
+                  cy="430"
+                  r="64"
+                  strokeWidth="1.5"
+                  strokeDasharray="10 8"
+                  className="stroke-[var(--accent-gold)]/40"
+                />
+                <circle
+                  cx="60"
+                  cy="430"
+                  r="40"
+                  strokeWidth="1"
+                  strokeDasharray="4 4"
+                  className="stroke-[var(--text-muted)]/30"
+                />
+              </g>
+            </svg>
+          </div>
+        )}
         {/* Subtle hint when collapsed */}
         <div
           className={cn(

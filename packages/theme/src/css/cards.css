@@ -387,6 +387,22 @@
   transform: scale(1.06);
 }
 
+.gold-text-shimmer {
+  background-image: linear-gradient(
+    110deg,
+    var(--text-heading) 0%,
+    var(--text-heading) 36%,
+    oklch(58% 0.16 82deg) 50%,
+    var(--text-heading) 64%,
+    var(--text-heading) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gold-shimmer 4.5s ease-in-out infinite;
+}
+
 /* Shining metal effect for stat chips (Active / Pinned / Alerts) */
 .stat-chip-shine {
   position: relative;
@@ -518,6 +534,7 @@ textarea.gold-steel-border:focus {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .gold-text-shimmer,
   .arch-logo-badge-3d::after,
   .gold-selected-frame::before,
   .gold-steel-border::before,
@@ -543,6 +560,11 @@ textarea.gold-steel-border:focus {
   .chip-elevated-3d:active {
     transition: none;
     transform: none;
+  }
+
+  .gold-text-shimmer {
+    background-image: none;
+    color: var(--text-heading);
   }
 }
 

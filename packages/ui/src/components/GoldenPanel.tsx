@@ -11,11 +11,11 @@ const goldenPanelVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-[var(--material-regular)] shadow-diffusion-sm',
-        elevated: 'bg-[var(--material-thick)] shadow-glass-depth',
+        default: 'bg-white/60 shadow-diffusion-sm',
+        elevated: 'bg-white/60 shadow-glass-depth',
         interactive:
-          'bg-[var(--material-regular)] shadow-diffusion-sm hover:-translate-y-0.5 hover:shadow-card-hover',
-        subtle: 'bg-[var(--material-thin)] shadow-card',
+          'bg-white/60 shadow-diffusion-sm hover:-translate-y-0.5 hover:shadow-card-hover',
+        subtle: 'bg-white/60 shadow-card',
       },
     },
     defaultVariants: {
