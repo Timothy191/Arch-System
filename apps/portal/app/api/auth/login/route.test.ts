@@ -164,4 +164,72 @@ describe('POST /api/auth/login', () => {
     const json = await res.json();
     expect(json.error).toContain('Authentication service is temporarily unavailable');
   });
+
+  describe('production CSRF origin check', () => {
+    const env = process.env as Record<string, string | undefined>;
+    const originalNodeEnv = env.NODE_ENV;
+    const originalAppUrl = env.NEXT_PUBLIC_APP_URL;
+
+    beforeEach(() => {
+      env.NODE_ENV = 'production';
+      env.NEXT_PUBLIC_APP_URL = 'https://www.app.example.com';
+      mockSignInWithPassword.mockResolvedValue({
+        data: { user: { id: 'user-123', email: 'admin@plantcormining.os' } },
+        error: null,
+      });
+    });
+
+    afterEach(() => {
+      env.NODE_ENV = originalNodeEnv;
+      if (originalAppUrl === undefined) {
+        delete env.NEXT_PUBLIC_APP_URL;
+      } else {
+        env.NEXT_PUBLIC_APP_URL = originalAppUrl;
+      }
+    });
+
+    it('accepts the apex origin when the request arrives on the www host (308 redirect)', async () => {
+      const req = createRequest(
+        { email: 'admin@plantcormining.os', password: TEST_PASSWORD },
+        { origin: 'https://app.example.com', 'x-forwarded-host': 'www.app.example.com' }
+      );
+
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+    });
+
+    it('accepts an apex referer when the request arrives on the www host', async () => {
+      const req = createRequest(
+        { email: 'admin@plantcormining.os', password: TEST_PASSWORD },
+        {
+          referer: 'https://app.example.com/login',
+          'x-forwarded-host': 'www.app.example.com',
+        }
+      );
+
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+    });
+
+    it('rejects an unrelated origin', async () => {
+      const req = createRequest(
+        { email: 'admin@plantcormining.os', password: TEST_PASSWORD },
+        { origin: 'https://evil.example', 'x-forwarded-host': 'www.app.example.com' }
+      );
+
+      const res = await POST(req);
+      expect(res.status).toBe(403);
+      expect(mockSignInWithPassword).not.toHaveBeenCalled();
+    });
+
+    it('still rejects a subdomain-suffix attack via referer', async () => {
+      const req = createRequest(
+        { email: 'admin@plantcormining.os', password: TEST_PASSWORD },
+        { referer: 'https://www.app.example.com.evil.example/login' }
+      );
+
+      const res = await POST(req);
+      expect(res.status).toBe(403);
+    });
+  });
 });

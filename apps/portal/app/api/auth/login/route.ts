@@ -5,6 +5,46 @@ import { withRateLimit } from '@/lib/api/rate-limit-middleware';
 
 const tracer = trace.getTracer('auth-service');
 
+function stripWww(hostname: string): string {
+  return hostname.toLowerCase().replace(/^www\./, '');
+}
+
+/**
+ * Compare an Origin/Referer value against trusted origins, treating the apex
+ * and `www.` hosts of the same site as equivalent. Production 308-redirects
+ * apex → www, so a browser request to the apex keeps `Origin: https://apex`
+ * while arriving with `Host: www`; that must not be rejected as cross-origin.
+ */
+function isTrustedOrigin(
+  candidate: string | null,
+  expected: ReadonlyArray<string | null>
+): boolean {
+  if (!candidate) {
+    return false;
+  }
+  let candidateUrl: URL;
+  try {
+    candidateUrl = new URL(candidate);
+  } catch {
+    return false;
+  }
+  return expected.some((value) => {
+    if (!value) {
+      return false;
+    }
+    try {
+      const expectedUrl = new URL(value);
+      return (
+        candidateUrl.protocol === expectedUrl.protocol &&
+        candidateUrl.port === expectedUrl.port &&
+        stripWww(candidateUrl.hostname) === stripWww(expectedUrl.hostname)
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
 /**
  * @swagger
  * /api/auth/login:
@@ -141,41 +181,25 @@ export async function POST(request: NextRequest) {
 
       const origin = request.headers.get('origin');
       const referer = request.headers.get('referer');
+      const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
+      const hostOrigin = host
+        ? host.includes('localhost')
+          ? `http://${host}`
+          : `https://${host}`
+        : null;
+      const trustedOrigins = [appOrigin, hostOrigin];
 
       if (origin) {
-        // Origin header is always protocol + host + port; compare directly
-        const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
-        const hostOrigin = host
-          ? host.includes('localhost')
-            ? `http://${host}`
-            : `https://${host}`
-          : null;
-
-        if (origin !== appOrigin && origin !== hostOrigin) {
+        if (!isTrustedOrigin(origin, trustedOrigins)) {
           return NextResponse.json(
             { success: false, error: { message: 'Invalid request origin', code: 'API_ERROR' } },
             { status: 403 }
           );
         }
       } else if (referer) {
-        // Referer includes full path; parse it and compare origins to
-        // prevent subdomain suffix attacks (e.g., app.example.com.evil.com)
-        try {
-          const refUrl = new URL(referer);
-          const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
-          const hostOrigin = host
-            ? host.includes('localhost')
-              ? `http://${host}`
-              : `https://${host}`
-            : null;
-          if (refUrl.origin !== appOrigin && refUrl.origin !== hostOrigin) {
-            return NextResponse.json(
-              { success: false, error: { message: 'Invalid request origin', code: 'API_ERROR' } },
-              { status: 403 }
-            );
-          }
-        } catch {
-          // Invalid Referer URL — reject
+        // Parse the Referer and compare origins to prevent subdomain suffix
+        // attacks (e.g., app.example.com.evil.com)
+        if (!isTrustedOrigin(referer, trustedOrigins)) {
           return NextResponse.json(
             { success: false, error: { message: 'Invalid request origin', code: 'API_ERROR' } },
             { status: 403 }
