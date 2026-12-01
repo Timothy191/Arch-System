@@ -47,7 +47,8 @@ export default async function TireManagementPage({
           'id, tire_id, inspection_date, tread_depth_mm, pressure_psi, condition_status, current_smu, notes'
         )
         .order('inspection_date', { ascending: false })
-        .limit(50),
+        .order('created_at', { ascending: false })
+        .limit(500),
       supabase
         .from('machines')
         .select(

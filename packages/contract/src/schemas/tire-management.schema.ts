@@ -7,6 +7,9 @@ export const tireConditionSchema = z.enum(['good', 'warning', 'critical']);
 export const tirePositionSchema = z.enum([
   'Front Left',
   'Front Right',
+  'Middle Left',
+  'Middle Right',
+  'Middle Inner',
   'Rear Inner Left',
   'Rear Outer Left',
   'Rear Inner Right',
@@ -43,6 +46,10 @@ export const tireInspectionSchema = z.object({
   tread_depth_mm: z.number().min(0).max(150),
   pressure_psi: z.number().min(0).max(250),
   condition_status: tireConditionSchema,
+  current_smu: z.number().nullable().optional(),
+  machine_operation_id: z.string().nullable().optional(),
+  shift_date: z.string().nullable().optional(),
+  shift_type: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
   created_at: z.string().optional(),
 });

@@ -307,7 +307,7 @@ export function WheelPositionDiagram({
                 aria-label={`Select ${position} wheel position`}
                 onClick={() => onChange(position)}
                 onKeyDown={(event) => handleKeyDown(event, position)}
-                className="cursor-pointer focus-visible:outline-none"
+                className="cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent-gold)] focus-visible:outline-offset-2"
               >
                 <rect
                   x={wheel.x}

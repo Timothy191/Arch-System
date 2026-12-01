@@ -1,5 +1,7 @@
 'use server';
 
+/* cspell:ignore Tyre tyre */
+
 import {
   AuthError,
   DatabaseError,
@@ -13,9 +15,11 @@ import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { logAuditEvent } from '@/lib/audit';
+import { updateTags } from '@/lib/server-cache';
 import {
   ALLOWED_TIRE_ACTIVITY_ROLES,
   buildTireActivityNote,
+  CRITICAL_TREAD_DEPTH_MM,
   type LogTireActivityInput,
   type LogTireActivityResult,
   type ParsedTireActivityInput,
@@ -29,6 +33,7 @@ import {
   tireRepairUpdateSchema,
   type UpdateTireRepairStatusInput,
   type UpdateTireRepairStatusResult,
+  WARNING_TREAD_DEPTH_MM,
 } from './tire-constants';
 
 type ServerSupabaseClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
@@ -45,6 +50,9 @@ function hasTireActivityPermission(employee: {
   readonly role: string;
   readonly accessible_departments: string[];
 }): boolean {
+  if (employee.role === 'viewer') {
+    return false;
+  }
   if (ALLOWED_TIRE_ACTIVITY_ROLES.has(employee.role)) {
     return true;
   }
@@ -209,6 +217,19 @@ async function performTireInstallation(options: {
   const resolvedSerial = input.replacementSerial?.trim() || input.tireSerial?.trim();
   const resolvedBrand = input.replacementBrand?.trim() || input.tireBrand?.trim();
 
+  const onTreadDepth =
+    input.mode === 'replace' ? input.tyreSwap?.on?.treadDepth : input.treadDepthMm;
+  const onConditionStatus =
+    onTreadDepth !== undefined
+      ? onTreadDepth < CRITICAL_TREAD_DEPTH_MM
+        ? 'critical'
+        : onTreadDepth < WARNING_TREAD_DEPTH_MM
+          ? 'warning'
+          : 'good'
+      : input.mode === 'replace'
+        ? 'good'
+        : input.conditionStatus;
+
   const activityNotes = buildTireActivityNote({
     prefix,
     machineName,
@@ -217,8 +238,8 @@ async function performTireInstallation(options: {
     serialNumber: resolvedSerial,
     brand: resolvedBrand,
     reason: input.removedReason,
-    treadDepthMm: input.treadDepthMm,
-    pressurePsi: input.pressurePsi,
+    treadDepthMm: onTreadDepth,
+    pressurePsi: input.mode === 'replace' ? undefined : input.pressurePsi,
     notes: input.notes,
     swap: input.tyreSwap,
   });
@@ -226,9 +247,9 @@ async function performTireInstallation(options: {
   const { error: inspectionError } = await supabase.from('tire_inspections').insert({
     tire_id: installedTireId,
     inspection_date: input.actionDate,
-    tread_depth_mm: input.treadDepthMm ?? 0,
-    pressure_psi: input.pressurePsi ?? 0,
-    condition_status: input.conditionStatus,
+    tread_depth_mm: onTreadDepth ?? 0,
+    pressure_psi: input.mode === 'replace' ? 0 : (input.pressurePsi ?? 0),
+    condition_status: onConditionStatus,
     current_smu: input.machineHours,
     notes: activityNotes,
   });
@@ -368,7 +389,10 @@ export async function logTireActivity(
   });
 
   // Step 7: Invalidate caches
-  await cacheInvalidateTags(['table:tires', 'table:tire_inspections']);
+  await Promise.all([
+    cacheInvalidateTags(['table:tires', 'table:tire_inspections']),
+    updateTags(['table:tires', 'table:tire_inspections']),
+  ]);
   revalidatePath('/engineering/tire-management');
   revalidatePath('/engineering/reports');
 
@@ -487,7 +511,10 @@ export async function updateTireRepairStatus(
   });
 
   // Step 7: Invalidate caches
-  await cacheInvalidateTags(['table:tires', 'table:tire_inspections']);
+  await Promise.all([
+    cacheInvalidateTags(['table:tires', 'table:tire_inspections']),
+    updateTags(['table:tires', 'table:tire_inspections']),
+  ]);
   revalidatePath('/engineering/tire-management');
   revalidatePath('/engineering/reports');
 

@@ -4,7 +4,7 @@
 
 import { cn } from '@repo/ui/lib/utils';
 import { AlertTriangle, ArrowUpDown, Plus, Wrench } from 'lucide-react';
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { updateTireRepairStatus } from './actions';
 import {
@@ -110,6 +110,9 @@ export function TiresInRepairTable({
   density,
 }: TiresInRepairTableProps) {
   const [rows, setRows] = useState<TireRepairRow[]>(() => deriveInitialRepairRows(tires));
+  useEffect(() => {
+    setRows(deriveInitialRepairRows(tires));
+  }, [tires]);
   const [statusFilter, setStatusFilter] = useState<'all' | TireRepairStatusOption>('all');
   const [sortKey, setSortKey] = useState<RepairSortKey>('dateOut');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');

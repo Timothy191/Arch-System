@@ -695,10 +695,11 @@ export function TireActivityManagerClient({
 
     startTransition(async () => {
       try {
-        const result = await logTireActivity(payload);
+        const result = await logTireActivity(validation.data);
         toast.success(
           `${MODE_LABELS[result.mode]} logged for ${result.machineName} (${position}).`
         );
+        setOffFields(createEmptySwapSide());
         setOnFields(createEmptySwapSide());
         setReason('');
         setJobCardNumber('');

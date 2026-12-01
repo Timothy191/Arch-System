@@ -1,4 +1,4 @@
-/* cspell:ignore Maxam Pirelli Sailun Trelleborg Waterbowser */
+/* cspell:ignore Aeolus Boto Dynamax Maxam Pirelli Sailun Trelleborg Tyre Waterbowser Windstone */
 import { z } from 'zod';
 
 export const TIRE_POSITIONS = [
@@ -8,6 +8,13 @@ export const TIRE_POSITIONS = [
   'Rear Outer Left',
   'Rear Inner Right',
   'Rear Outer Right',
+] as const;
+
+export const ALL_TIRE_POSITIONS = [
+  ...TIRE_POSITIONS,
+  'Middle Left',
+  'Middle Right',
+  'Middle Inner',
 ] as const;
 
 export const LOADER_TIRE_POSITIONS = [
@@ -46,6 +53,12 @@ export const TIRE_MAKES = [
   'Triangle',
   'Double Coin',
   'Sailun',
+  'Boto',
+  'Magna',
+  'Aeolus',
+  'Firestone',
+  'Dynamax',
+  'Windstone',
   'Other',
 ] as const;
 
@@ -387,16 +400,22 @@ export interface TyreSwapDetails {
   readonly on?: TyreSwapSideDetails;
 }
 
+const optionalPositiveNumber = (max: number, label: string) =>
+  z.preprocess(
+    (rawVal) => (rawVal === '' || rawVal === null || rawVal === undefined ? undefined : rawVal),
+    z.coerce
+      .number()
+      .min(0, `${label} must be >= 0`)
+      .max(max, `${label} cannot exceed ${max}`)
+      .optional()
+  );
+
 const tyreSwapSideSchema = z.object({
   serial: z.string().trim().max(120).optional(),
   size: z.string().trim().max(120).optional(),
   make: z.string().trim().max(120).optional(),
-  tra: z.coerce.number().min(0, 'TRA must be >= 0').max(200, 'TRA cannot exceed 200').optional(),
-  treadDepth: z.coerce
-    .number()
-    .min(0, 'Tread depth must be >= 0 mm')
-    .max(150, 'Tread depth cannot exceed 150 mm')
-    .optional(),
+  tra: optionalPositiveNumber(200, 'TRA'),
+  treadDepth: optionalPositiveNumber(150, 'Tread depth'),
   remainInSite: z.boolean().optional().default(false),
   scrap: z.boolean().optional().default(false),
   repair: z.boolean().optional().default(false),
@@ -456,16 +475,8 @@ export const tireActivitySchema = z
     replacementBrand: z.string().trim().max(120).optional(),
     replacementSize: z.string().trim().max(120).optional(),
     existingSpareTireId: z.string().trim().optional(),
-    treadDepthMm: z.coerce
-      .number()
-      .min(0, 'Tread depth must be >= 0 mm')
-      .max(150, 'Tread depth cannot exceed 150 mm')
-      .optional(),
-    pressurePsi: z.coerce
-      .number()
-      .min(0, 'Pressure must be >= 0 PSI')
-      .max(250, 'Pressure cannot exceed 250 PSI')
-      .optional(),
+    treadDepthMm: optionalPositiveNumber(150, 'Tread depth'),
+    pressurePsi: optionalPositiveNumber(250, 'Pressure'),
     conditionStatus: z.enum(TIRE_CONDITION_STATUSES).default('good'),
     notes: z.string().trim().max(1000).optional(),
     tyreSwap: tyreSwapSchema.optional(),
@@ -494,6 +505,13 @@ export interface LogTireActivityResult {
   readonly machineName: string;
 }
 
+function sanitizeNoteSegmentValue(raw: string): string {
+  return raw
+    .replace(/\s*\|\s*/g, ' / ')
+    .replace(/:\s+/g, ' - ')
+    .trim();
+}
+
 export function buildTireActivityNote(options: {
   readonly prefix: '[REMOVAL]' | '[REPLACEMENT]' | '[INSTALLATION]' | '[INSPECTION]';
   readonly machineName: string;
@@ -509,10 +527,10 @@ export function buildTireActivityNote(options: {
   readonly swap?: TyreSwapDetails;
 }): string {
   const segments = [
-    `${options.prefix} Machine: ${options.machineName}`,
-    `Position: ${options.position}`,
-    `Serial: ${options.serialNumber?.trim() || 'Recorded'}`,
-    `Brand: ${options.brand?.trim() || 'Recorded'}`,
+    `${options.prefix} Machine: ${sanitizeNoteSegmentValue(options.machineName)}`,
+    `Position: ${sanitizeNoteSegmentValue(options.position)}`,
+    `Serial: ${sanitizeNoteSegmentValue(options.serialNumber?.trim() || 'Recorded')}`,
+    `Brand: ${sanitizeNoteSegmentValue(options.brand?.trim() || 'Recorded')}`,
     `Hours: ${options.machineHours}h`,
   ];
 
@@ -520,7 +538,7 @@ export function buildTireActivityNote(options: {
     segments.push(`Outcome: ${options.outcome}`);
   }
   if (options.reason?.trim()) {
-    segments.push(`Reason: ${options.reason.trim()}`);
+    segments.push(`Reason: ${sanitizeNoteSegmentValue(options.reason)}`);
   }
   if (options.treadDepthMm !== undefined) {
     segments.push(`Tread: ${options.treadDepthMm}mm`);
@@ -529,7 +547,7 @@ export function buildTireActivityNote(options: {
     segments.push(`PSI: ${options.pressurePsi}`);
   }
   if (options.notes?.trim()) {
-    segments.push(`Notes: ${options.notes.trim()}`);
+    segments.push(`Notes: ${sanitizeNoteSegmentValue(options.notes)}`);
   }
   if (options.swap) {
     segments.push(...buildTyreSwapSegments(options.swap));
@@ -614,7 +632,7 @@ export function resolvePositionFromNote(notes: string | null | undefined): strin
 
 export function classifyTireActivityType(notes: string | null | undefined): TireActivityType {
   const normalized = (notes ?? '').trim().toUpperCase();
-  if (normalized.startsWith('[REMOVAL]')) return 'removal';
+  if (normalized.startsWith('[REMOVAL]') || normalized.startsWith('[REPAIR]')) return 'removal';
   if (normalized.startsWith('[REPLACEMENT]')) return 'replacement';
   if (normalized.startsWith('[INSTALLATION]')) return 'installation';
   return 'inspection';
@@ -698,6 +716,7 @@ export function hasTireManagementAccess(employee: {
   readonly role: string;
   readonly accessible_departments?: readonly string[] | null;
 }): boolean {
+  if (employee.role === 'viewer') return false;
   if (ALLOWED_TIRE_ACTIVITY_ROLES.has(employee.role)) return true;
   const accessible = employee.accessible_departments ?? [];
   return Array.isArray(accessible) && accessible.includes('engineering');

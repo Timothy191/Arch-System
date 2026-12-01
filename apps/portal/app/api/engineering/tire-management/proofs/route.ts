@@ -1,11 +1,12 @@
+/* cspell:ignore Tyre tyre */
 import { randomUUID } from 'node:crypto';
 import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
 import {
+  ALL_TIRE_POSITIONS,
   hasTireManagementAccess,
-  TIRE_POSITIONS,
   TIRE_PROOF_ALLOWED_MIME,
   TIRE_PROOF_BUCKET,
   TIRE_PROOF_MAX_BYTES,
@@ -20,7 +21,7 @@ import { logAuditEvent } from '@/lib/audit';
 const MAX_REQUEST_BYTES = TIRE_PROOF_MAX_BYTES + 64 * 1024;
 const DATE_YYYY_MM_DD_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const PDF_SIGNATURE = '%PDF-';
-const ALLOWED_POSITIONS: ReadonlySet<string> = new Set(TIRE_POSITIONS);
+const ALLOWED_POSITIONS: ReadonlySet<string> = new Set(ALL_TIRE_POSITIONS);
 
 function errorResponse(message: string, status: number): NextResponse {
   return NextResponse.json({ success: false, error: { message } }, { status });
@@ -32,9 +33,7 @@ function sanitizeFileName(rawName: string): string {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
-  return withRateLimit(request, () => handleUpload(request), {
-    customLimit: { windowMs: 60_000, maxRequests: 12 },
-  });
+  return handleUpload(request);
 }
 
 async function handleUpload(request: Request): Promise<NextResponse> {
@@ -49,6 +48,7 @@ async function handleUpload(request: Request): Promise<NextResponse> {
   if (!principal.employee || !hasTireManagementAccess(principal.employee)) {
     return errorResponse('Insufficient permissions for engineering tire management', 403);
   }
+  const employee = principal.employee;
 
   const contentLength = Number(request.headers.get('content-length') ?? '0');
   if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BYTES) {
@@ -106,106 +106,115 @@ async function handleUpload(request: Request): Promise<NextResponse> {
     return errorResponse('File content is not a valid PDF', 415);
   }
 
-  const { data: machineRow, error: machineError } = await supabase
-    .from('machines')
-    .select('id, name, department_id')
-    .eq('id', machineId)
-    .single();
+  // Step 4: Rate-limit (after Authenticate -> Authorize -> Validate)
+  return withRateLimit(
+    request,
+    async () => {
+      const { data: machineRow, error: machineError } = await supabase
+        .from('machines')
+        .select('id, name, department_id, deleted_at')
+        .eq('id', machineId)
+        .single();
 
-  if (machineError || !machineRow) {
-    return errorResponse('Selected machine could not be found', 400);
-  }
+      if (
+        machineError ||
+        !machineRow ||
+        (machineRow as { deleted_at?: string | null }).deleted_at
+      ) {
+        return errorResponse('Selected machine could not be found', 400);
+      }
 
-  // The machine's owning department is the document owner; RLS verifies the
-  // caller can access it. Fall back to the employee's department.
-  const departmentId = machineRow.department_id ?? principal.employee.department_id;
-  if (!departmentId) {
-    return errorResponse('Your account is not assigned to a department', 403);
-  }
+      // The machine's owning department is the document owner; RLS verifies the
+      // caller can access it. Fall back to the employee's department.
+      const departmentId = machineRow.department_id ?? employee.department_id;
+      if (!departmentId) {
+        return errorResponse('Your account is not assigned to a department', 403);
+      }
 
-  // Step 4: Rate limit handled by withRateLimit wrapper
+      // Step 5: Execute — store the file, then register the linkage row.
+      const objectPath = `${departmentId}/${employee.id}/tire-proofs/${randomUUID()}.pdf`;
+      const displayName = sanitizeFileName(file.name);
 
-  // Step 5: Execute — store the file, then register the linkage row.
-  const objectPath = `${departmentId}/${principal.employee.id}/tire-proofs/${randomUUID()}.pdf`;
-  const displayName = sanitizeFileName(file.name);
+      const { error: uploadError } = await supabase.storage
+        .from(TIRE_PROOF_BUCKET)
+        .upload(objectPath, file, { contentType: TIRE_PROOF_ALLOWED_MIME, upsert: false });
 
-  const { error: uploadError } = await supabase.storage
-    .from(TIRE_PROOF_BUCKET)
-    .upload(objectPath, file, { contentType: TIRE_PROOF_ALLOWED_MIME, upsert: false });
+      if (uploadError) {
+        return errorResponse('Storage rejected the PDF. Please retry.', 502);
+      }
 
-  if (uploadError) {
-    return errorResponse('Storage rejected the PDF. Please retry.', 502);
-  }
+      const title = `Tyre proof — ${jobCardNumber}`;
+      const { data: inserted, error: insertError } = await supabase
+        .from('documents')
+        .insert({
+          department_id: departmentId,
+          title,
+          content: {
+            module: TIRE_PROOF_MODULE,
+            machine_id: machineId,
+            machine_name: machineRow.name,
+            position,
+            job_card_number: jobCardNumber,
+            action_date: actionDate,
+            original_file_name: displayName,
+          },
+          file_path: objectPath,
+          file_name: displayName,
+          file_size: file.size,
+          mime_type: TIRE_PROOF_ALLOWED_MIME,
+          created_by: employee.id,
+        })
+        .select('id')
+        .single();
 
-  const title = `Tyre proof — ${jobCardNumber}`;
-  const { data: inserted, error: insertError } = await supabase
-    .from('documents')
-    .insert({
-      department_id: departmentId,
-      title,
-      content: {
-        module: TIRE_PROOF_MODULE,
-        machine_id: machineId,
-        machine_name: machineRow.name,
+      if (insertError || !inserted?.id) {
+        await supabase.storage.from(TIRE_PROOF_BUCKET).remove([objectPath]);
+        return errorResponse('The PDF was stored but could not be linked to the report', 500);
+      }
+
+      const { data: signed } = await supabase.storage
+        .from(TIRE_PROOF_BUCKET)
+        .createSignedUrl(objectPath, TIRE_PROOF_SIGNED_URL_TTL_SECONDS);
+
+      // Step 6: Audit log
+      await logAuditEvent({
+        action: 'insert',
+        tableName: 'documents',
+        recordId: inserted.id,
+        newData: {
+          module: TIRE_PROOF_MODULE,
+          machineId,
+          machineName: machineRow.name,
+          position,
+          jobCardNumber,
+          actionDate,
+          filePath: objectPath,
+          fileName: displayName,
+          fileSize: file.size,
+        },
+        departmentId,
+      });
+
+      // Step 7: Invalidate caches
+      revalidatePath('/engineering/tire-management');
+
+      // Step 8: Return typed result
+      const document: TireProofDocument = {
+        id: inserted.id,
+        title,
+        fileName: displayName,
+        fileSize: file.size,
+        jobCardNumber,
+        machineId,
+        machineName: machineRow.name,
         position,
-        job_card_number: jobCardNumber,
-        action_date: actionDate,
-        original_file_name: displayName,
-      },
-      file_path: objectPath,
-      file_name: displayName,
-      file_size: file.size,
-      mime_type: TIRE_PROOF_ALLOWED_MIME,
-      created_by: principal.employee.id,
-    })
-    .select('id')
-    .single();
+        actionDate,
+        uploadedAt: new Date().toISOString(),
+        signedUrl: signed?.signedUrl ?? null,
+      };
 
-  if (insertError || !inserted?.id) {
-    await supabase.storage.from(TIRE_PROOF_BUCKET).remove([objectPath]);
-    return errorResponse('The PDF was stored but could not be linked to the report', 500);
-  }
-
-  const { data: signed } = await supabase.storage
-    .from(TIRE_PROOF_BUCKET)
-    .createSignedUrl(objectPath, TIRE_PROOF_SIGNED_URL_TTL_SECONDS);
-
-  // Step 6: Audit log
-  await logAuditEvent({
-    action: 'insert',
-    tableName: 'documents',
-    recordId: inserted.id,
-    newData: {
-      module: TIRE_PROOF_MODULE,
-      machineId,
-      machineName: machineRow.name,
-      position,
-      jobCardNumber,
-      actionDate,
-      filePath: objectPath,
-      fileName: displayName,
-      fileSize: file.size,
+      return NextResponse.json({ success: true, document }, { status: 201 });
     },
-    departmentId,
-  });
-
-  // Step 7: Invalidate caches
-  revalidatePath('/engineering/tire-management');
-
-  // Step 8: Return typed result
-  const document: TireProofDocument = {
-    id: inserted.id,
-    title,
-    fileName: displayName,
-    fileSize: file.size,
-    jobCardNumber,
-    machineId,
-    machineName: machineRow.name,
-    position,
-    actionDate,
-    uploadedAt: new Date().toISOString(),
-    signedUrl: signed?.signedUrl ?? null,
-  };
-
-  return NextResponse.json({ success: true, document }, { status: 201 });
+    { customLimit: { windowMs: 60_000, maxRequests: 12 } }
+  );
 }

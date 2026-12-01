@@ -59,10 +59,11 @@ export function TireFleetStatusPanel({ tires, machines }: TireFleetStatusPanelPr
   const [density, setDensity] = useState<RowDensity>('comfortable');
 
   const isCriticalTire = (tire: TireRecord): boolean => {
-    const tread = tire.latestInspection ? Number(tire.latestInspection.tread_depth_mm) : null;
+    const rawTread = tire.latestInspection?.tread_depth_mm;
+    const tread = rawTread !== null && rawTread !== undefined ? Number(rawTread) : null;
     return (
       tire.latestInspection?.condition_status === 'critical' ||
-      (tread !== null && tread < CRITICAL_TREAD_DEPTH_MM)
+      (tread !== null && Number.isFinite(tread) && tread < CRITICAL_TREAD_DEPTH_MM)
     );
   };
 
