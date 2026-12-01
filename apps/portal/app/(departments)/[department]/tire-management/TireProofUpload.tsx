@@ -6,15 +6,18 @@ import {
   AlertTriangle,
   CheckCircle2,
   ExternalLink,
+  Eye,
   FileText,
-  ShieldCheck,
+  Search,
   Upload,
+  X,
 } from 'lucide-react';
-import { type DragEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { listTireProofDocuments } from './actions';
 import {
   formatFileSize,
+  TIRE_POSITIONS,
   TIRE_PROOF_MAX_BYTES,
   type TireProofDocument,
   validateTireProofFile,
@@ -40,9 +43,14 @@ interface UploadItem {
 
 const UPLOAD_URL = '/api/engineering/tire-management/proofs';
 
+const FILTER_INPUT_CLASS =
+  'w-full rounded-lg border border-[var(--border-default)] bg-white py-1.5 pr-3 pl-8 text-xs text-[var(--text-heading)] focus:border-[var(--accent-gold)] focus:outline-none';
+const FILTER_SELECT_CLASS =
+  'rounded-lg border border-[var(--border-default)] bg-white px-2.5 py-1.5 text-xs text-[var(--text-heading)] focus:border-[var(--accent-gold)] focus:outline-none';
+
 export function TireProofUpload({
   machineId,
-  machineName,
+  machineName: _machineName,
   position,
   jobCardNumber,
   actionDate,
@@ -52,9 +60,17 @@ export function TireProofUpload({
   const [items, setItems] = useState<UploadItem[]>([]);
   const [documents, setDocuments] = useState<TireProofDocument[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [serialFilter, setSerialFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'verified' | 'uploading' | 'error'>(
+    'all'
+  );
+  const [positionFilter, setPositionFilter] = useState('all');
+  const [previewDoc, setPreviewDoc] = useState<TireProofDocument | null>(null);
 
   const trimmedJobCard = jobCardNumber.trim();
   const canUpload = Boolean(machineId) && trimmedJobCard.length >= 3;
+  const hasActiveFilters =
+    serialFilter.trim().length > 0 || statusFilter !== 'all' || positionFilter !== 'all';
 
   const loadDocuments = useCallback(async () => {
     if (!machineId) {
@@ -81,6 +97,15 @@ export function TireProofUpload({
     }, 350);
     return () => clearTimeout(handle);
   }, [loadDocuments]);
+
+  useEffect(() => {
+    if (!previewDoc) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPreviewDoc(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewDoc]);
 
   const updateItem = useCallback((id: string, patch: Partial<UploadItem>) => {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
@@ -171,6 +196,24 @@ export function TireProofUpload({
     }
   };
 
+  const filteredDocuments = useMemo(() => {
+    if (statusFilter === 'uploading' || statusFilter === 'error') return [];
+    const query = serialFilter.trim().toLowerCase();
+    return documents.filter((doc) => {
+      if (positionFilter !== 'all' && doc.position !== positionFilter) return false;
+      if (!query) return true;
+      const haystack =
+        `${doc.fileName} ${doc.jobCardNumber ?? ''} ${doc.machineName ?? ''} ${doc.id}`.toLowerCase();
+      return haystack.includes(query);
+    });
+  }, [documents, positionFilter, serialFilter, statusFilter]);
+
+  const clearFilters = () => {
+    setSerialFilter('');
+    setStatusFilter('all');
+    setPositionFilter('all');
+  };
+
   return (
     <GoldenPanel
       showLogo
@@ -182,15 +225,60 @@ export function TireProofUpload({
       data-testid="tire-proof-upload-panel"
     >
       <div className="space-y-4">
-        <p className="flex items-start gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-3 py-2 text-[var(--text-secondary)] text-xs">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent-gold" aria-hidden="true" />
-          <span>
-            PDF only · {formatFileSize(TIRE_PROOF_MAX_BYTES)} max · stored privately and linked to
-            the report via Job Card No.
-            {machineName ? ` · ${machineName}` : ''}
-            {position ? ` · ${position}` : ''}
-          </span>
-        </p>
+        <div
+          data-testid="tire-proof-filter-bar"
+          className="flex flex-col gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-3 sm:flex-row sm:items-center"
+        >
+          <div className="relative flex-1">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              aria-label="Filter by Serial Number"
+              placeholder="Filter by Serial Number, Job Card, or file..."
+              value={serialFilter}
+              onChange={(event) => setSerialFilter(event.target.value)}
+              className={FILTER_INPUT_CLASS}
+            />
+          </div>
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(event) =>
+              setStatusFilter(event.target.value as 'all' | 'verified' | 'uploading' | 'error')
+            }
+            className={FILTER_SELECT_CLASS}
+          >
+            <option value="all">All statuses</option>
+            <option value="verified">Verified PDF</option>
+            <option value="uploading">Uploading</option>
+            <option value="error">Error</option>
+          </select>
+          <select
+            aria-label="Filter by position"
+            value={positionFilter}
+            onChange={(event) => setPositionFilter(event.target.value)}
+            className={FILTER_SELECT_CLASS}
+          >
+            <option value="all">All positions</option>
+            {TIRE_POSITIONS.map((pos) => (
+              <option key={pos} value={pos}>
+                {pos}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            data-testid="clear-proof-filters-btn"
+            disabled={!hasActiveFilters}
+            onClick={clearFilters}
+            className="rounded-lg border border-[var(--border-default)] bg-white px-3 py-1.5 font-medium text-[var(--text-secondary)] text-xs transition-colors hover:border-[var(--accent-gold)] disabled:opacity-40"
+          >
+            Clear Filters
+          </button>
+        </div>
 
         <div
           role="button"
@@ -293,16 +381,6 @@ export function TireProofUpload({
                 {item.status === 'error' && item.error && (
                   <p className="mt-1 text-[11px] text-red-600">{item.error}</p>
                 )}
-                {item.document?.signedUrl && (
-                  <a
-                    href={item.document.signedUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-1 inline-flex items-center gap-1 text-[11px] text-accent-gold hover:underline"
-                  >
-                    <ExternalLink className="h-3 w-3" aria-hidden="true" /> Open proof
-                  </a>
-                )}
               </li>
             ))}
           </ul>
@@ -311,54 +389,66 @@ export function TireProofUpload({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-[var(--text-secondary)] text-xs uppercase tracking-wider">
-              Linked proof documents
+              Proof &amp; Processing Logs
             </span>
             <span className="text-[11px] text-[var(--text-muted)]">
-              {isLoading ? 'Refreshing…' : `${documents.length} on file`}
+              {isLoading
+                ? 'Refreshing…'
+                : `${filteredDocuments.length} of ${documents.length} shown`}
             </span>
           </div>
-          {documents.length === 0 ? (
+          {filteredDocuments.length === 0 ? (
             <p className="rounded-lg border border-[var(--border-default)] border-dashed px-3 py-4 text-center text-[var(--text-muted)] text-xs">
-              No proof documents are linked to this report yet.
+              {documents.length === 0
+                ? 'No proof documents are linked to this report yet.'
+                : 'No proof logs match the active filter criteria.'}
             </p>
           ) : (
             <ul className="space-y-2" data-testid="tire-proof-documents">
-              {documents.map((document) => (
+              {filteredDocuments.map((document) => (
                 <li
                   key={document.id}
-                  className="rounded-lg border border-[var(--border-default)] bg-white px-3 py-2"
+                  className="rounded-lg border border-[var(--border-default)] bg-white px-3 py-2.5"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex min-w-0 items-center gap-2">
                       <FileText className="h-4 w-4 shrink-0 text-accent-gold" aria-hidden="true" />
                       <span className="truncate font-medium text-[var(--text-heading)] text-xs">
                         {document.fileName}
                       </span>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-semibold text-[10px] text-emerald-700">
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        Verified PDF
+                      </span>
                     </span>
-                    <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
-                      {formatFileSize(document.fileSize)}
-                    </span>
+                    <button
+                      type="button"
+                      data-testid="preview-proof-btn"
+                      onClick={() => setPreviewDoc(document)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-gold)]/50 bg-[var(--accent-gold)]/10 px-2.5 py-1 font-semibold text-[11px] text-[var(--text-heading)] transition-colors hover:bg-[var(--accent-gold)]/20"
+                    >
+                      <Eye className="h-3 w-3" aria-hidden="true" />
+                      Preview PDF &amp; Log
+                    </button>
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                    <span className="font-mono">
+                      {document.uploadedAt
+                        ? document.uploadedAt.slice(0, 16).replace('T', ' ')
+                        : (document.actionDate ?? '—')}
+                    </span>
+                    <span aria-hidden="true">·</span>
                     <span>Job {document.jobCardNumber ?? '—'}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{document.actionDate ?? '—'}</span>
+                    <span>{document.position ?? '—'}</span>
                     {document.machineName && (
                       <>
                         <span aria-hidden="true">·</span>
                         <span>{document.machineName}</span>
                       </>
                     )}
-                    {document.signedUrl && (
-                      <a
-                        href={document.signedUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-accent-gold hover:underline"
-                      >
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" /> Preview PDF
-                      </a>
-                    )}
+                    <span aria-hidden="true">·</span>
+                    <span>{formatFileSize(document.fileSize)}</span>
                   </div>
                 </li>
               ))}
@@ -366,6 +456,92 @@ export function TireProofUpload({
           )}
         </div>
       </div>
+
+      {previewDoc && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview ${previewDoc.fileName}`}
+          data-testid="tire-proof-preview-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+        >
+          <div className="gold-steel-border gold-steel-border-slim w-full max-w-3xl overflow-hidden rounded-2xl border border-[var(--border-default)] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-[var(--border-default)] border-b px-4 py-3">
+              <div className="min-w-0">
+                <h4 className="truncate font-bold text-[var(--text-heading)] text-sm">
+                  {previewDoc.fileName}
+                </h4>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  PDF Proof &amp; Audit Log Details
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close preview"
+                onClick={() => setPreviewDoc(null)}
+                className="rounded-lg border border-[var(--border-default)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="space-y-3 p-4">
+              <dl className="grid grid-cols-2 gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)]/50 p-3 text-xs sm:grid-cols-3">
+                <div>
+                  <dt className="text-[10px] text-[var(--text-muted)] uppercase">Status</dt>
+                  <dd className="font-semibold text-emerald-700">Verified PDF Stored</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] text-[var(--text-muted)] uppercase">Timestamp</dt>
+                  <dd className="font-mono text-[var(--text-heading)]">
+                    {previewDoc.uploadedAt ?? previewDoc.actionDate ?? '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] text-[var(--text-muted)] uppercase">Job Card</dt>
+                  <dd className="font-mono text-[var(--text-heading)]">
+                    {previewDoc.jobCardNumber ?? '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] text-[var(--text-muted)] uppercase">Machine</dt>
+                  <dd className="text-[var(--text-heading)]">{previewDoc.machineName ?? '—'}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] text-[var(--text-muted)] uppercase">Position</dt>
+                  <dd className="text-[var(--text-heading)]">{previewDoc.position ?? '—'}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] text-[var(--text-muted)] uppercase">Size</dt>
+                  <dd className="font-mono text-[var(--text-heading)]">
+                    {formatFileSize(previewDoc.fileSize)}
+                  </dd>
+                </div>
+              </dl>
+              {previewDoc.signedUrl ? (
+                <div className="space-y-2">
+                  <iframe
+                    src={previewDoc.signedUrl}
+                    title={previewDoc.fileName}
+                    className="h-72 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)]"
+                  />
+                  <a
+                    href={previewDoc.signedUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-accent-gold text-xs hover:underline"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open PDF in new tab
+                  </a>
+                </div>
+              ) : (
+                <p className="rounded-lg border border-[var(--border-default)] border-dashed p-6 text-center text-[var(--text-muted)] text-xs">
+                  Signed PDF preview URL is not available for this record.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </GoldenPanel>
   );
 }

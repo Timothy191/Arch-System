@@ -300,6 +300,8 @@ describe('TireManagementPage & TireActivityManagerClient', () => {
 
     // Off side is auto-populated from the mounted tyre.
     expect(screen.getByLabelText('Tyre Off serial number')).toHaveValue('TIRE-001');
+    expect(screen.getAllByAltText('Worn tyre removed from machine').length).toBeGreaterThan(0);
+    expect(screen.getAllByAltText('Replacement tyre mounted to machine').length).toBeGreaterThan(0);
     expect(screen.getByLabelText('Tyre Off make')).toHaveValue('Michelin');
 
     fireEvent.change(screen.getByLabelText('Tyre Off tread depth'), { target: { value: '11' } });
@@ -688,6 +690,8 @@ describe('TyreSwapTable', () => {
       screen.getByRole('table', { name: 'Tyre Off and Tyre On changeout table' })
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Tyre Off serial number')).toHaveValue('TIRE-001');
+    expect(screen.getAllByAltText('Worn tyre removed from machine').length).toBeGreaterThan(0);
+    expect(screen.getAllByAltText('Replacement tyre mounted to machine').length).toBeGreaterThan(0);
 
     const offCells = Array.from(document.querySelectorAll('[data-column="tyre-off"]'));
     const onCells = Array.from(document.querySelectorAll('[data-column="tyre-on"]'));

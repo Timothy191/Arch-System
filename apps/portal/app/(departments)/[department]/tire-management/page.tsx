@@ -1,15 +1,11 @@
 /* cspell:ignore Tyre */
-import {
-  EngineeringMountedWheelIcon,
-  EngineeringPressureAlertIcon,
-  EngineeringSpareStockIcon,
-  EngineeringTireTreadIcon,
-} from '@repo/ui/engineering-icons';
 import { GlassCard } from '@repo/ui/GlassCard';
+import { GoldenPanel } from '@repo/ui/GoldenPanel';
 import { connection } from 'next/server';
 import { getDepartmentContext, requireDepartment } from '~/lib/dept-context';
 import { TireActivityManagerClient } from './TireActivityManagerClient';
 import { TireFleetStatusPanel } from './TireFleetStatusPanel';
+import { TyreArtwork } from './TyreArtwork';
 import {
   CRITICAL_TREAD_DEPTH_MM,
   classifyTireActivityType,
@@ -190,14 +186,14 @@ export default async function TireManagementPage({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="font-bold text-2xl text-[var(--text-heading)]">Tire Management</h2>
-          <p className="mt-1 text-[var(--text-muted)] text-sm">
-            Fleet tire pressure, tread wear telemetry, and replacement tracking
-          </p>
-        </div>
-      </div>
+      <GoldenPanel
+        showLogo
+        variant="elevated"
+        headingLevel="h2"
+        title="Tire Management"
+        subtitle="Fleet tire pressure, tread wear telemetry, and replacement tracking"
+        data-testid="tire-management-header-panel"
+      />
 
       {/* #2 Engineering Department Bespoke Vector Visuals & Metrics Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -215,7 +211,7 @@ export default async function TireManagementPage({
               </span>
             </div>
             <div className={KPI_ICON_BADGE_CLASS}>
-              <EngineeringTireTreadIcon className="h-5 w-5 text-accent-gold" />
+              <TyreArtwork variant="new" className="h-9 w-9" />
             </div>
           </div>
         </GlassCard>
@@ -234,7 +230,7 @@ export default async function TireManagementPage({
               </span>
             </div>
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 shadow-2xs">
-              <EngineeringMountedWheelIcon className="h-5 w-5 text-emerald-700" />
+              <TyreArtwork variant="new" className="h-9 w-9" />
             </div>
           </div>
         </GlassCard>
@@ -251,7 +247,7 @@ export default async function TireManagementPage({
               </span>
             </div>
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-500/30 bg-sky-500/10 shadow-2xs">
-              <EngineeringSpareStockIcon className="h-5 w-5 text-sky-700" />
+              <TyreArtwork variant="new" className="h-9 w-9" />
             </div>
           </div>
         </GlassCard>
@@ -274,7 +270,7 @@ export default async function TireManagementPage({
               </span>
             </div>
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 shadow-2xs">
-              <EngineeringPressureAlertIcon className="h-5 w-5 text-amber-700" />
+              <TyreArtwork variant="worn" className="h-9 w-9" />
             </div>
           </div>
         </GlassCard>

@@ -2,7 +2,6 @@
 
 import { cva, type VariantProps } from 'class-variance-authority';
 import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
-import { ChevronDown, ChevronUp } from 'lucide-react';
 import { type HTMLAttributes, type ReactNode, useId, useState } from 'react';
 import { cn } from '../lib/utils';
 import { Logo } from './Logo';
@@ -190,11 +189,12 @@ export function GoldenPanel({
                     className={COLLAPSE_BTN_CLASS}
                   >
                     <span>{isExpanded ? 'Collapse' : 'Expand'}</span>
-                    {isExpanded ? (
-                      <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
+                    <Logo
+                      className={cn(
+                        'h-3.5 w-3.5 transition-transform duration-200 motion-reduce:transition-none',
+                        isExpanded ? 'rotate-0' : 'rotate-180'
+                      )}
+                    />
                   </button>
                 )}
               </div>
