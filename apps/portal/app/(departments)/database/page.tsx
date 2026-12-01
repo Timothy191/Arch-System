@@ -19,6 +19,7 @@ import {
   Table2,
   Zap,
 } from 'lucide-react';
+import { headers } from 'next/headers';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import { DATABASE_SCHEMA } from '@/app/overview/lib/data';
@@ -64,6 +65,12 @@ const TELEMETRY_TILE_CLASS = 'rounded-lg border border-[var(--border-subtle)] bg
 
 export default async function DatabaseDashboardPage() {
   await connection();
+  const requestHost = (await headers()).get('host') ?? '';
+  const isLocalHost = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(requestHost);
+  const grafanaHref =
+    process.env.GRAFANA_PUBLIC_URL ?? (isLocalHost ? 'http://localhost:9091' : null);
+  const grafanaLabel = process.env.GRAFANA_PUBLIC_URL ? 'Open Grafana' : 'Open Grafana (:9091)';
+  const redisInsightHref = isLocalHost ? 'http://localhost:5540' : null;
   const [clusterTelemetry, tableCountsResult] = await Promise.all([
     fetchSupabaseClusterTelemetry(),
     fetchDatabaseTableCounts(),
@@ -469,15 +476,21 @@ export default async function DatabaseDashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href="http://localhost:5540"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="gold-steel-border gold-steel-border-slim inline-flex items-center gap-1 rounded-md border border-[var(--accent-blue)]/30 bg-white px-3 py-1.5 font-medium text-[var(--accent-blue)] text-xs transition-colors hover:bg-[var(--bg-secondary)]"
-            >
-              Open RedisInsight (:5540)
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </a>
+            {redisInsightHref ? (
+              <a
+                href={redisInsightHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="gold-steel-border gold-steel-border-slim inline-flex items-center gap-1 rounded-md border border-[var(--accent-blue)]/30 bg-white px-3 py-1.5 font-medium text-[var(--accent-blue)] text-xs transition-colors hover:bg-[var(--bg-secondary)]"
+              >
+                Open RedisInsight (:5540)
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+            ) : (
+              <span className="text-[var(--text-muted)] text-xs">
+                Local sidecar — run with <code className="font-mono">pnpm redis:up</code>
+              </span>
+            )}
           </div>
         </div>
 
@@ -598,15 +611,21 @@ export default async function DatabaseDashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href="http://localhost:9091"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="gold-steel-border gold-steel-border-slim inline-flex items-center gap-1 rounded-md border border-[var(--accent-blue)]/30 bg-white px-3 py-1.5 font-medium text-[var(--accent-blue)] text-xs transition-colors hover:bg-[var(--bg-secondary)]"
-            >
-              Open Grafana (:9091)
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </a>
+            {grafanaHref ? (
+              <a
+                href={grafanaHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="gold-steel-border gold-steel-border-slim inline-flex items-center gap-1 rounded-md border border-[var(--accent-blue)]/30 bg-white px-3 py-1.5 font-medium text-[var(--accent-blue)] text-xs transition-colors hover:bg-[var(--bg-secondary)]"
+              >
+                {grafanaLabel}
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+            ) : (
+              <span className="text-[var(--text-muted)] text-xs">
+                Configure <code className="font-mono">GRAFANA_PUBLIC_URL</code> to open Grafana
+              </span>
+            )}
           </div>
         </div>
 
