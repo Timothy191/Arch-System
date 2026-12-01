@@ -1,0 +1,178 @@
+/**
+ * @jest-environment node
+ */
+
+import { getAuthenticatedEmployee } from '@repo/supabase';
+import { createServerSupabaseClient } from '@repo/supabase/server';
+import { logAuditEvent } from '@/lib/audit';
+import { POST } from './route';
+
+jest.mock('@/lib/api/rate-limit-middleware', () => ({
+  withRateLimit: (_request: unknown, handler: () => Promise<unknown>) => handler(),
+}));
+
+jest.mock('@repo/supabase/server', () => ({
+  createServerSupabaseClient: jest.fn(),
+}));
+
+jest.mock('@repo/supabase', () => ({
+  getAuthenticatedEmployee: jest.fn(),
+}));
+
+jest.mock('@/lib/audit', () => ({
+  logAuditEvent: jest.fn(async () => undefined),
+}));
+
+jest.mock('next/cache', () => ({
+  revalidatePath: jest.fn(),
+}));
+
+const mockCreateServerSupabaseClient = createServerSupabaseClient as jest.Mock;
+const mockGetAuthenticatedEmployee = getAuthenticatedEmployee as jest.Mock;
+const mockLogAuditEvent = logAuditEvent as jest.Mock;
+
+const ENGINEERING_PRINCIPAL = {
+  user: { id: 'user-1' },
+  employee: {
+    id: 'emp-1',
+    role: 'engineering',
+    department_id: 'dept-engineering-uuid',
+    accessible_departments: ['engineering'],
+  },
+};
+
+function buildSupabaseMock() {
+  const upload = jest.fn(async () => ({ error: null }));
+  const remove = jest.fn(async () => ({ error: null }));
+  const createSignedUrl = jest.fn(async () => ({
+    data: { signedUrl: 'https://signed.example/proof.pdf' },
+    error: null,
+  }));
+  const insertSingle = jest.fn(async () => ({ data: { id: 'doc-1' }, error: null }));
+  const insert = jest.fn(() => ({ select: () => ({ single: insertSingle }) }));
+  const machineSingle = jest.fn(async () => ({ data: { id: 'm1', name: 'DT-01' }, error: null }));
+
+  const client = {
+    from: jest.fn((table: string) => {
+      if (table === 'machines') {
+        return { select: () => ({ eq: () => ({ single: machineSingle }) }) };
+      }
+      if (table === 'documents') {
+        return { insert };
+      }
+      return {};
+    }),
+    storage: {
+      from: () => ({ upload, remove, createSignedUrl }),
+    },
+  };
+
+  return { client, upload, remove, createSignedUrl, insert };
+}
+
+function buildRequest(
+  file: File | null,
+  overrides: Partial<Record<'machineId' | 'position' | 'jobCardNumber' | 'actionDate', string>> = {}
+): Request {
+  const form = new FormData();
+  if (file) form.append('file', file);
+  form.append('machineId', overrides.machineId ?? 'm1');
+  form.append('position', overrides.position ?? 'Front Left');
+  form.append('jobCardNumber', overrides.jobCardNumber ?? 'JC-1001');
+  form.append('actionDate', overrides.actionDate ?? '2026-12-01');
+  return new Request('http://localhost/api/engineering/tire-management/proofs', {
+    method: 'POST',
+    body: form,
+  });
+}
+
+function pdfFile(contents = '%PDF-1.7 tyre proof'): File {
+  return new File([contents], 'job-card.pdf', { type: 'application/pdf' });
+}
+
+describe('POST /api/engineering/tire-management/proofs', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetAuthenticatedEmployee.mockResolvedValue(ENGINEERING_PRINCIPAL);
+  });
+
+  it('returns 401 when unauthenticated', async () => {
+    mockGetAuthenticatedEmployee.mockResolvedValue(null);
+    mockCreateServerSupabaseClient.mockResolvedValue(buildSupabaseMock().client);
+
+    const response = await POST(buildRequest(pdfFile()));
+
+    expect(response.status).toBe(401);
+  });
+
+  it('returns 403 for roles without tire management access', async () => {
+    mockGetAuthenticatedEmployee.mockResolvedValue({
+      user: { id: 'user-2' },
+      employee: {
+        id: 'emp-2',
+        role: 'operator',
+        department_id: 'dept-other',
+        accessible_departments: [],
+      },
+    });
+    mockCreateServerSupabaseClient.mockResolvedValue(buildSupabaseMock().client);
+
+    const response = await POST(buildRequest(pdfFile()));
+
+    expect(response.status).toBe(403);
+  });
+
+  it('rejects non-PDF uploads', async () => {
+    mockCreateServerSupabaseClient.mockResolvedValue(buildSupabaseMock().client);
+    const png = new File(['not a pdf'], 'photo.png', { type: 'image/png' });
+
+    const response = await POST(buildRequest(png));
+
+    expect(response.status).toBe(415);
+  });
+
+  it('rejects files whose content is not a PDF', async () => {
+    mockCreateServerSupabaseClient.mockResolvedValue(buildSupabaseMock().client);
+    const spoofed = new File(['plain text'], 'spoofed.pdf', { type: 'application/pdf' });
+
+    const response = await POST(buildRequest(spoofed));
+
+    expect(response.status).toBe(415);
+  });
+
+  it('rejects uploads without a job card link', async () => {
+    mockCreateServerSupabaseClient.mockResolvedValue(buildSupabaseMock().client);
+
+    const response = await POST(buildRequest(pdfFile(), { jobCardNumber: '' }));
+
+    expect(response.status).toBe(400);
+  });
+
+  it('stores the PDF, records the linkage row, and returns a signed document', async () => {
+    const mock = buildSupabaseMock();
+    mockCreateServerSupabaseClient.mockResolvedValue(mock.client);
+
+    const response = await POST(buildRequest(pdfFile()));
+    const body = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(mock.upload).toHaveBeenCalledTimes(1);
+    expect(mock.insert).toHaveBeenCalledTimes(1);
+    expect(mockLogAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'insert',
+        tableName: 'documents',
+        departmentId: 'dept-engineering-uuid',
+      })
+    );
+    expect(body.document).toEqual(
+      expect.objectContaining({
+        id: 'doc-1',
+        fileName: 'job-card.pdf',
+        jobCardNumber: 'JC-1001',
+        machineName: 'DT-01',
+        signedUrl: 'https://signed.example/proof.pdf',
+      })
+    );
+  });
+});

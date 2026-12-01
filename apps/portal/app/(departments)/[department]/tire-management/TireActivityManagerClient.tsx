@@ -15,8 +15,8 @@ import {
   resolveDefaultManufacturer,
   resolveMachineIdentity,
 } from '@/features/admin/tabs/fleet-utils';
-import { ArchLogoShowcase } from './ArchLogoShowcase';
 import { logTireActivity } from './actions';
+import { TireProofUpload } from './TireProofUpload';
 import { TireReasonDropdown } from './TireReasonDropdown';
 import { TyreArtwork } from './TyreArtwork';
 import { type TyreSwapFieldValues, TyreSwapTable } from './TyreSwapTable';
@@ -733,9 +733,7 @@ export function TireActivityManagerClient({
         collapsible
         data-testid="tire-activity-panel"
       >
-        <ArchLogoShowcase />
-
-        <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-5">
+        <form onSubmit={handleSubmit} noValidate className="space-y-5">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <div>
               <span className={LABEL_CLASS}>Activity Type *</span>
@@ -844,14 +842,20 @@ export function TireActivityManagerClient({
             >
               {selectedMachine && machineIdentity ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-[190px_minmax(0,1fr)]">
-                  <div className="relative h-28 overflow-hidden rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)]">
-                    <Image
-                      src={machineImage}
-                      alt={`${machineIdentity.machineId} ${machineIdentity.machineName}`}
-                      width={380}
-                      height={224}
-                      className="h-full w-full object-cover"
-                    />
+                  <div
+                    data-testid="machine-preview-image-frame"
+                    data-selected="true"
+                    className="gold-selected-frame relative h-28 overflow-hidden rounded-lg bg-[var(--bg-secondary)] p-[3px]"
+                  >
+                    <div className="h-full w-full overflow-hidden rounded-[6px]">
+                      <Image
+                        src={machineImage}
+                        alt={`${machineIdentity.machineId} ${machineIdentity.machineName}`}
+                        width={380}
+                        height={224}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
                   </div>
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
                     <div>
@@ -938,6 +942,7 @@ export function TireActivityManagerClient({
             <WheelPositionDiagram
               layout={vehicleLayout}
               machineType={selectedMachine?.machine_type ?? null}
+              machineName={selectedMachine?.name ?? null}
               value={position}
               onChange={handlePositionChange}
             />
@@ -1003,6 +1008,14 @@ export function TireActivityManagerClient({
           </div>
         </form>
       </GoldenPanel>
+
+      <TireProofUpload
+        machineId={machineId}
+        machineName={selectedMachine?.name ?? ''}
+        position={position}
+        jobCardNumber={jobCardNumber}
+        actionDate={actionDate}
+      />
 
       <GoldenPanel
         showLogo

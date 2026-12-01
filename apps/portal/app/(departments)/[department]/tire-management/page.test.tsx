@@ -1,9 +1,8 @@
-/* cspell:ignore Tyre */
+/* cspell:ignore Tyre Waterbowser */
 
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
-import { ArchLogoShowcase } from './ArchLogoShowcase';
 import { logTireActivity } from './actions';
 import TireManagementPage from './page';
 import { TireActivityManagerClient } from './TireActivityManagerClient';
@@ -78,6 +77,7 @@ jest.mock('./actions', () => ({
     inspectedTireId: null,
     machineName: 'DT-01',
   })),
+  listTireProofDocuments: jest.fn(async () => []),
 }));
 
 jest.mock('~/lib/dept-context', () => ({
@@ -229,8 +229,13 @@ describe('TireManagementPage & TireActivityManagerClient', () => {
 
     expect(screen.getByText('Tyre Off Records')).toBeInTheDocument();
     expect(screen.getByText('Tyre On Records')).toBeInTheDocument();
-    expect(screen.getByTestId('arch-logo-showcase')).toBeInTheDocument();
+    expect(screen.queryByTestId('arch-logo-showcase')).not.toBeInTheDocument();
     expect(screen.getByTestId('machine-preview')).toBeInTheDocument();
+    expect(screen.getByTestId('machine-preview-image-frame')).toHaveClass('gold-selected-frame');
+    expect(screen.getByTestId('machine-preview-image-frame')).toHaveAttribute(
+      'data-selected',
+      'true'
+    );
     expect(screen.getByLabelText('Tyre activity type')).toBeInTheDocument();
     expect(screen.queryByText('Log Inspection')).not.toBeInTheDocument();
   });
@@ -547,6 +552,64 @@ describe('WheelPositionDiagram', () => {
     fireEvent.click(screen.getByLabelText('Select Rear Outer Right wheel position'));
     expect(onChange).toHaveBeenCalledWith('Rear Outer Right');
   });
+
+  it.each([
+    ['ADT', 'ADT · Articulated Dump Truck'],
+    ['Grader', 'Grader · Motor Grader'],
+    ['FuelBowser', 'Fuel Bowser · Service & Fuel Truck'],
+    ['Waterbowser', 'Waterbowser · Water Spray Truck'],
+  ] as const)(
+    'renders rear divider and stacked OL/OR above IL/IR for %s',
+    (layout, expectedTitle) => {
+      render(<WheelPositionDiagram layout={layout} value="Front Left" onChange={jest.fn()} />);
+
+      expect(screen.getByTestId('plan-rear-divider')).toBeInTheDocument();
+      expect(
+        screen.getByLabelText(`${expectedTitle} side view suspension and wheel layout`)
+      ).toBeInTheDocument();
+
+      const olRect = screen
+        .getByLabelText('Select Rear Outer Left wheel position')
+        .querySelector('rect');
+      const ilRect = screen
+        .getByLabelText('Select Rear Inner Left wheel position')
+        .querySelector('rect');
+      const orRect = screen
+        .getByLabelText('Select Rear Outer Right wheel position')
+        .querySelector('rect');
+      const irRect = screen
+        .getByLabelText('Select Rear Inner Right wheel position')
+        .querySelector('rect');
+
+      expect(Number(olRect?.getAttribute('y'))).toBeLessThan(Number(ilRect?.getAttribute('y')));
+      expect(Number(orRect?.getAttribute('y'))).toBeLessThan(Number(irRect?.getAttribute('y')));
+      expect(olRect?.getAttribute('x')).toBe(ilRect?.getAttribute('x'));
+      expect(orRect?.getAttribute('x')).toBe(irRect?.getAttribute('x'));
+      expect(screen.getAllByTestId('side-view-wheel')).toHaveLength(3);
+    }
+  );
+
+  it('exclusively renders adjacent dual rear wheels and 2 side-view sets for RDT', () => {
+    render(<WheelPositionDiagram layout="RDT" value="Front Left" onChange={jest.fn()} />);
+
+    expect(screen.queryByTestId('plan-rear-divider')).not.toBeInTheDocument();
+
+    const olRect = screen
+      .getByLabelText('Select Rear Outer Left wheel position')
+      .querySelector('rect');
+    const ilRect = screen
+      .getByLabelText('Select Rear Inner Left wheel position')
+      .querySelector('rect');
+
+    expect(olRect?.getAttribute('y')).toBe(ilRect?.getAttribute('y'));
+    expect(Number(olRect?.getAttribute('x'))).toBeLessThan(Number(ilRect?.getAttribute('x')));
+    expect(screen.getAllByTestId('side-view-wheel')).toHaveLength(2);
+  });
+
+  it('renders only 2 side-view wheel sets for Compactor', () => {
+    render(<WheelPositionDiagram layout="Compactor" value="Front Left" onChange={jest.fn()} />);
+    expect(screen.getAllByTestId('side-view-wheel')).toHaveLength(2);
+  });
 });
 
 describe('TyreSwapTable', () => {
@@ -588,18 +651,5 @@ describe('TyreSwapTable', () => {
     expect(screen.getByLabelText('Tyre Off serial number')).toBeDisabled();
     expect(screen.getByLabelText('Tyre On serial number')).toBeEnabled();
     expect(screen.getByLabelText('Remain in Site (Tyre Off)')).toBeDisabled();
-  });
-});
-
-describe('ArchLogoShowcase', () => {
-  it('presents the Arch System identity, palette, guidelines and motion spec', () => {
-    render(<ArchLogoShowcase />);
-
-    expect(screen.getByText('Arch System identity')).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Arch System brand palette' })).toBeInTheDocument();
-    expect(screen.getByText('Metallic Gold')).toBeInTheDocument();
-    expect(screen.getByText('Usage guidelines')).toBeInTheDocument();
-    expect(screen.getByText('Motion specification')).toBeInTheDocument();
-    expect(screen.getByText(/Reduced motion/)).toBeInTheDocument();
   });
 });

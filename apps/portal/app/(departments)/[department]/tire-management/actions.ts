@@ -21,6 +21,10 @@ import {
   type ParsedTireActivityInput,
   TIRE_ACTIVITY_RATE_LIMIT,
   TIRE_ACTIVITY_WINDOW_MS,
+  TIRE_PROOF_BUCKET,
+  TIRE_PROOF_MODULE,
+  TIRE_PROOF_SIGNED_URL_TTL_SECONDS,
+  type TireProofDocument,
   tireActivitySchema,
   tireRepairUpdateSchema,
   type UpdateTireRepairStatusInput,
@@ -493,4 +497,90 @@ export async function updateTireRepairStatus(
     tireId: input.tireId,
     status: input.status,
   };
+}
+
+export async function listTireProofDocuments(input: {
+  machineId: string;
+  jobCardNumber?: string;
+}): Promise<TireProofDocument[]> {
+  // Step 1: Authenticate
+  const supabase = await createServerSupabaseClient();
+  const principal = await getAuthenticatedEmployee(supabase);
+  if (!principal) {
+    throw new AuthError('Unauthorized', {
+      context: { action: 'listTireProofDocuments' },
+    });
+  }
+
+  // Step 2: Authorize
+  if (!principal.employee || !hasTireActivityPermission(principal.employee)) {
+    throw new ForbiddenError('Insufficient permissions for engineering tire management', {
+      context: { action: 'listTireProofDocuments', role: principal.employee?.role ?? 'none' },
+    });
+  }
+
+  const machineId = input.machineId?.trim();
+  if (!machineId) return [];
+  const jobCardNumber = input.jobCardNumber?.trim() ?? '';
+
+  // Step 3: Execute — RLS restricts rows to accessible departments.
+  const { data, error } = await supabase
+    .from('documents')
+    .select('id, title, content, file_path, file_name, file_size, mime_type, created_at')
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  if (error) {
+    throw new DatabaseError('Failed to load tire proof documents', {
+      operation: 'select',
+      table: 'documents',
+      context: { error: error.message, machineId },
+    });
+  }
+
+  const proofRows = (data ?? [])
+    .filter((row) => {
+      const meta = (row.content ?? {}) as Record<string, unknown>;
+      if (meta.module !== TIRE_PROOF_MODULE) return false;
+      if (meta.machine_id !== machineId) return false;
+      if (jobCardNumber && meta.job_card_number !== jobCardNumber) return false;
+      return true;
+    })
+    .slice(0, 25);
+
+  const paths = proofRows
+    .map((row) => row.file_path)
+    .filter((path): path is string => typeof path === 'string' && path.length > 0);
+
+  const signedUrlByPath = new Map<string, string>();
+  if (paths.length > 0) {
+    const { data: signed } = await supabase.storage
+      .from(TIRE_PROOF_BUCKET)
+      .createSignedUrls(paths, TIRE_PROOF_SIGNED_URL_TTL_SECONDS);
+    for (const item of signed ?? []) {
+      if (item?.path && item?.signedUrl) {
+        signedUrlByPath.set(item.path, item.signedUrl);
+      }
+    }
+  }
+
+  // Step 4: Return typed result
+  return proofRows.map((row) => {
+    const meta = (row.content ?? {}) as Record<string, unknown>;
+    const filePath = typeof row.file_path === 'string' ? row.file_path : '';
+    return {
+      id: row.id,
+      title: row.title,
+      fileName: row.file_name ?? 'Tyre proof.pdf',
+      fileSize: Number(row.file_size ?? 0),
+      jobCardNumber: typeof meta.job_card_number === 'string' ? meta.job_card_number : null,
+      machineId: typeof meta.machine_id === 'string' ? meta.machine_id : null,
+      machineName: typeof meta.machine_name === 'string' ? meta.machine_name : null,
+      position: typeof meta.position === 'string' ? meta.position : null,
+      actionDate: typeof meta.action_date === 'string' ? meta.action_date : null,
+      uploadedAt: row.created_at,
+      signedUrl: signedUrlByPath.get(filePath) ?? null,
+    };
+  });
 }

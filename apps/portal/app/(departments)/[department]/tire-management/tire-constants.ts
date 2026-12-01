@@ -1,4 +1,4 @@
-/* cspell:ignore Maxam Pirelli Sailun Trelleborg */
+/* cspell:ignore Maxam Pirelli Sailun Trelleborg Waterbowser */
 import { z } from 'zod';
 
 export const TIRE_POSITIONS = [
@@ -58,6 +58,7 @@ const WHEELED_TYPE_TOKENS = [
   'grader',
   'loader',
   'water',
+  'fuel',
   'bowser',
   'light vehicle',
   'compactor',
@@ -76,7 +77,13 @@ const TRACKED_TYPE_TOKENS = [
   'rig',
 ] as const;
 
-export type VehicleLayoutKey = 'ADT' | 'RDT' | 'Grader' | 'Compactor';
+export type VehicleLayoutKey =
+  | 'ADT'
+  | 'RDT'
+  | 'Grader'
+  | 'FuelBowser'
+  | 'Waterbowser'
+  | 'Compactor';
 
 export function isWheeledMachine(machine: {
   readonly machine_type: string;
@@ -96,8 +103,12 @@ export function resolveVehicleLayout(
   } | null
 ): VehicleLayoutKey {
   const haystack = `${machine?.machine_type ?? ''} ${machine?.name ?? ''}`.toLowerCase();
-  if (haystack.includes('compactor') || haystack.includes('roller')) return 'Compactor';
+  if (haystack.includes('compactor') || haystack.includes('roller') || haystack.includes('ckn-')) {
+    return 'Compactor';
+  }
   if (haystack.includes('grader')) return 'Grader';
+  if (haystack.includes('water') || haystack.includes('wb-')) return 'Waterbowser';
+  if (haystack.includes('fuel') || haystack.includes('bowser')) return 'FuelBowser';
   if (haystack.includes('articulated') || haystack.includes('adt')) return 'ADT';
   return 'RDT';
 }
@@ -113,6 +124,13 @@ export const ALLOWED_TIRE_ACTIVITY_ROLES: ReadonlySet<string> = new Set([
   'supervisor',
   'manager',
 ]);
+
+export const TIRE_PROOF_MODULE = 'tire-management';
+export const TIRE_PROOF_BUCKET = 'documents';
+// Vercel caps serverless request bodies at 4.5 MB; keep PDF proof uploads under it.
+export const TIRE_PROOF_MAX_BYTES = 4 * 1024 * 1024;
+export const TIRE_PROOF_ALLOWED_MIME = 'application/pdf';
+export const TIRE_PROOF_SIGNED_URL_TTL_SECONDS = 3600;
 
 export type TireActivityMode = (typeof TIRE_ACTIVITY_MODES)[number];
 export type TireConditionStatus = (typeof TIRE_CONDITION_STATUSES)[number];
@@ -593,4 +611,51 @@ export interface UpdateTireRepairStatusResult {
   readonly success: true;
   readonly tireId: string;
   readonly status: TireRepairStatusOption;
+}
+
+export interface TireProofFileMetadata {
+  readonly name: string;
+  readonly size: number;
+  readonly type: string;
+}
+
+export interface TireProofDocument {
+  readonly id: string;
+  readonly title: string;
+  readonly fileName: string;
+  readonly fileSize: number;
+  readonly jobCardNumber: string | null;
+  readonly machineId: string | null;
+  readonly machineName: string | null;
+  readonly position: string | null;
+  readonly actionDate: string | null;
+  readonly uploadedAt: string;
+  readonly signedUrl: string | null;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function validateTireProofFile(file: TireProofFileMetadata): string | null {
+  if (!(file.type === TIRE_PROOF_ALLOWED_MIME || /\.pdf$/i.test(file.name))) {
+    return 'Only PDF documents are accepted.';
+  }
+  if (file.size <= 0) return 'This file is empty.';
+  if (file.size > TIRE_PROOF_MAX_BYTES) {
+    return `PDF exceeds the ${formatFileSize(TIRE_PROOF_MAX_BYTES)} limit.`;
+  }
+  return null;
+}
+
+export function hasTireManagementAccess(employee: {
+  readonly role: string;
+  readonly accessible_departments?: readonly string[] | null;
+}): boolean {
+  if (ALLOWED_TIRE_ACTIVITY_ROLES.has(employee.role)) return true;
+  const accessible = employee.accessible_departments ?? [];
+  return Array.isArray(accessible) && accessible.includes('engineering');
 }
