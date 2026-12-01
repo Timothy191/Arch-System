@@ -187,9 +187,18 @@ describe('HeroRotator', () => {
       'gold-steel-border',
       'gold-steel-border-slim'
     );
-    expect(centralIcon.querySelector('svg')).toHaveAttribute('viewBox', '0 0 172.61 172.61');
-    expect(drillingIcon.querySelector('svg')).toHaveAttribute('viewBox', '0 0 172.61 172.61');
-    expect(productionIcon.querySelector('svg')).toHaveAttribute('viewBox', '0 0 172.61 172.61');
+    expect(centralIcon.querySelector('svg')).toHaveAttribute(
+      'viewBox',
+      '22.75 16.625 166.16 166.19'
+    );
+    expect(drillingIcon.querySelector('svg')).toHaveAttribute(
+      'viewBox',
+      '22.75 16.625 166.16 166.19'
+    );
+    expect(productionIcon.querySelector('svg')).toHaveAttribute(
+      'viewBox',
+      '22.75 16.625 166.16 166.19'
+    );
 
     // Active Site Pins globe banner has been removed from HeroRotator
     expect(screen.queryByTestId('hero-kpi-slim-banner')).not.toBeInTheDocument();
