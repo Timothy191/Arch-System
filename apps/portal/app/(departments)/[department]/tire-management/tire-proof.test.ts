@@ -32,4 +32,17 @@ describe('tire proof file validation', () => {
     expect(formatFileSize(1536)).toBe('2 KB');
     expect(formatFileSize(TIRE_PROOF_MAX_BYTES)).toBe('4.0 MB');
   });
+
+  it('resolves machine name and position from structured activity notes', () => {
+    const { resolveMachineNameFromNote, resolvePositionFromNote } = require('./tire-constants');
+    expect(
+      resolveMachineNameFromNote(
+        '[REPAIR] Machine: DT-79 | Serial: N070324 | Reason: Workshop repair'
+      )
+    ).toBe('DT-79');
+    expect(resolveMachineNameFromNote('[REPAIR] Machine: Unassigned | Serial: X')).toBeNull();
+    expect(
+      resolvePositionFromNote('[REPLACEMENT] Machine: WB-004 | Position: Rear Outer Right')
+    ).toBe('Rear Outer Right');
+  });
 });

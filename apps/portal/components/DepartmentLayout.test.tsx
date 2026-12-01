@@ -397,4 +397,31 @@ describe('DepartmentLayout — Control Room Department & Auto-hide Sidebar', () 
     });
     expect(aside.className).toContain('-translate-x-[calc(100%-12px)]');
   });
+
+  it('renders engineering sidebar video background and falls back to static schematic on error', () => {
+    render(
+      <DepartmentLayout
+        department={{
+          name: 'engineering',
+          displayName: 'Engineering',
+          description: 'Engineering department',
+        }}
+        tabs={[{ name: 'dashboard', displayName: 'Dashboard', icon: 'LayoutDashboard' }]}
+        userEmail="eng@plantcor.com"
+      >
+        <div>Engineering Content</div>
+      </DepartmentLayout>
+    );
+
+    const video = screen.getByTestId('engineering-sidebar-video') as HTMLVideoElement;
+    expect(video).toHaveAttribute('src', '/images/departments/engineering.mp4');
+    expect(video.muted).toBe(true);
+    expect(video).toHaveAttribute('autoplay');
+    expect(video).toHaveAttribute('loop');
+    expect(video).toHaveAttribute('playsinline');
+
+    fireEvent.error(video);
+    expect(screen.queryByTestId('engineering-sidebar-video')).not.toBeInTheDocument();
+    expect(screen.getByTestId('engineering-sidebar-fallback-svg')).toBeInTheDocument();
+  });
 });

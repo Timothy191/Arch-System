@@ -9,6 +9,8 @@ import { TyreArtwork } from './TyreArtwork';
 import {
   CRITICAL_TREAD_DEPTH_MM,
   classifyTireActivityType,
+  resolveMachineNameFromNote,
+  resolvePositionFromNote,
   type TireInspectionActivity,
   type TireLatestInspection,
   type TireMachineOption,
@@ -67,7 +69,8 @@ export default async function TireManagementPage({
     return {
       ...t,
       machine_id: t.machine_id ?? machine?.id ?? null,
-      machineName: machine?.name || 'Unassigned',
+      machineName:
+        machine?.name || resolveMachineNameFromNote(latestInspection?.notes) || 'Unassigned',
       latestInspection,
     };
   });
@@ -75,14 +78,17 @@ export default async function TireManagementPage({
   const tireLookup = new Map(tires.map((t) => [t.id, t]));
   const recentActivities: TireInspectionActivity[] = (inspectionsData || []).map((insp) => {
     const tire = tireLookup.get(insp.tire_id);
+    const noteMachineName = resolveMachineNameFromNote(insp.notes);
+    const tireMachineName =
+      tire?.machineName && tire.machineName !== 'Unassigned' ? tire.machineName : null;
     return {
       id: insp.id,
       tire_id: insp.tire_id,
       serial_number: tire?.serial_number ?? 'Unknown Serial',
       brand: tire?.brand ?? '',
       size: tire?.size ?? '',
-      machineName: tire?.machineName ?? 'Unassigned',
-      position: tire?.position ?? '—',
+      machineName: noteMachineName ?? tireMachineName ?? 'Unassigned',
+      position: resolvePositionFromNote(insp.notes) ?? tire?.position ?? '—',
       inspection_date: insp.inspection_date,
       tread_depth_mm: Number(insp.tread_depth_mm) || 0,
       pressure_psi: Number(insp.pressure_psi) || 0,

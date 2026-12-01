@@ -21,6 +21,8 @@ export interface WheelPositionDiagramProps {
 
 const WHEEL_WIDTH = 40;
 const WHEEL_HEIGHT = 48;
+const FIGURE_CARD_CLASS =
+  'gold-steel-border gold-steel-border-slim rounded-xl border border-[var(--border-default)] bg-white p-3';
 
 type WheelCoordMap = Readonly<
   Record<(typeof TIRE_POSITIONS)[number], { x: number; y: number; glyph: string }>
@@ -121,12 +123,7 @@ export function WheelPositionDiagram({
 
   return (
     <div className={cn('grid grid-cols-1 gap-4 md:grid-cols-2', className)}>
-      <figure
-        className={cn(
-          'gold-steel-border gold-steel-border-slim rounded-xl border border-[var(--border-default)] bg-white p-3',
-          className
-        )}
-      >
+      <figure className={FIGURE_CARD_CLASS}>
         <figcaption className="mb-2 flex items-center justify-between gap-2 font-semibold text-[11px] text-[var(--text-secondary)] uppercase tracking-wider">
           <span>Plan view · select a wheel</span>
           <span
@@ -354,12 +351,7 @@ export function WheelPositionDiagram({
         </svg>
       </figure>
 
-      <figure
-        className={cn(
-          'gold-steel-border gold-steel-border-slim rounded-xl border border-[var(--border-default)] bg-white p-3',
-          className
-        )}
-      >
+      <figure className={FIGURE_CARD_CLASS}>
         <figcaption className="mb-2 font-semibold text-[11px] text-[var(--text-secondary)] uppercase tracking-wider">
           Side view · {resolvedLayout}
         </figcaption>
@@ -381,6 +373,20 @@ export function WheelPositionDiagram({
           {sideWheels.map((cx, index) => {
             const isFrontAxle = index === 0;
             const isHighlighted = isFrontAxle ? highlightFront : highlightRear;
+            if (isCompactor && isFrontAxle) {
+              return (
+                <g key={`${resolvedLayout}-side-${cx}`} data-testid="side-view-wheel">
+                  <rect
+                    x={cx - 22}
+                    y="68"
+                    width="44"
+                    height="32"
+                    rx="6"
+                    className="fill-[var(--bg-secondary)] stroke-2 stroke-[var(--accent-gold)]"
+                  />
+                </g>
+              );
+            }
             return (
               <g key={`${resolvedLayout}-side-${cx}`} data-testid="side-view-wheel">
                 <circle

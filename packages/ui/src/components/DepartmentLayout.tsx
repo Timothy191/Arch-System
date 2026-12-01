@@ -159,6 +159,119 @@ const ACCESS_LOGS_SUBTAB_ICONS: Record<
   'fleet-coal-trucks': Factory,
 };
 
+const ENGINEERING_SIDEBAR_LOCAL_MP4 = '/images/departments/engineering.mp4';
+
+function EngineeringSidebarBackground() {
+  const streamUrl = process.env.NEXT_PUBLIC_ENGINEERING_SIDEBAR_VIDEO_URL?.trim() || null;
+  const [activeSrc, setActiveSrc] = useState<string | null>(
+    () => streamUrl ?? ENGINEERING_SIDEBAR_LOCAL_MP4
+  );
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setPrefersReducedMotion(mq.matches);
+    const onChange = (event: MediaQueryListEvent) => setPrefersReducedMotion(event.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
+  const handleVideoError = () => {
+    if (activeSrc && streamUrl && activeSrc === streamUrl) {
+      setActiveSrc(ENGINEERING_SIDEBAR_LOCAL_MP4);
+      return;
+    }
+    setActiveSrc(null);
+  };
+
+  return (
+    <div
+      data-testid="engineering-sidebar-bg"
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+    >
+      {activeSrc && !prefersReducedMotion ? (
+        <>
+          <video
+            data-testid="engineering-sidebar-video"
+            src={activeSrc}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            onError={handleVideoError}
+            className="h-full w-full object-cover opacity-35"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-white/75 via-white/65 to-white/80" />
+        </>
+      ) : (
+        <svg
+          data-testid="engineering-sidebar-fallback-svg"
+          viewBox="0 0 240 600"
+          className="h-full w-full opacity-35"
+          preserveAspectRatio="xMidYMid slice"
+        >
+          <defs>
+            <pattern id="eng-sidebar-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+              <path
+                d="M 24 0 L 0 0 0 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="0.6"
+                className="text-[var(--text-muted)]/35"
+              />
+            </pattern>
+          </defs>
+          <rect width="240" height="600" fill="url(#eng-sidebar-grid)" />
+          <g
+            className="origin-[180px_130px] motion-safe:animate-[spin_36s_linear_infinite]"
+            fill="none"
+          >
+            <circle
+              cx="180"
+              cy="130"
+              r="52"
+              strokeWidth="1.5"
+              strokeDasharray="8 6"
+              className="stroke-[var(--accent-gold)]/45"
+            />
+            <circle
+              cx="180"
+              cy="130"
+              r="34"
+              strokeWidth="1"
+              className="stroke-[var(--text-muted)]/35"
+            />
+          </g>
+          <g
+            className="origin-[60px_430px] motion-safe:animate-[spin_48s_linear_infinite_reverse]"
+            fill="none"
+          >
+            <circle
+              cx="60"
+              cy="430"
+              r="64"
+              strokeWidth="1.5"
+              strokeDasharray="10 8"
+              className="stroke-[var(--accent-gold)]/40"
+            />
+            <circle
+              cx="60"
+              cy="430"
+              r="40"
+              strokeWidth="1"
+              strokeDasharray="4 4"
+              className="stroke-[var(--text-muted)]/30"
+            />
+          </g>
+        </svg>
+      )}
+    </div>
+  );
+}
+
 export function DepartmentLayout({
   department,
   tabs,
@@ -331,73 +444,7 @@ export function DepartmentLayout({
           }
         }}
       >
-        {department.name === 'engineering' && (
-          <div
-            data-testid="engineering-sidebar-bg"
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-0 overflow-hidden opacity-35"
-          >
-            <svg
-              viewBox="0 0 240 600"
-              className="h-full w-full"
-              preserveAspectRatio="xMidYMid slice"
-            >
-              <defs>
-                <pattern id="eng-sidebar-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-                  <path
-                    d="M 24 0 L 0 0 0 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="0.6"
-                    className="text-[var(--text-muted)]/35"
-                  />
-                </pattern>
-              </defs>
-              <rect width="240" height="600" fill="url(#eng-sidebar-grid)" />
-              <g
-                className="origin-[180px_130px] motion-safe:animate-[spin_36s_linear_infinite]"
-                fill="none"
-              >
-                <circle
-                  cx="180"
-                  cy="130"
-                  r="52"
-                  strokeWidth="1.5"
-                  strokeDasharray="8 6"
-                  className="stroke-[var(--accent-gold)]/45"
-                />
-                <circle
-                  cx="180"
-                  cy="130"
-                  r="34"
-                  strokeWidth="1"
-                  className="stroke-[var(--text-muted)]/35"
-                />
-              </g>
-              <g
-                className="origin-[60px_430px] motion-safe:animate-[spin_48s_linear_infinite_reverse]"
-                fill="none"
-              >
-                <circle
-                  cx="60"
-                  cy="430"
-                  r="64"
-                  strokeWidth="1.5"
-                  strokeDasharray="10 8"
-                  className="stroke-[var(--accent-gold)]/40"
-                />
-                <circle
-                  cx="60"
-                  cy="430"
-                  r="40"
-                  strokeWidth="1"
-                  strokeDasharray="4 4"
-                  className="stroke-[var(--text-muted)]/30"
-                />
-              </g>
-            </svg>
-          </div>
-        )}
+        {department.name === 'engineering' && <EngineeringSidebarBackground />}
         {/* Subtle hint when collapsed */}
         <div
           className={cn(

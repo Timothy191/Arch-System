@@ -312,6 +312,22 @@ interface TyreRecordTableProps {
   readonly machines: readonly TireMachineOption[];
 }
 
+function findMachineForActivity(
+  machines: readonly TireMachineOption[],
+  machineName: string
+): TireMachineOption | undefined {
+  const target = machineName.trim().toLowerCase();
+  if (!target || target === 'unassigned') return undefined;
+  return machines.find((item) => {
+    if (item.name.trim().toLowerCase() === target) return true;
+    const identity = resolveMachineIdentity({
+      name: item.name,
+      serialNumber: item.serial_number,
+    });
+    return identity.machineId.trim().toLowerCase() === target;
+  });
+}
+
 function TyreRecordTable({
   title,
   subtitle,
@@ -365,7 +381,7 @@ function TyreRecordTable({
               <tbody className="divide-y divide-[var(--border-default)]">
                 {rows.map((entry) => {
                   const parsed = parseTireActivityNote(entry.notes);
-                  const machine = machines.find((item) => item.name === entry.machineName);
+                  const machine = findMachineForActivity(machines, entry.machineName);
                   const identity = machine
                     ? resolveMachineIdentity({
                         name: machine.name,

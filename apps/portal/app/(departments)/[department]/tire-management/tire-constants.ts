@@ -593,6 +593,25 @@ export function parseTireActivityNote(notes: string | null | undefined): Map<str
   return parsed;
 }
 
+/**
+ * Extracts a valid machine identifier from structured activity notes
+ * (e.g. `[REPAIR] Machine: DT-79 | ...`) when `tires.machine_id` is null.
+ */
+export function resolveMachineNameFromNote(notes: string | null | undefined): string | null {
+  const value = parseTireActivityNote(notes).get('Machine')?.trim();
+  if (!value || value === 'Unassigned' || value === '—') return null;
+  return value;
+}
+
+/**
+ * Extracts a wheel position from structured activity notes when present.
+ */
+export function resolvePositionFromNote(notes: string | null | undefined): string | null {
+  const value = parseTireActivityNote(notes).get('Position')?.trim();
+  if (!value || value === '—') return null;
+  return value;
+}
+
 export function classifyTireActivityType(notes: string | null | undefined): TireActivityType {
   const normalized = (notes ?? '').trim().toUpperCase();
   if (normalized.startsWith('[REMOVAL]')) return 'removal';

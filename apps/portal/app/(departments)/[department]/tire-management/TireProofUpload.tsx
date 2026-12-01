@@ -42,6 +42,8 @@ interface UploadItem {
 }
 
 const UPLOAD_URL = '/api/engineering/tire-management/proofs';
+const DROPZONE_BASE_CLASS =
+  'gold-dropzone-lining gold-steel-border flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center transition-all';
 
 const FILTER_INPUT_CLASS =
   'w-full rounded-lg border border-[var(--border-default)] bg-white py-1.5 pr-3 pl-8 text-xs text-[var(--text-heading)] focus:border-[var(--accent-gold)] focus:outline-none';
@@ -302,10 +304,10 @@ export function TireProofUpload({
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
           className={cn(
-            'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors',
+            DROPZONE_BASE_CLASS,
             isDragging
               ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/10'
-              : 'border-[var(--border-default)] bg-white/60',
+              : 'border-[var(--accent-gold)]/55 bg-white/70',
             !canUpload && 'cursor-not-allowed opacity-60'
           )}
         >

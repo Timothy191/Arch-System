@@ -29,14 +29,21 @@ type FleetStatusFilter = 'all' | 'installed' | 'inventory' | 'scrapped' | 'criti
 type RowDensity = 'comfortable' | 'compact';
 
 const SEARCH_INPUT_CLASS =
-  'gold-steel-border gold-steel-border-slim rounded-lg py-1.5 pr-3 pl-8 text-[var(--text-heading)] text-xs focus:outline-none';
+  'gold-steel-border gold-steel-border-slim rounded-lg bg-white py-1.5 pr-3 pl-8 text-[var(--text-heading)] text-xs focus:outline-none';
 const TH_CLASS =
   'px-5 py-3 font-semibold text-[var(--text-muted)] text-xs uppercase tracking-wider';
 const VIEW_TAB_BASE = 'rounded-md px-3 py-1 font-semibold text-xs transition-all';
 const VIEW_TAB_ACTIVE =
-  'gold-steel-border gold-steel-border-slim gold-text-shimmer bg-[var(--accent-gold)]/15 shadow-2xs';
+  'chip-elevated-3d gold-steel-border gold-steel-border-slim gold-text-shimmer bg-[var(--accent-gold)]/25 font-bold shadow-sm';
 const VIEW_TAB_IDLE =
   'text-[var(--text-muted)] hover:border-[var(--accent-gold)]/40 hover:text-[var(--text-heading)]';
+const UNITS_BADGE_3D_CLASS =
+  'chip-elevated-3d gold-steel-border gold-steel-border-slim rounded-full bg-[var(--accent-gold)]/20 px-3 py-1 font-bold font-mono text-[11px] text-[var(--text-heading)] shadow-sm';
+const ACTIONS_BAR_3D_CLASS =
+  'gold-steel-border gold-steel-border-slim flex flex-wrap items-center gap-2.5 rounded-xl bg-white/80 p-1.5 shadow-sm';
+const GOLD_SEPARATOR_CLASS = 'hidden h-6 w-px bg-[var(--accent-gold)]/45 sm:block';
+const GOLD_HORIZONTAL_DIVIDER_CLASS =
+  'h-0.5 w-full bg-gradient-to-r from-transparent via-[var(--accent-gold)]/65 to-transparent';
 const STATUS_FILTER_LABELS: Readonly<Record<FleetStatusFilter, string>> = {
   all: 'All Fleet Tires',
   installed: 'Installed Active',
@@ -135,18 +142,18 @@ export function TireFleetStatusPanel({ tires, machines }: TireFleetStatusPanelPr
       headingLevel="h3"
       subtitle="Live wheel-position telemetry, tread wear thresholds, and repair disposition"
       statusBadge={
-        <span className="rounded-full border border-[var(--accent-gold-border)] bg-[var(--accent-gold-subtle)] px-2.5 py-0.5 font-mono font-semibold text-[11px] text-[var(--text-heading)]">
+        <span className={UNITS_BADGE_3D_CLASS}>
           {filteredTires.length} / {tires.length} Units
         </span>
       }
       collapsible
       noBodyPadding
       actions={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={ACTIONS_BAR_3D_CLASS}>
           <div
             role="tablist"
             aria-label="Tyre fleet table views"
-            className="inline-flex rounded-lg border border-[var(--border-default)] bg-white p-0.5"
+            className="inline-flex rounded-lg border border-[var(--accent-gold)]/35 bg-white p-0.5 shadow-2xs"
           >
             <button
               type="button"
@@ -174,14 +181,19 @@ export function TireFleetStatusPanel({ tires, machines }: TireFleetStatusPanelPr
             </button>
           </div>
 
+          <span aria-hidden="true" className={GOLD_SEPARATOR_CLASS} />
+
           {activeView === 'fleet-status' && (
-            <ProfessionalDropdownMenu
-              testId="fleet-status-filter-dropdown"
-              ariaLabel="Filter tire fleet status"
-              triggerLabel={STATUS_FILTER_LABELS[statusFilter]}
-              triggerIcon={<Filter className="h-3.5 w-3.5" />}
-              items={filterMenuItems}
-            />
+            <>
+              <ProfessionalDropdownMenu
+                testId="fleet-status-filter-dropdown"
+                ariaLabel="Filter tire fleet status"
+                triggerLabel={STATUS_FILTER_LABELS[statusFilter]}
+                triggerIcon={<Filter className="h-3.5 w-3.5" />}
+                items={filterMenuItems}
+              />
+              <span aria-hidden="true" className={GOLD_SEPARATOR_CLASS} />
+            </>
           )}
 
           <div className="relative">
@@ -201,6 +213,7 @@ export function TireFleetStatusPanel({ tires, machines }: TireFleetStatusPanelPr
         </div>
       }
     >
+      <div aria-hidden="true" className={GOLD_HORIZONTAL_DIVIDER_CLASS} />
       {activeView === 'tires-in-repair' ? (
         <TiresInRepairTable
           tires={tires}

@@ -566,6 +566,44 @@ textarea.gold-steel-border:focus {
     background-image: none;
     color: var(--text-heading);
   }
+
+  .gold-dropzone-lining::before {
+    animation: none;
+    background-position: 50% 50%;
+  }
+}
+
+.gold-dropzone-lining {
+  position: relative;
+  isolation: isolate;
+  box-shadow:
+    0 0 0 1px oklch(75% 0.14 78deg / 0.35),
+    0 8px 24px -10px oklch(75% 0.14 78deg / 0.3);
+}
+
+.gold-dropzone-lining::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  padding: 2px;
+  background: linear-gradient(
+    120deg,
+    oklch(68% 0.14 75deg / 0.55),
+    oklch(88% 0.14 88deg / 0.95),
+    oklch(72% 0.15 72deg / 0.7),
+    oklch(92% 0.12 90deg / 0.98),
+    oklch(68% 0.14 75deg / 0.55)
+  );
+  background-size: 260% 260%;
+  -webkit-mask:
+    linear-gradient(oklch(100% 0 0deg) 0 0) content-box,
+    linear-gradient(oklch(100% 0 0deg) 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: gold-shimmer 3.2s linear infinite;
+  pointer-events: none;
+  z-index: 1;
 }
 
 .cv-auto-grid {
