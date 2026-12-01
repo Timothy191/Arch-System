@@ -37,6 +37,8 @@ describe('ArchCursorWaitIndicator', () => {
     expect(indicator).toHaveAttribute('data-active', 'true');
     expect(indicator).toHaveClass('opacity-100');
     expect(indicator.style.transform).toBe('translate3d(120px, 206px, 0)');
+    expect(indicator.querySelector('.arch-logo-badge-3d.gold-steel-border')).toBeInTheDocument();
+    expect(indicator.querySelector('svg')).toHaveAttribute('viewBox', '22.75 16.625 166.16 166.19');
   });
 
   it('should activate on aria-busy elements and arch:cursor-wait custom events and hide on mouseleave', () => {

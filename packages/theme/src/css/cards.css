@@ -329,6 +329,64 @@
   animation: gold-trim-shine 3.2s ease-in-out infinite;
 }
 
+/* Vibrant high-contrast Arch logo glyph & 3D metallic gold badge */
+.arch-logo-glyph {
+  filter: brightness(1.16) saturate(1.38) contrast(1.12)
+    drop-shadow(0 1px 1.5px oklch(38% 0.1 78deg / 0.42));
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 240ms ease-out;
+}
+
+.arch-logo-badge-3d {
+  overflow: hidden;
+  transform: perspective(260px) translateZ(0);
+  box-shadow:
+    0 3px 8px oklch(38% 0.1 78deg / 0.22),
+    0 0 0 1px oklch(78% 0.16 86deg / 0.55),
+    inset 0 1px 0 oklch(100% 0 0deg / 0.95),
+    inset 0 -2px 3px oklch(68% 0.14 82deg / 0.28);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms ease-out;
+  will-change: transform;
+}
+
+.arch-logo-badge-3d::after {
+  content: '';
+  position: absolute;
+  inset: -20% auto -20% 0;
+  width: 52%;
+  pointer-events: none;
+  z-index: 15;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    oklch(88% 0.16 90deg / 0.32) 32%,
+    oklch(100% 0 0deg / 0.8) 50%,
+    oklch(88% 0.16 90deg / 0.28) 68%,
+    transparent
+  );
+  transform: translateX(-160%) skewX(-24deg);
+  animation: stat-shine 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.arch-logo-badge-3d:hover {
+  transform: perspective(260px) rotateX(6deg) rotateY(-6deg) translateY(-1.5px) scale(1.04)
+    translateZ(0);
+  box-shadow:
+    0 6px 14px oklch(38% 0.1 78deg / 0.28),
+    0 0 12px oklch(82% 0.17 88deg / 0.38),
+    inset 0 1px 0 oklch(100% 0 0deg / 1),
+    inset 0 -2px 4px oklch(68% 0.14 82deg / 0.35);
+}
+
+.arch-logo-badge-3d:hover .arch-logo-glyph {
+  filter: brightness(1.24) saturate(1.48) contrast(1.15)
+    drop-shadow(0 2px 3px oklch(38% 0.1 78deg / 0.48));
+  transform: scale(1.06);
+}
+
 /* Shining metal effect for stat chips (Active / Pinned / Alerts) */
 .stat-chip-shine {
   position: relative;
@@ -460,6 +518,7 @@ textarea.gold-steel-border:focus {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .arch-logo-badge-3d::after,
   .gold-selected-frame::before,
   .gold-steel-border::before,
   .gold-steel-border:hover::before,
@@ -475,6 +534,10 @@ textarea.gold-steel-border:focus {
     background-position: 50% 50%;
   }
 
+  .arch-logo-badge-3d,
+  .arch-logo-badge-3d:hover,
+  .arch-logo-glyph,
+  .arch-logo-badge-3d:hover .arch-logo-glyph,
   .chip-elevated-3d,
   .chip-elevated-3d:hover,
   .chip-elevated-3d:active {

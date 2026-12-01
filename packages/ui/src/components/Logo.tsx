@@ -16,7 +16,7 @@ export function Logo({ className, variant: _variant = 'default' }: LogoProps) {
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox={ARCH_LOGO_VIEWBOX}
-      className={cn('fill-current text-accent-gold', className)}
+      className={cn('arch-logo-glyph fill-current text-accent-gold', className)}
       aria-hidden="true"
     >
       <path d={ARCH_LOGO_PATH} fillRule="evenodd" />
@@ -53,7 +53,7 @@ export function ArchLogoBadge({
       data-testid={testId}
       aria-hidden="true"
       className={cn(
-        'gold-steel-border gold-steel-border-slim relative inline-flex shrink-0 items-center justify-center rounded-full border border-accent-gold/45 bg-white/95 text-accent-gold shadow-diffusion-sm',
+        'gold-steel-border gold-steel-border-slim arch-logo-badge-3d relative inline-flex shrink-0 items-center justify-center rounded-full border border-accent-gold/45 bg-white/95 text-accent-gold shadow-diffusion-sm',
         scale.box,
         className
       )}

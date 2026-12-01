@@ -89,7 +89,9 @@ describe('CoreOperationalModules', () => {
     );
 
     const logoSvg = logoBadge?.querySelector('svg');
+    expect(logoBadge).toHaveClass('arch-logo-badge-3d', 'gold-steel-border');
     expect(logoSvg).toBeInTheDocument();
+    expect(logoSvg).toHaveClass('arch-logo-glyph');
     expect(logoSvg).toHaveAttribute('viewBox', '22.75 16.625 166.16 166.19');
 
     expect(screen.getByTestId('core-modules-live-background')).toBeInTheDocument();

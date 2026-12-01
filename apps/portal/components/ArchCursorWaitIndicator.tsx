@@ -1,5 +1,6 @@
 'use client';
 
+import { ArchLogoBadge } from '@repo/ui/Logo';
 import { useIsFetching, useIsMutating } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -180,17 +181,8 @@ export function ArchCursorWaitIndicator() {
       style={{ transform: 'translate3d(-100px, -100px, 0)' }}
     >
       <div className="flex animate-bounce flex-col items-center">
-        <div className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--accent-blue)]/45 bg-white/90 shadow-sm backdrop-blur-md">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 16 16"
-            className="h-3.5 w-3.5 fill-current text-[var(--accent-blue)]"
-            aria-hidden="true"
-          >
-            <path d="M14.1452 14.6818C14.9937 15.3182 16.2664 14.894 15.0997 13.7273C11.5998 10.3333 12.3421 1 7.99366 1C3.64518 1 4.3876 10.3333 0.887603 13.7273C-0.385123 15 0.993664 15.3182 1.84215 14.6818C5.13002 12.4545 4.9179 8.5303 7.99366 8.5303C11.0694 8.5303 10.8573 12.4545 14.1452 14.6818Z" />
-          </svg>
-        </div>
-        <span className="mt-0.5 h-0.5 w-1.5 animate-pulse rounded-full bg-[var(--accent-blue)]/60" />
+        <ArchLogoBadge size="sm" className="h-6 w-6" logoClassName="h-3.5 w-3.5" />
+        <span className="mt-0.5 h-0.5 w-1.5 animate-pulse rounded-full bg-[var(--accent-gold)]/85" />
       </div>
     </div>
   );
