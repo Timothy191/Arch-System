@@ -1,6 +1,6 @@
 # 🤖 Multi-Agent Architecture & Pre-Flight Research Gate Map
 
-**Generated:** ${dateInfo.displayDate}  
+**Generated:** 12/2/2026, 4:09:35 AM UTC  
 **Package:** `@repo/agents`  
 **Orchestration:** Multi-Agent Specialist Hierarchy + Langfuse Tracing + MCP Integration
 
@@ -50,7 +50,7 @@ flowchart TD
 - **Implementation**: `SubagentCoordinator.evaluateArchitecturalPreFlight(proposal, scope)`.
 - **Benchmark Evaluation Surface**:
   - **Airbnb / PayPal**: Semantic Data Contracts (Zero database-to-contract drift).
-  - **Netflix / ThoughtWorks**: Architecture-as-Code Fitness Functions (Drift Health Index $ge 90%$).
+  - **Netflix / ThoughtWorks**: Architecture-as-Code Fitness Functions (Drift Health Index >= 90%).
   - **Uber / Sourcegraph**: AST Codebase Maps & Topology Graphs.
   - **Meta / Google**: Perceptual visual diffing & synthetic navigation canaries.
-- **Observability**: Langfuse traces trace every agent invocation, tracking token budget (enforcing $le 30%$ context window usage) and step-by-step tool latency.
+- **Observability**: Langfuse traces trace every agent invocation, tracking token budget (enforcing <= 30% context window usage) and step-by-step tool latency.

@@ -1,7 +1,6 @@
 module.exports = {
   rootDir: __dirname,
   testEnvironment: 'jsdom',
-  forceExit: true,
   setupFilesAfterEnv: ['<rootDir>/../../jest.setup.ts'],
   transform: {
     '^.+\\.(t|j)sx?$': [

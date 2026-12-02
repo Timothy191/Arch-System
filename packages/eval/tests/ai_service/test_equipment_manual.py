@@ -1,5 +1,7 @@
 """Equipment manual AI service evaluation."""
 
+import warnings
+
 import pytest
 from deepeval import assert_test
 from deepeval.metrics import FaithfulnessMetric, HallucinationMetric
@@ -25,7 +27,14 @@ class TestEquipmentManual:
             retrieval_context=case["context"],
         )
         judge = get_judge_model()
-        hallucination = HallucinationMetric(threshold=0.7, model=judge)
+        # threshold=0.7 uses DeepEval's unified minimum-passing-score polarity (1=pass, 0=fail).
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=".*HallucinationMetric.*scores in the same direction.*",
+                category=DeprecationWarning,
+            )
+            hallucination = HallucinationMetric(threshold=0.7, model=judge)
         assert_test(test_case, [hallucination])
 
     @pytest.mark.parametrize("case", EQUIPMENT_MANUAL_INPUTS)

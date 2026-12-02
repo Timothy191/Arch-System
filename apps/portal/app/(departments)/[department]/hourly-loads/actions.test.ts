@@ -18,6 +18,15 @@ jest.mock('next/cache', () => ({
 
 jest.mock('@repo/redis', () => ({
   cacheInvalidateTags: jest.fn().mockResolvedValue(undefined),
+  getRedisClient: jest.fn().mockResolvedValue({
+    del: jest.fn().mockResolvedValue(0),
+    publish: jest.fn().mockResolvedValue(1),
+    sScanIterator: jest.fn(async function* () {}),
+  }),
+}));
+
+jest.mock('@repo/redis/cache', () => ({
+  cacheInvalidateTags: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('@repo/supabase', () => ({

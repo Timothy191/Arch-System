@@ -2,6 +2,7 @@
   "name": "@repo/swarms-orchestrator",
   "version": "1.0.0",
   "scripts": {
+    "type-check": "sh -c 'if command -v cargo >/dev/null 2>&1; then exec cargo check --locked; else echo \"cargo unavailable — skipped\"; fi' --",
     "check-types": "cargo check --locked",
     "build": "cargo build --release --locked",
     "fmt": "cargo fmt --all -- --check",

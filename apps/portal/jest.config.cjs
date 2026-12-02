@@ -1,3 +1,9 @@
+const path = require('node:path');
+
+const autoAnimateReactPath = require.resolve('@formkit/auto-animate/react', {
+  paths: [__dirname, path.resolve(__dirname, '../../packages/ui')],
+});
+
 module.exports = {
   testEnvironment: 'jsdom',
   setupFiles: ['<rootDir>/setupFiles.ts'],
@@ -30,8 +36,7 @@ module.exports = {
   transformIgnorePatterns: ['node_modules/(?!(.*@t3-oss|@formkit)/)'],
   moduleNameMapper: {
     '\\.(css|less|scss|sass)$': '<rootDir>/__mocks__/styleMock.js',
-    '^@formkit/auto-animate/react$':
-      '<rootDir>/../../node_modules/.pnpm/@formkit+auto-animate@0.8.4/node_modules/@formkit/auto-animate/react/index.mjs',
+    '^@formkit/auto-animate/react$': autoAnimateReactPath,
     '^@vercel/speed-insights/next$':
       '<rootDir>/node_modules/@vercel/speed-insights/dist/next/index.js',
     '^next/navigation$': '<rootDir>/node_modules/next/navigation.js',
@@ -100,6 +105,30 @@ module.exports = {
 
     '^@repo/ui/AnimatedButton$':
       '<rootDir>/../../packages/ui/src/components/ui/animated-button.tsx',
+    '^@repo/ui/AnimatedDialog$':
+      '<rootDir>/../../packages/ui/src/components/ui/animated-dialog.tsx',
+    '^@repo/ui/AnimationProvider$':
+      '<rootDir>/../../packages/ui/src/components/motion/AnimationProvider.tsx',
+    '^@repo/ui/CookieConsent$': '<rootDir>/../../packages/ui/src/components/CookieConsent.tsx',
+    '^@repo/ui/CyberButton$': '<rootDir>/../../packages/ui/src/components/ui/cyber-button.tsx',
+    '^@repo/ui/dock$': '<rootDir>/../../packages/ui/src/components/ui/dock.tsx',
+    '^@repo/ui/FastTelemetryChart$':
+      '<rootDir>/../../packages/ui/src/components/ui/FastTelemetryChart.tsx',
+    '^@repo/ui/FilterToolbar$': '<rootDir>/../../packages/ui/src/components/ui/filter-toolbar.tsx',
+    '^@repo/ui/FreezeToggle$': '<rootDir>/../../packages/ui/src/components/ui/freeze-toggle.tsx',
+    '^@repo/ui/GlowBorderCard$': '<rootDir>/../../packages/ui/src/components/GlassCard.tsx',
+    '^@repo/ui/GoldenSignalPanel$':
+      '<rootDir>/../../packages/ui/src/components/GoldenSignalPanel.tsx',
+    '^@repo/ui/HeroCardContent$': '<rootDir>/../../packages/ui/src/components/HeroCardContent.tsx',
+    '^@repo/ui/Loader$': '<rootDir>/../../packages/ui/src/components/ui/loader.tsx',
+    '^@repo/ui/N8nIcon$': '<rootDir>/../../packages/ui/src/components/N8nIcon.tsx',
+    '^@repo/ui/PrecisionInput$': '<rootDir>/../../packages/ui/src/components/ui/PrecisionInput.tsx',
+    '^@repo/ui/RedisIcon$': '<rootDir>/../../packages/ui/src/components/RedisIcon.tsx',
+    '^@repo/ui/SpotlightCard$': '<rootDir>/../../packages/ui/src/components/GlassCard.tsx',
+    '^@repo/ui/Toaster$': '<rootDir>/../../packages/ui/src/components/ui/sonner.tsx',
+    '^@repo/ui/TrustLogos$': '<rootDir>/../../packages/ui/src/components/TrustLogos.tsx',
+    '^@repo/ui/UptimeHeartbeatStrip$':
+      '<rootDir>/../../packages/ui/src/components/UptimeHeartbeatStrip.tsx',
     '^@repo/ui/(.*)$': '<rootDir>/../../packages/ui/src/$1',
     '^@repo/departments/data-access$':
       '<rootDir>/../../libs/features/departments/data-access/src/index.ts',

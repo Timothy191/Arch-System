@@ -1,20 +1,20 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-11-18T11:08:21.089Z",
+  "generatedAt": "2026-12-01T19:48:10.827Z",
   "checks": [
     {
       "projectType": "app",
-      "targets": ["build", "lint", "typecheck", "test"],
+      "targets": ["build", "lint", "type-check", "test"],
       "blocking": true
     },
     {
       "projectType": "package",
-      "targets": ["build", "lint", "typecheck"],
+      "targets": ["build", "lint", "type-check"],
       "blocking": true
     },
     {
       "projectType": "tool",
-      "targets": ["lint", "typecheck"],
+      "targets": ["lint", "type-check"],
       "blocking": false
     }
   ]

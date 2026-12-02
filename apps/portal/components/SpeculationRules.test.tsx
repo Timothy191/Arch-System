@@ -6,6 +6,27 @@ import {
 } from './SpeculationRules';
 
 describe('SpeculationRules', () => {
+  let consoleErrorSpy: jest.SpyInstance;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    // SpeculationRules renders a server-side <script type="speculationrules"> element;
+    // suppress only React 19's client-mount <script> advisory while preserving real errors.
+    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      if (
+        typeof args[0] === 'string' &&
+        args[0].includes('Encountered a script tag while rendering React component')
+      ) {
+        return;
+      }
+      originalConsoleError(...args);
+    });
+  });
+
+  afterEach(() => {
+    consoleErrorSpy.mockRestore();
+  });
+
   it('renders a <script type="speculationrules"> tag with two-tier eagerness (conservative prerender, moderate prefetch)', () => {
     const { container } = render(<SpeculationRules />);
     const scriptEl = container.querySelector('script[type="speculationrules"]');

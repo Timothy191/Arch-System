@@ -1,6 +1,6 @@
 # 🕸️ Monorepo Dependencies & Topology Graph Map
 
-**Generated:** ${dateInfo.displayDate}  
+**Generated:** 12/2/2026, 4:09:35 AM UTC  
 **Architecture:** Turborepo Monorepo Topology
 
 ---
