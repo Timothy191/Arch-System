@@ -364,3 +364,7 @@ AGENTS.local.md
 # Local agent tool configs
 .zcode/
 .nexrall/
+
+# Paradev per-workspace state (generated / personal)
+.paradev/ports.env
+.paradev/config.local.toml
