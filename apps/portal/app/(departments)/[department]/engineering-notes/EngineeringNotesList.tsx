@@ -2,7 +2,12 @@
 
 import { AutoAnimateList } from '@repo/ui/AnimatedList';
 import { GlassCard } from '@repo/ui/GlassCard';
-import { memo } from 'react';
+import { cn } from '@repo/ui/lib/utils';
+import { CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { memo, useState, useTransition } from 'react';
+import { toast } from 'sonner';
+import { updateEngineeringNoteStatus } from './actions';
 
 export interface EngineeringNote {
   id: string;
@@ -26,15 +31,15 @@ interface EngineeringNotesListProps {
   notes: EngineeringNote[];
 }
 
-const ISSUE_TYPE_COLORS: Record<string, string> = {
-  mechanical: '#1c1c1e',
-  electrical: '#27272a',
-  structural: '#3f3f46',
-  hydraulic: '#52525b',
-  breakdown: '#dc2626',
-  activity: '#2563eb',
-  tire_inspection: '#0891b2',
-  other: '#71717a',
+const ISSUE_TYPE_CLASSES: Record<string, string> = {
+  mechanical: 'bg-[var(--text-heading)] text-white',
+  electrical: 'bg-[var(--text-secondary)] text-white',
+  structural: 'bg-[var(--text-muted)] text-white',
+  hydraulic: 'bg-[var(--accent-blue)] text-white',
+  breakdown: 'bg-accent-red text-white',
+  activity: 'bg-[var(--accent-blue)] text-white',
+  tire_inspection: 'bg-accent-green text-white',
+  other: 'bg-[var(--bg-tertiary)] text-[var(--text-heading)]',
 };
 
 const SOURCE_LABELS: Record<
@@ -61,18 +66,18 @@ const SOURCE_LABELS: Record<
   },
 };
 
-const SEVERITY_COLORS: Record<string, string> = {
-  low: '#10b981',
-  medium: '#71717a',
-  high: '#ef4444',
-  critical: '#dc2626',
+const SEVERITY_CLASSES: Record<string, string> = {
+  low: 'border-accent-green/30 bg-accent-green/10 text-accent-green',
+  medium: 'border-[var(--border-emphasis)] bg-[var(--bg-tertiary)] text-[var(--text-secondary)]',
+  high: 'border-accent-amber/30 bg-accent-amber/10 text-accent-amber',
+  critical: 'border-accent-red/30 bg-accent-red/10 text-accent-red',
 };
 
-const STATUS_COLORS: Record<string, string> = {
-  open: '#1c1c1e',
-  in_progress: '#27272a',
-  resolved: '#10b981',
-  closed: '#71717a',
+const STATUS_CLASSES: Record<string, string> = {
+  open: 'border-[var(--accent-blue)]/30 bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]',
+  in_progress: 'border-accent-amber/30 bg-accent-amber/10 text-accent-amber',
+  resolved: 'border-accent-green/30 bg-accent-green/10 text-accent-green',
+  closed: 'border-[var(--border-default)] bg-[var(--bg-tertiary)] text-[var(--text-muted)]',
 };
 
 function formatTime(dateStr: string) {
@@ -136,10 +141,47 @@ function EngineeringNotesList({ notes }: EngineeringNotesListProps) {
 }
 
 function NoteCard({ note }: { note: EngineeringNote }) {
-  const issueColor = ISSUE_TYPE_COLORS[note.issue_type] || 'var(--text-muted)';
-  const severityColor = SEVERITY_COLORS[note.severity] || 'var(--text-muted)';
-  const statusColor = STATUS_COLORS[note.status] || 'var(--text-muted)';
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [status, setStatus] = useState<EngineeringNote['status']>(note.status);
+
+  const issueClass =
+    ISSUE_TYPE_CLASSES[note.issue_type] ?? 'bg-[var(--bg-tertiary)] text-[var(--text-heading)]';
+  const severityClass =
+    SEVERITY_CLASSES[note.severity] ??
+    'border-[var(--border-default)] bg-[var(--bg-tertiary)] text-[var(--text-muted)]';
+  const statusClass =
+    STATUS_CLASSES[status] ??
+    'border-[var(--border-default)] bg-[var(--bg-tertiary)] text-[var(--text-muted)]';
   const sourceBadge = note.source ? SOURCE_LABELS[note.source] : null;
+  const isEditableNote = !note.source || note.source === 'engineering_note';
+  const canResolveOrClose = status === 'open' || status === 'in_progress';
+
+  const handleStatusChange = (nextStatus: EngineeringNote['status']) => {
+    const previousStatus = status;
+    setStatus(nextStatus);
+    startTransition(async () => {
+      try {
+        await updateEngineeringNoteStatus({
+          noteId: note.id,
+          status: nextStatus,
+        });
+        toast.success(
+          nextStatus === 'resolved'
+            ? 'Engineering note marked as resolved'
+            : nextStatus === 'closed'
+              ? 'Engineering note closed'
+              : 'Engineering note reopened'
+        );
+        router.refresh();
+      } catch (err) {
+        setStatus(previousStatus);
+        toast.error(
+          err instanceof Error ? err.message : 'Failed to update engineering note status'
+        );
+      }
+    });
+  };
 
   return (
     <GlassCard className={`py-3 ${note.severity === 'critical' ? 'border-accent-red/30' : ''}`}>
@@ -156,46 +198,29 @@ function NoteCard({ note }: { note: EngineeringNote }) {
           )}
 
           {/* Issue Type */}
-          <span
-            className="rounded px-2 py-1 font-medium text-white text-xs"
-            style={{ backgroundColor: issueColor }}
-          >
+          <span className={cn('rounded px-2 py-1 font-medium text-xs', issueClass)}>
             {formatIssueTypeLabel(note.issue_type)}
           </span>
 
           {/* Severity */}
-          <span
-            className="rounded px-2 py-1 font-medium text-xs"
-            style={{
-              backgroundColor: `${severityColor}20`,
-              color: severityColor,
-              border: `1px solid ${severityColor}40`,
-            }}
-          >
+          <span className={cn('rounded border px-2 py-1 font-medium text-xs', severityClass)}>
             {note.severity.toUpperCase()}
           </span>
 
           {/* Status */}
-          <span
-            className="rounded px-2 py-1 font-medium text-xs"
-            style={{
-              backgroundColor: `${statusColor}20`,
-              color: statusColor,
-              border: `1px solid ${statusColor}40`,
-            }}
-          >
-            {note.status.replace('_', ' ').toUpperCase()}
+          <span className={cn('rounded border px-2 py-1 font-medium text-xs', statusClass)}>
+            {status.replace('_', ' ').toUpperCase()}
           </span>
 
           {/* Machine & Site */}
           {note.machine &&
             (() => {
-              const siteName = Array.isArray(note.machine!.sites)
-                ? note.machine!.sites[0]?.name
-                : (note.machine!.sites as { name: string } | null | undefined)?.name;
+              const siteName = Array.isArray(note.machine.sites)
+                ? note.machine.sites[0]?.name
+                : (note.machine.sites as { name: string } | null | undefined)?.name;
               return (
                 <span className="flex items-center gap-1.5 text-[var(--text-muted)] text-xs">
-                  {note.machine!.name}
+                  {note.machine.name}
                   {siteName && (
                     <>
                       <span className="text-[var(--border-emphasis)]">·</span>
@@ -223,13 +248,54 @@ function NoteCard({ note }: { note: EngineeringNote }) {
           </div>
         )}
 
-        {/* Follow-up Flag */}
-        {note.requires_follow_up && (
-          <div className="flex items-center gap-2">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent-blue"></span>
-            <span className="text-accent-blue text-xs">Follow-up required</span>
-          </div>
-        )}
+        {/* Footer: Follow-up Flag + Resolution Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {note.requires_follow_up && canResolveOrClose ? (
+            <div className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent-blue"></span>
+              <span className="text-accent-blue text-xs">Follow-up required</span>
+            </div>
+          ) : (
+            <span />
+          )}
+
+          {isEditableNote && (
+            <div className="flex items-center gap-2">
+              {canResolveOrClose ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => handleStatusChange('resolved')}
+                    className="inline-flex items-center gap-1 rounded-md border border-accent-green/30 bg-accent-green/10 px-2.5 py-1 font-medium text-accent-green text-xs transition-colors hover:bg-accent-green/20 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Resolve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => handleStatusChange('closed')}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-secondary)] px-2.5 py-1 font-medium text-[var(--text-secondary)] text-xs transition-colors hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
+                  >
+                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                    Close
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => handleStatusChange('open')}
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-secondary)] px-2.5 py-1 font-medium text-[var(--text-secondary)] text-xs transition-colors hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Reopen
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </GlassCard>
   );
