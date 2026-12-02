@@ -31,7 +31,7 @@ test.describe('Control Room SCADA Telemetry Panel E2E (TASK-10.8)', () => {
     ).toBeVisible();
 
     await expect(scadaPanel.getByText('Active Excavators')).toBeVisible();
-    await expect(scadaPanel.getByText('Registered Fleet')).toBeVisible();
+    await expect(scadaPanel.getByText('Registered Fleet', { exact: true })).toBeVisible();
     await expect(scadaPanel.getByText('Loaded Loads').first()).toBeVisible();
     await expect(scadaPanel.getByText('Loaded Volume')).toBeVisible();
 

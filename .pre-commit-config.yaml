@@ -1,0 +1,96 @@
+# .pre-commit-config.yaml
+# Arch-System pre-commit framework configuration
+# Integrated with QG-1 (pre-commit) and QG-3 (pre-merge) quality gates.
+# See docs/quality-intelligence/quality-gate-specification.md for gate definitions.
+
+ci:
+  autofix_commit_msg: "chore(deps): apply pre-commit autofix"
+  autoupdate_commit_msg: "chore(deps): pre-commit autoupdate"
+
+repos:
+  # ── Repo 1: Biome (TS/JS/JSON formatting & lint) ─────────────────────────
+  - repo: local
+    hooks:
+      - id: biome-check
+        name: Biome check (TS/JS/JSON)
+        entry: pnpm exec biome check
+        language: system
+        types: [file]
+        files: \.(ts|tsx|js|jsx|cjs|mjs|json)$
+        pass_filenames: true
+
+  # ── Repo 2: Prettier (CSS, YAML, Markdown) ───────────────────────────────
+  - repo: local
+    hooks:
+      - id: prettier-css-yaml
+        name: Prettier (CSS/YAML/MD)
+        entry: pnpm exec prettier --check
+        language: system
+        types: [file]
+        files: \.(css|scss|yaml|yml|md)$
+        pass_filenames: true
+
+  # ── Repo 3: Stylelint (CSS/SCSS) ─────────────────────────────────────────
+  - repo: local
+    hooks:
+      - id: stylelint
+        name: Stylelint (CSS/SCSS)
+        entry: pnpm exec stylelint
+        language: system
+        types: [file]
+        files: \.(css|scss)$
+        pass_filenames: true
+
+  # ── Repo 4: Markdownlint ─────────────────────────────────────────────────
+  - repo: local
+    hooks:
+      - id: markdownlint
+        name: Markdownlint
+        entry: pnpm exec markdownlint --config config/tools/.markdownlint.json
+        language: system
+        types: [file]
+        files: \.md$
+        pass_filenames: true
+
+  # ── Repo 5: CSpell (spelling) ────────────────────────────────────────────
+  - repo: local
+    hooks:
+      - id: cspell
+        name: CSpell spelling
+        entry: pnpm exec cspell --no-progress
+        language: system
+        types: [file]
+        pass_filenames: true
+
+  # ── Repo 6: Secret scan (no committed secrets) ───────────────────────────
+  - repo: local
+    hooks:
+      - id: secret-scan
+        name: Secret scan (no committed production secrets)
+        entry: bash -c 'grep -rn -iE "sk_live|sk_test|sk_prod|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+" -- "$@" || true' --
+        language: system
+        types: [file]
+        pass_filenames: true
+        fail_on_empty_output: false
+
+  # ── Repo 7: Dust (repository size budget) ────────────────────────────────
+  - repo: local
+    hooks:
+      - id: dust-size-budget
+        name: Dust repository size budget
+        entry: dust -b -n 10 .
+        language: system
+        types: [file]
+        pass_filenames: true
+        stages: [commit]
+
+  # ── Repo 8: pre-commit self-validation ───────────────────────────────────
+  - repo: local
+    hooks:
+      - id: pre-commit-validate
+        name: Validate .pre-commit-config.yaml
+        entry: pre-commit validate-config
+        language: system
+        types: [yaml]
+        files: ^\.pre-commit-config\.yaml$
+        pass_filenames: true

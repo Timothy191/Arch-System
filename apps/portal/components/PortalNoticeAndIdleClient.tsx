@@ -18,7 +18,9 @@ export function PortalNoticeAndIdleClient({ settings }: PortalNoticeAndIdleClien
   const shouldShowBanner = settings.operationalNoticeActive && bannerText.length > 0;
   const [dismissedText, setDismissedText] = useState<string | null>(null);
   const [idleWarningVisible, setIdleWarningVisible] = useState(false);
-  const lastActivityRef = useRef<number>(Date.now());
+  // 0 = not yet on the client; Date.now() only after hydration so the SSR
+  // prerender pass never evaluates an unstable wall-clock value (Next 16).
+  const lastActivityRef = useRef<number>(0);
   const idleNotifiedRef = useRef(false);
 
   useEffect(() => {
@@ -33,6 +35,7 @@ export function PortalNoticeAndIdleClient({ settings }: PortalNoticeAndIdleClien
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    lastActivityRef.current = Date.now();
     const thresholdMs = Math.max(5, settings.sessionIdleWarningMinutes) * MS_PER_MINUTE;
 
     const recordActivity = () => {

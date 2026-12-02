@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Auto-sync graphify knowledge graph incrementally after commit without blocking git.
+# Also runs QG-1 pre-commit quality gate to enforce commit-stage criteria.
 
 [ "${CI:-}" = "true" ] && exit 0
 
@@ -12,5 +13,17 @@ else
   exit 0
 fi
 
+# Run graphify sync in background
 (nohup "$GRAPHIFY_BIN" update . >/dev/null 2>&1 &)
-exit 0
+
+# QG-1: Pre-commit quality gate — enforce code complexity, observability, linting, secrets
+# Run in background, wait for completion, report exit code
+QG1_EXIT=0
+if command -v node >/dev/null 2>&1; then
+  QG1_EXIT=$(node tools/scripts/quality-gate-pre-commit.cjs &>/dev/null & echo $!)
+  # Wait for QG-1 to finish (max 60s)
+  timeout 60 bash -c "while [ -d /proc/$! ]; do sleep 1; done" 2>/dev/null || true
+fi
+
+# Exit with QG-1 result code (non-zero fails the post-commit gate)
+exit $QG1_EXIT

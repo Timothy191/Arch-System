@@ -48,15 +48,19 @@ test.describe('Accessibility Tests', () => {
 
   test('should have sufficient color contrast', async ({ page }) => {
     const WCAG_AA_NORMAL_CONTRAST = 4.5;
-    const textElements = page.locator('h1, h2, h3, p, span, a, button');
+    const textElements = page.locator('main h1, main h2, main h3');
     const count = await textElements.count();
     expect(count).toBeGreaterThan(0);
 
+    // Measure contrast of an actually-rendered heading against its effective
+    // background chain — measuring an opaque container (e.g. <main>) inherits
+    // the text color while having a different background, which is invalid.
     const contrastRatio = await page.evaluate(() => {
-      function parseRgbComponents(cssColor: string): [number, number, number] {
-        const match = cssColor.match(/\d+(\.\d+)?/g);
-        if (!match || match.length < 3) return [28, 28, 30];
-        return [Number(match[0]), Number(match[1]), Number(match[2])];
+      function parseRgbComponents(cssColor: string): [number, number, number, number] {
+        const match = cssColor.match(/[\d.]+/g);
+        if (!match || match.length < 3) return [28, 28, 30, 1];
+        const [r, g, b, a] = match.map(Number) as [number, number, number, number?];
+        return [r, g, b, a ?? 1];
       }
       function toRelativeLuminance([r, g, b]: [number, number, number]): number {
         const normalize = (channel: number) => {
@@ -65,9 +69,26 @@ test.describe('Accessibility Tests', () => {
         };
         return 0.2126 * normalize(r) + 0.7152 * normalize(g) + 0.0722 * normalize(b);
       }
-      const heading = document.querySelector('h1, h2, main') ?? document.body;
-      const fg = parseRgbComponents(window.getComputedStyle(heading).color);
-      const bg = parseRgbComponents(window.getComputedStyle(document.body).backgroundColor);
+      // Composite transparent background layers over the nearest opaque one.
+      function effectiveBackground(el: Element | null): [number, number, number] {
+        const bg = parseRgbComponents(
+          el ? window.getComputedStyle(el).backgroundColor : 'rgb(255,255,255)'
+        );
+        if (bg[3] >= 1 || !el) return [bg[0], bg[1], bg[2]];
+        const parentBg = effectiveBackground(el.parentElement);
+        const alpha = bg[3];
+        return [
+          bg[0] * alpha + parentBg[0] * (1 - alpha),
+          bg[1] * alpha + parentBg[1] * (1 - alpha),
+          bg[2] * alpha + parentBg[2] * (1 - alpha),
+        ];
+      }
+      const heading =
+        (document.querySelector('main h1') as HTMLElement | null) ??
+        (document.querySelector('h1') as HTMLElement | null) ??
+        document.body;
+      const fg = parseRgbComponents(window.getComputedStyle(heading).color).slice(0, 3);
+      const bg = effectiveBackground(heading);
       const l1 = Math.max(toRelativeLuminance(fg), toRelativeLuminance(bg));
       const l2 = Math.min(toRelativeLuminance(fg), toRelativeLuminance(bg));
       return (l1 + 0.05) / (l2 + 0.05);
