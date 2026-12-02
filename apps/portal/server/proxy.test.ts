@@ -510,9 +510,30 @@ describe('proxy', () => {
       expect(csp).toContain("base-uri 'self'");
       expect(csp).toContain("form-action 'self'");
       expect(res.headers.get('x-nonce')).toBeTruthy();
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
+      expect(res.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
+      expect(res.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
     } finally {
       Object.defineProperty(process.env, 'NODE_ENV', { value: originalEnv, configurable: true });
     }
+  });
+
+  it('strips wildcard Access-Control-Allow-Origin on /login and aligns next.config.mjs security/health headers', async () => {
+    const { mockResponse } = buildProxyMock({ user: null });
+    mockResponse.headers.set('Access-Control-Allow-Origin', '*');
+
+    const req = makeRequest('/login', true);
+    const res = await edgeProxy(req);
+
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    expect(res.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
+    expect(res.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
+
+    const nextConfigPath = path.resolve(__dirname, '../next.config.mjs');
+    const nextConfigSource = fs.readFileSync(nextConfigPath, 'utf8');
+    expect(nextConfigSource).toContain("key: 'Cross-Origin-Opener-Policy'");
+    expect(nextConfigSource).toContain("key: 'Cross-Origin-Resource-Policy'");
+    expect(nextConfigSource).toContain("value: 'no-store, no-cache, must-revalidate, max-age=0'");
   });
 
   it('aligns next.config.mjs CSP directives and excludes localhost/tunnel origins in production', () => {

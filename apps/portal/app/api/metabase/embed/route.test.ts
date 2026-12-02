@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { NextRequest } from 'next/server';
-import { GET } from './route';
+import { GET, OPTIONS } from './route';
 
 jest.mock('@repo/supabase/server', () => ({
   createServerSupabaseClient: jest.fn().mockResolvedValue({}),
@@ -16,8 +16,20 @@ jest.mock('@/lib/api/rate-limit-middleware', () => ({
 const { getUserSafely } = require('@repo/supabase/server');
 
 describe('GET /api/metabase/embed', () => {
+  const originalEnv = process.env;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    process.env = {
+      ...originalEnv,
+      NODE_ENV: 'production',
+      NEXT_PUBLIC_SITE_URL: 'https://plantcorarch.app',
+      METABASE_SECRET_KEY: 'test-metabase-secret-key-for-unit-tests',
+    };
+  });
+
+  afterAll(() => {
+    process.env = originalEnv;
   });
 
   it('returns 401 if user is unauthenticated', async () => {
@@ -42,19 +54,53 @@ describe('GET /api/metabase/embed', () => {
     expect(json.error).toBe('Missing dashboardId parameter');
   });
 
-  it('generates a valid signed Metabase iframe URL for authenticated user', async () => {
+  it('generates a valid signed Metabase iframe URL with allowlisted CORS instead of wildcard', async () => {
     getUserSafely.mockResolvedValueOnce({ id: 'usr_123' });
 
     const req = new NextRequest(
-      'http://localhost:3000/api/metabase/embed?dashboardId=42&departmentId=dept_drilling'
+      'https://plantcorarch.app/api/metabase/embed?dashboardId=42&departmentId=dept_drilling',
+      { headers: { origin: 'https://plantcorarch.app' } }
     );
 
     const res = await GET(req);
     expect(res.status).toBe(200);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://plantcorarch.app');
+    expect(res.headers.get('Vary')).toContain('Origin');
 
     const json = await res.json();
     expect(json.success).toBe(true);
     expect(json.iframeUrl).toContain('/embed/dashboard/');
     expect(json.expiresInSeconds).toBe(600);
+  });
+
+  it('omits Access-Control-Allow-Origin for untrusted origins instead of emitting wildcard', async () => {
+    getUserSafely.mockResolvedValueOnce({ id: 'usr_123' });
+
+    const req = new NextRequest('https://plantcorarch.app/api/metabase/embed?dashboardId=42', {
+      headers: { origin: 'https://evil.example.com' },
+    });
+
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    expect(res.headers.get('Vary')).toContain('Origin');
+  });
+
+  it('handles OPTIONS preflight via origin allowlist', async () => {
+    const allowedReq = new NextRequest('https://plantcorarch.app/api/metabase/embed', {
+      method: 'OPTIONS',
+      headers: { origin: 'https://plantcorarch.app' },
+    });
+    const allowedRes = await OPTIONS(allowedReq);
+    expect(allowedRes.status).toBe(204);
+    expect(allowedRes.headers.get('Access-Control-Allow-Origin')).toBe('https://plantcorarch.app');
+
+    const blockedReq = new NextRequest('https://plantcorarch.app/api/metabase/embed', {
+      method: 'OPTIONS',
+      headers: { origin: 'https://untrusted.example.com' },
+    });
+    const blockedRes = await OPTIONS(blockedReq);
+    expect(blockedRes.status).toBe(204);
+    expect(blockedRes.headers.get('Access-Control-Allow-Origin')).toBeNull();
   });
 });

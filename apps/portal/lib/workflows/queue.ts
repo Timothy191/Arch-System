@@ -22,13 +22,28 @@ function parsePort(rawPort: string | undefined): number {
   return Number.parseInt(rawPort || String(DEFAULT_REDIS_PORT), DECIMAL_RADIX);
 }
 
+function isTcpRedisUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return (
+      (parsed.protocol === 'redis:' || parsed.protocol === 'rediss:') && Boolean(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 function fromRedisUrl(
   redisUrl: string,
   base: QueueRedisConnectionOptions,
   rejectUnauthorized: boolean
 ): QueueRedisConnectionOptions | null {
   try {
-    const parsed = new URL(redisUrl);
+    const parsed = new URL(redisUrl.trim());
+    if ((parsed.protocol !== 'redis:' && parsed.protocol !== 'rediss:') || !parsed.hostname) {
+      return null;
+    }
     const options: QueueRedisConnectionOptions = {
       ...base,
       host: parsed.hostname,
@@ -46,9 +61,17 @@ function fromRedisUrl(
   }
 }
 
+/** True when a TCP Redis endpoint (`redis://`, `rediss://`, or `REDIS_HOST`) is configured for BullMQ. */
+export function hasTcpQueueRedisConfig(): boolean {
+  return (
+    isTcpRedisUrl(process.env.QUEUE_REDIS_URL) ||
+    isTcpRedisUrl(process.env.REDIS_URL) ||
+    Boolean(process.env.REDIS_HOST?.trim())
+  );
+}
+
 /** BullMQ connection options shared by workflow dispatch + job-status routes. */
 export function getQueueRedisConnectionOptions(): QueueRedisConnectionOptions {
-  const redisUrl = process.env.QUEUE_REDIS_URL || process.env.REDIS_URL;
   const rejectUnauthorized = process.env.REDIS_TLS_INSECURE !== 'true';
   const base: QueueRedisConnectionOptions = {
     maxRetriesPerRequest: null,
@@ -56,10 +79,12 @@ export function getQueueRedisConnectionOptions(): QueueRedisConnectionOptions {
     lazyConnect: true,
   };
 
-  const fromUrl = redisUrl ? fromRedisUrl(redisUrl, base, rejectUnauthorized) : null;
-  if (fromUrl) return fromUrl;
+  for (const candidate of [process.env.QUEUE_REDIS_URL, process.env.REDIS_URL]) {
+    const fromUrl = candidate ? fromRedisUrl(candidate, base, rejectUnauthorized) : null;
+    if (fromUrl) return fromUrl;
+  }
 
-  const host = process.env.REDIS_HOST || 'localhost';
+  const host = process.env.REDIS_HOST?.trim() || 'localhost';
   const port = parsePort(process.env.REDIS_PORT);
   const options: QueueRedisConnectionOptions = {
     ...base,
@@ -79,10 +104,10 @@ export function getQueueRedisConnectionOptions(): QueueRedisConnectionOptions {
 
 let workflowQueue: Queue | null = null;
 
-/** Lazily-created singleton BullMQ queue; `null` when no Redis is configured. */
+/** Lazily-created singleton BullMQ queue; `null` when no TCP Redis is configured. */
 export function getWorkflowQueue(): Queue | null {
   if (workflowQueue) return workflowQueue;
-  if (process.env.QUEUE_REDIS_URL || process.env.REDIS_URL || process.env.REDIS_HOST) {
+  if (hasTcpQueueRedisConfig()) {
     workflowQueue = new Queue(WORKFLOW_QUEUE_NAME, {
       connection: getQueueRedisConnectionOptions(),
     });

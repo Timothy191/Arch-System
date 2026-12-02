@@ -420,6 +420,14 @@ const nextConfig = {
                   key: 'Cache-Control',
                   value: 'private, no-store, max-age=0, must-revalidate',
                 },
+                {
+                  key: 'Cross-Origin-Opener-Policy',
+                  value: 'same-origin',
+                },
+                {
+                  key: 'Cross-Origin-Resource-Policy',
+                  value: 'same-origin',
+                },
               ],
             },
             {
@@ -427,7 +435,7 @@ const nextConfig = {
               headers: [
                 {
                   key: 'Cache-Control',
-                  value: 'public, max-age=60, s-maxage=60, stale-while-revalidate=600',
+                  value: 'no-store, no-cache, must-revalidate, max-age=0',
                 },
               ],
             },

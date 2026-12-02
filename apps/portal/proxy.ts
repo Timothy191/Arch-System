@@ -78,6 +78,15 @@ export async function proxy(request: NextRequest) {
   response.headers.set('x-trace-id', traceId);
   response.headers.set('x-request-id', requestId);
 
+  if (response.headers.get('Access-Control-Allow-Origin') === '*') {
+    response.headers.delete('Access-Control-Allow-Origin');
+  }
+  if (request.nextUrl.pathname === '/login' || request.nextUrl.pathname.startsWith('/login/')) {
+    response.headers.delete('Access-Control-Allow-Origin');
+    response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+    response.headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+  }
+
   return response;
 }
 
