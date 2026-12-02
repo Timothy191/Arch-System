@@ -61,4 +61,6 @@ changes also require `pnpm lint:css-perf` after the final edit, and the 115 KB s
 budget is recorded as a root invariant in `AGENTS.md`. Orca/Paradev workers report
 `worker_done` only with the measured commands and residual risk. The same rule records the
 resource-utilization contract: CodeGraph for structure, skills and `memory-gateway-mcp` for
-recall, subagents for parallel exploration, and a real browser for UI verification.
+recall, subagents for parallel exploration, and a real browser for UI verification (including
+confirming full-screen `createPortal` stages such as `IntroVideoOverlay` render above root
+layout chrome like `CookieConsent`).

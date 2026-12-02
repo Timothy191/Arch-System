@@ -21,6 +21,7 @@ async function formLogin(page: Page): Promise<boolean> {
     return true;
   }
 
+  await page.addInitScript(() => window.sessionStorage.setItem('arch_intro_seen', '1'));
   await page.goto('/login');
   // If redirected away from login due to active cookie/session
   if (page.url().includes('/hub') || !page.url().includes('/login')) {

@@ -248,6 +248,10 @@ test.describe('Edge Case Data Entry Validation', () => {
   test.describe('Email input validation', () => {
     test.use({ storageState: { cookies: [], origins: [] } });
 
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(() => window.sessionStorage.setItem('arch_intro_seen', '1'));
+    });
+
     test('accepts valid email formats', async ({ page }) => {
       await page.goto('/login');
 
@@ -299,6 +303,7 @@ test.describe('Edge Case Data Entry Validation', () => {
     test.use({ storageState: { cookies: [], origins: [] } });
 
     test.beforeEach(async ({ page }) => {
+      await page.addInitScript(() => window.sessionStorage.setItem('arch_intro_seen', '1'));
       await page.goto('/login');
     });
 

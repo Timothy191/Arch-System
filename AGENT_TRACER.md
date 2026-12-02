@@ -6,6 +6,15 @@
 
 <!-- cspell:ignore commandcode autohand Autohand styleguides EOVERRIDE PLAYWRIGHT_MISE_DIR btrim unevidenced fastapi agentsroom typegen fulcra uvx -->
 
+## [2026-12-02T21:28:00+02:00] - Pre-Login Intro Video Overlay (`IntroVideoOverlay`)
+
+- **Portal Auth (`apps/portal/app/(auth)/login/`)**:
+  - Added `IntroVideoOverlay.tsx` client island rendering a full-screen light-glass intro video stage before `/login` for unauthenticated sessions, featuring muted autoplay, `Unmute`/`Mute` toggle, immediate `Skip Intro` button + `Escape` hotkey, `sessionStorage` once-per-session persistence (`arch_intro_seen`), `prefers-reduced-motion` accessibility bypass, cascading video source fallback (`NEXT_PUBLIC_INTRO_VIDEO_URL` -> `/background/global-background.mp4` -> `/images/departments/overview.mp4`), and a stall-safe max-duration timer.
+  - Mounted `IntroVideoOverlay` inside the unauthenticated branch of `apps/portal/app/(auth)/login/page.tsx` while keeping `LoginPage` an RSC and preserving immediate server redirects for authenticated users.
+- **Environment & Tests**:
+  - Registered optional `NEXT_PUBLIC_INTRO_VIDEO_URL` in `libs/shared/utils/src/env.ts`, `.env.example`, and `apps/portal/.env.example`.
+  - Added Jest unit suite `apps/portal/app/(auth)/login/__tests__/IntroVideoOverlay.test.tsx` (`97.5%` line coverage), updated `apps/portal/app/(auth)/login/page.test.tsx`, added Playwright smoke coverage in `e2e/login.spec.ts`, and pre-seeded `arch_intro_seen` in existing login-form E2E helpers/visual specs.
+
 ## [2026-12-01T18:40:00+02:00] - Parallel Multi-Agent Deployment Framework, 3-Layer Real Tests & Full Platform Sync
 
 - **Parallel Multi-Agent Deployment System (`@repo/agents` & `tools/scripts/parallel-agent-deploy.mjs`)**:

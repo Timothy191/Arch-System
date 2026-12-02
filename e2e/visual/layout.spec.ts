@@ -47,6 +47,7 @@ test.describe('Visual Regression & Galen Spatial Layout Specs', () => {
   });
 
   test('Login Page - Visual & Galen Spatial Check', async ({ page }) => {
+    await page.addInitScript(() => window.sessionStorage.setItem('arch_intro_seen', '1'));
     await page.goto('/login');
     await page.waitForLoadState('networkidle');
 

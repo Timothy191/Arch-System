@@ -290,6 +290,7 @@ test.describe('Comprehensive Error States', () => {
     });
 
     test('shows error for invalid credentials', async ({ page }) => {
+      await page.addInitScript(() => window.sessionStorage.setItem('arch_intro_seen', '1'));
       await page.goto('/login');
 
       await page.fill('input#email', 'invalid@example.com');

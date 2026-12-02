@@ -18,6 +18,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 test.describe('login page visual regression', () => {
   test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => window.sessionStorage.setItem('arch_intro_seen', '1'));
     await page.goto('/login');
     await page.waitForLoadState('load');
     await page.addStyleTag({

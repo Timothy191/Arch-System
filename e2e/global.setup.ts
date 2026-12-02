@@ -44,6 +44,7 @@ setup('authenticate', async ({ page }) => {
 
   if (!loginRes.ok()) {
     // Fallback to UI form login if API endpoint wasn't used
+    await page.addInitScript(() => window.sessionStorage.setItem('arch_intro_seen', '1'));
     await page.goto('/login', { waitUntil: 'domcontentloaded' });
     const emailInput = page.locator('input#email');
     await emailInput.waitFor({ state: 'visible', timeout: 15000 });

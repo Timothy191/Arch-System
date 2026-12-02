@@ -10,6 +10,7 @@ import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { LoginForm } from '@/features/auth/components/LoginForm';
 import { AgentProviderMarquee } from './AgentProviderMarquee';
+import { IntroVideoOverlay } from './IntroVideoOverlay';
 import { LoginVideoStage } from './LoginVideoStage';
 
 const ALERT_ICON_STROKE_WIDTH = 1.5;
@@ -114,164 +115,167 @@ export default async function LoginPage({ searchParams }: LoginPageProps = {}) {
             </a>
           </div>
         ) : (
-          <div data-testid="login-card" className={LOGIN_COMMAND_PORTAL_CLASS}>
-            {/* Left Column: System Identity, Live Telemetry & EVE Agentic Attribution */}
-            <aside
-              className={LEFT_TELEMETRY_PANEL_CLASS}
-              aria-label="System telemetry and identity"
-            >
-              {/* AI Mining Opencast Coal Mine Video Background with 32px Pause Control */}
-              <LoginVideoStage />
-
-              {/* Brand Identity */}
-              <div className="relative z-10 space-y-3">
-                <div className="flex items-center gap-3.5">
-                  <div className="gold-steel-border gold-steel-border-slim flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-accent-gold/35 bg-white/90 text-accent-gold shadow-diffusion-sm">
-                    <Logo className="relative z-30 h-14 w-14 shrink-0 scale-110 text-accent-gold drop-shadow-sm" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h1 className="font-bold font-display text-2xl text-[var(--text-heading)] text-zinc-900 tracking-tight">
-                      Arch Systems
-                    </h1>
-                    <div
-                      data-testid="arch-systems-gold-separator"
-                      aria-hidden="true"
-                      className="my-2 flex w-56 items-center justify-center gap-2"
-                    >
-                      <span className="h-[2px] flex-1 rounded-full bg-gradient-to-r from-accent-gold/20 via-accent-gold to-accent-gold-hover shadow-diffusion-sm" />
-                      <span className="h-2.5 w-2.5 rotate-45 rounded-[2px] border border-accent-gold-hover bg-accent-gold/55 shadow-diffusion-sm" />
-                      <span className="h-[2px] flex-1 rounded-full bg-gradient-to-l from-accent-gold/20 via-accent-gold to-accent-gold-hover shadow-diffusion-sm" />
-                    </div>
-                  </div>
-                </div>
-                <p className="font-sans text-[14px] text-zinc-700 leading-relaxed">
-                  Live pit dispatch, SMR hour logging, wash-plant sheets, and shift closeout.
-                </p>
-              </div>
-
-              {/* Integrated Eve Agentic Backend Dock */}
-              <div
-                data-testid="eve-agentic-backend-banner"
-                className="relative z-10 rounded-xl border border-black/[0.08] bg-white/90 p-3.5"
+          <>
+            <IntroVideoOverlay />
+            <div data-testid="login-card" className={LOGIN_COMMAND_PORTAL_CLASS}>
+              {/* Left Column: System Identity, Live Telemetry & EVE Agentic Attribution */}
+              <aside
+                className={LEFT_TELEMETRY_PANEL_CLASS}
+                aria-label="System telemetry and identity"
               >
-                <div className="inline-flex items-center gap-1.5 font-semibold text-[13px] text-amber-800 leading-[18px]">
-                  <Cpu className="h-4 w-4 shrink-0" />
-                  <span>Fully Intelligent &amp; Agentic Backend</span>
-                </div>
-                <p className="mt-1 font-sans text-[13px] text-zinc-600 leading-[18px]">
-                  Autonomous multi-agent orchestration and self-healing telemetry
-                </p>
-                <div className="mt-2 border-zinc-200 border-t pt-2">
-                  <AgentProviderMarquee />
-                </div>
-              </div>
-            </aside>
+                {/* AI Mining Opencast Coal Mine Video Background with 32px Pause Control */}
+                <LoginVideoStage />
 
-            {/* Right Column: High-Speed Operator Authentication (Taskbar Effects & Branding) */}
-            <section className={RIGHT_AUTH_PANEL_CLASS} aria-label="Operator authentication">
-              <div>
-                {/* Header with Taskbar Unified Pill & Branding */}
-                <div className="mb-4 border-zinc-200/80 border-b pb-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div
-                      data-testid="login-taskbar-brand-pill"
-                      className="liquid-glass-light gold-steel-border gold-steel-border-slim inline-flex h-8 items-center gap-2 rounded-full border border-white/25 bg-[var(--material-ultra-thin)] px-3 shadow-diffusion-sm backdrop-blur-md"
-                    >
-                      <span
-                        className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent-green)]"
+                {/* Brand Identity */}
+                <div className="relative z-10 space-y-3">
+                  <div className="flex items-center gap-3.5">
+                    <div className="gold-steel-border gold-steel-border-slim flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-accent-gold/35 bg-white/90 text-accent-gold shadow-diffusion-sm">
+                      <Logo className="relative z-30 h-14 w-14 shrink-0 scale-110 text-accent-gold drop-shadow-sm" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h1 className="font-bold font-display text-2xl text-[var(--text-heading)] text-zinc-900 tracking-tight">
+                        Arch Systems
+                      </h1>
+                      <div
+                        data-testid="arch-systems-gold-separator"
                         aria-hidden="true"
-                      />
-                      <span aria-hidden="true" className={TASKBAR_GOLD_SEPARATOR_CLASS}>
-                        |
-                      </span>
-                      <span className="select-none font-semibold text-[13px] text-amber-800 leading-[18px]">
-                        Welcome Back
-                      </span>
-                      <span aria-hidden="true" className={TASKBAR_GOLD_SEPARATOR_CLASS}>
-                        |
-                      </span>
-                      <Logo variant="gold" className="h-3.5 w-3.5 shrink-0" />
+                        className="my-2 flex w-56 items-center justify-center gap-2"
+                      >
+                        <span className="h-[2px] flex-1 rounded-full bg-gradient-to-r from-accent-gold/20 via-accent-gold to-accent-gold-hover shadow-diffusion-sm" />
+                        <span className="h-2.5 w-2.5 rotate-45 rounded-[2px] border border-accent-gold-hover bg-accent-gold/55 shadow-diffusion-sm" />
+                        <span className="h-[2px] flex-1 rounded-full bg-gradient-to-l from-accent-gold/20 via-accent-gold to-accent-gold-hover shadow-diffusion-sm" />
+                      </div>
                     </div>
                   </div>
-                  <h2 className="mt-2.5 font-display font-semibold text-[var(--text-heading)] text-xl text-zinc-900 tracking-tight">
-                    Sign in to your account
-                  </h2>
-                  <p className="mt-1 font-sans text-[14px] text-zinc-600 leading-5">
-                    Access the mining &amp; operations control panel.
+                  <p className="font-sans text-[14px] text-zinc-700 leading-relaxed">
+                    Live pit dispatch, SMR hour logging, wash-plant sheets, and shift closeout.
                   </p>
                 </div>
 
-                {/* Form */}
-                <Suspense
-                  fallback={
-                    <div className="flex h-48 items-center justify-center">
-                      <Loader2 className="h-6 w-6 animate-spin text-amber-700" />
-                    </div>
-                  }
+                {/* Integrated Eve Agentic Backend Dock */}
+                <div
+                  data-testid="eve-agentic-backend-banner"
+                  className="relative z-10 rounded-xl border border-black/[0.08] bg-white/90 p-3.5"
                 >
-                  <LoginForm />
-                </Suspense>
-              </div>
-
-              {/* Section divider between the form and the trust footer */}
-              <div
-                data-testid="login-section-separator"
-                aria-hidden="true"
-                className="mt-5 flex items-center gap-2"
-              >
-                <span className="h-px flex-1 bg-gradient-to-r from-transparent to-accent-gold/40" />
-                <span className="h-1.5 w-1.5 rotate-45 rounded-[1px] border border-accent-gold/60 bg-accent-gold/35" />
-                <span className="h-px flex-1 bg-gradient-to-l from-transparent to-accent-gold/40" />
-              </div>
-
-              {/* Compact Taskbar-Styled Footer Pill inside Command Portal */}
-              <footer
-                data-testid="login-footer"
-                className="liquid-glass-light gold-steel-border gold-steel-border-slim mt-3 flex flex-wrap items-center justify-between gap-2 rounded-full border border-white/25 bg-[var(--material-ultra-thin)] px-4 py-2 text-zinc-700 shadow-diffusion-sm backdrop-blur-md"
-              >
-                <div className="inline-flex items-center gap-1.5 font-medium text-[13px] text-zinc-700 leading-[18px]">
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full bg-accent-green"
-                    aria-hidden="true"
-                  />
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-accent-gold" />
-                  <span>Secure industrial access</span>
+                  <div className="inline-flex items-center gap-1.5 font-semibold text-[13px] text-amber-800 leading-[18px]">
+                    <Cpu className="h-4 w-4 shrink-0" />
+                    <span>Fully Intelligent &amp; Agentic Backend</span>
+                  </div>
+                  <p className="mt-1 font-sans text-[13px] text-zinc-600 leading-[18px]">
+                    Autonomous multi-agent orchestration and self-healing telemetry
+                  </p>
+                  <div className="mt-2 border-zinc-200 border-t pt-2">
+                    <AgentProviderMarquee />
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 font-medium text-[13px] leading-[18px]">
-                  <a
-                    className="inline-flex min-h-8 items-center px-1.5 text-zinc-700 transition-colors hover:text-amber-900 hover:underline"
-                    href="/docs"
+              </aside>
+
+              {/* Right Column: High-Speed Operator Authentication (Taskbar Effects & Branding) */}
+              <section className={RIGHT_AUTH_PANEL_CLASS} aria-label="Operator authentication">
+                <div>
+                  {/* Header with Taskbar Unified Pill & Branding */}
+                  <div className="mb-4 border-zinc-200/80 border-b pb-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div
+                        data-testid="login-taskbar-brand-pill"
+                        className="liquid-glass-light gold-steel-border gold-steel-border-slim inline-flex h-8 items-center gap-2 rounded-full border border-white/25 bg-[var(--material-ultra-thin)] px-3 shadow-diffusion-sm backdrop-blur-md"
+                      >
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent-green)]"
+                          aria-hidden="true"
+                        />
+                        <span aria-hidden="true" className={TASKBAR_GOLD_SEPARATOR_CLASS}>
+                          |
+                        </span>
+                        <span className="select-none font-semibold text-[13px] text-amber-800 leading-[18px]">
+                          Welcome Back
+                        </span>
+                        <span aria-hidden="true" className={TASKBAR_GOLD_SEPARATOR_CLASS}>
+                          |
+                        </span>
+                        <Logo variant="gold" className="h-3.5 w-3.5 shrink-0" />
+                      </div>
+                    </div>
+                    <h2 className="mt-2.5 font-display font-semibold text-[var(--text-heading)] text-xl text-zinc-900 tracking-tight">
+                      Sign in to your account
+                    </h2>
+                    <p className="mt-1 font-sans text-[14px] text-zinc-600 leading-5">
+                      Access the mining &amp; operations control panel.
+                    </p>
+                  </div>
+
+                  {/* Form */}
+                  <Suspense
+                    fallback={
+                      <div className="flex h-48 items-center justify-center">
+                        <Loader2 className="h-6 w-6 animate-spin text-amber-700" />
+                      </div>
+                    }
                   >
-                    Security Policy
-                  </a>
-                  <span
-                    aria-hidden="true"
-                    className="h-4 w-px rounded-full bg-gradient-to-b from-transparent via-accent-gold/60 to-transparent"
-                  />
-                  <a
-                    className="inline-flex min-h-8 items-center px-1.5 text-zinc-700 transition-colors hover:text-amber-900 hover:underline"
-                    href="/docs#support"
-                  >
-                    Support
-                  </a>
-                  <span
-                    aria-hidden="true"
-                    className="h-4 w-px rounded-full bg-gradient-to-b from-transparent via-accent-gold/60 to-transparent"
-                  />
-                  <Logo variant="gold" className="h-3.5 w-3.5 shrink-0" />
+                    <LoginForm />
+                  </Suspense>
                 </div>
-              </footer>
-              <div
-                data-testid="login-ownership-notice"
-                className="mt-4 flex w-full items-center justify-center gap-2"
-              >
-                <span className="font-medium text-[10px] text-zinc-500 leading-[14px]">
-                  © 2025 Timothy Angelo O'Neil — All rights reserved. All patent rights reserved
-                  exclusively to Timothy Angelo O'Neil.
-                </span>
-              </div>
-            </section>
-          </div>
+
+                {/* Section divider between the form and the trust footer */}
+                <div
+                  data-testid="login-section-separator"
+                  aria-hidden="true"
+                  className="mt-5 flex items-center gap-2"
+                >
+                  <span className="h-px flex-1 bg-gradient-to-r from-transparent to-accent-gold/40" />
+                  <span className="h-1.5 w-1.5 rotate-45 rounded-[1px] border border-accent-gold/60 bg-accent-gold/35" />
+                  <span className="h-px flex-1 bg-gradient-to-l from-transparent to-accent-gold/40" />
+                </div>
+
+                {/* Compact Taskbar-Styled Footer Pill inside Command Portal */}
+                <footer
+                  data-testid="login-footer"
+                  className="liquid-glass-light gold-steel-border gold-steel-border-slim mt-3 flex flex-wrap items-center justify-between gap-2 rounded-full border border-white/25 bg-[var(--material-ultra-thin)] px-4 py-2 text-zinc-700 shadow-diffusion-sm backdrop-blur-md"
+                >
+                  <div className="inline-flex items-center gap-1.5 font-medium text-[13px] text-zinc-700 leading-[18px]">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full bg-accent-green"
+                      aria-hidden="true"
+                    />
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-accent-gold" />
+                    <span>Secure industrial access</span>
+                  </div>
+                  <div className="flex items-center gap-2 font-medium text-[13px] leading-[18px]">
+                    <a
+                      className="inline-flex min-h-8 items-center px-1.5 text-zinc-700 transition-colors hover:text-amber-900 hover:underline"
+                      href="/docs"
+                    >
+                      Security Policy
+                    </a>
+                    <span
+                      aria-hidden="true"
+                      className="h-4 w-px rounded-full bg-gradient-to-b from-transparent via-accent-gold/60 to-transparent"
+                    />
+                    <a
+                      className="inline-flex min-h-8 items-center px-1.5 text-zinc-700 transition-colors hover:text-amber-900 hover:underline"
+                      href="/docs#support"
+                    >
+                      Support
+                    </a>
+                    <span
+                      aria-hidden="true"
+                      className="h-4 w-px rounded-full bg-gradient-to-b from-transparent via-accent-gold/60 to-transparent"
+                    />
+                    <Logo variant="gold" className="h-3.5 w-3.5 shrink-0" />
+                  </div>
+                </footer>
+                <div
+                  data-testid="login-ownership-notice"
+                  className="mt-4 flex w-full items-center justify-center gap-2"
+                >
+                  <span className="font-medium text-[10px] text-zinc-500 leading-[14px]">
+                    © 2025 Timothy Angelo O'Neil — All rights reserved. All patent rights reserved
+                    exclusively to Timothy Angelo O'Neil.
+                  </span>
+                </div>
+              </section>
+            </div>
+          </>
         )}
       </div>
     </main>

@@ -4,7 +4,31 @@ import { TEST_EMAIL, TEST_PASSWORD } from './helpers/credentials';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
+test.describe('intro video overlay', { tag: '@smoke' }, () => {
+  test('plays intro video before login and transitions on Skip Intro', async ({ page }) => {
+    await page.goto('/login');
+
+    const overlay = page.getByTestId('intro-video-overlay');
+    const skipBtn = page.getByTestId('intro-video-skip');
+    await expect(overlay).toBeVisible();
+    await expect(skipBtn).toBeVisible();
+
+    await skipBtn.click();
+    await expect(overlay).toBeHidden();
+    await expect(page.locator("form[data-testid='login-form']")).toBeVisible();
+
+    // Subsequent reload in the same session goes straight to the login form
+    await page.reload();
+    await expect(overlay).toBeHidden();
+    await expect(page.locator("form[data-testid='login-form']")).toBeVisible();
+  });
+});
+
 test.describe('login page', { tag: '@smoke' }, () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => window.sessionStorage.setItem('arch_intro_seen', '1'));
+  });
+
   test('renders login form with all fields', async ({ page }) => {
     await page.goto('/login');
     await expect(page.locator("form[data-testid='login-form']")).toBeVisible();

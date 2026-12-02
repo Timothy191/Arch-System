@@ -1,0 +1,177 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { INTRO_VIDEO_STORAGE_KEY, IntroVideoOverlay } from '../IntroVideoOverlay';
+
+describe('IntroVideoOverlay', () => {
+  const originalMatchMedia = window.matchMedia;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    window.sessionStorage.clear();
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: jest.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        dispatchEvent: jest.fn(),
+      })),
+    });
+  });
+
+  afterEach(() => {
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    jest.useRealTimers();
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: originalMatchMedia,
+    });
+  });
+
+  it('renders the intro video overlay when not yet seen in the current session', () => {
+    render(<IntroVideoOverlay />);
+
+    const overlay = screen.getByTestId('intro-video-overlay');
+    const video = screen.getByTestId('intro-video-player') as HTMLVideoElement;
+    const skipBtn = screen.getByTestId('intro-video-skip');
+
+    expect(overlay).toBeInTheDocument();
+    expect(video).toHaveAttribute('src', '/background/global-background.mp4');
+    expect(video.muted).toBe(true);
+    expect(skipBtn).toBeInTheDocument();
+  });
+
+  it('fades out and unmounts after video ends, persisting sessionStorage', () => {
+    render(<IntroVideoOverlay />);
+
+    const video = screen.getByTestId('intro-video-player');
+    fireEvent.ended(video);
+
+    expect(window.sessionStorage.getItem(INTRO_VIDEO_STORAGE_KEY)).toBe('1');
+    expect(screen.getByTestId('intro-video-overlay').className).toContain('pointer-events-none');
+
+    act(() => {
+      jest.advanceTimersByTime(350);
+    });
+
+    expect(screen.queryByTestId('intro-video-overlay')).not.toBeInTheDocument();
+  });
+
+  it('dismisses when Skip Intro is clicked', () => {
+    render(<IntroVideoOverlay />);
+
+    fireEvent.click(screen.getByTestId('intro-video-skip'));
+
+    expect(window.sessionStorage.getItem(INTRO_VIDEO_STORAGE_KEY)).toBe('1');
+
+    act(() => {
+      jest.advanceTimersByTime(350);
+    });
+
+    expect(screen.queryByTestId('intro-video-overlay')).not.toBeInTheDocument();
+  });
+
+  it('dismisses when Escape is pressed', () => {
+    render(<IntroVideoOverlay />);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(window.sessionStorage.getItem(INTRO_VIDEO_STORAGE_KEY)).toBe('1');
+
+    act(() => {
+      jest.advanceTimersByTime(350);
+    });
+
+    expect(screen.queryByTestId('intro-video-overlay')).not.toBeInTheDocument();
+  });
+
+  it('toggles mute and unmute on the video element', () => {
+    render(<IntroVideoOverlay />);
+
+    const video = screen.getByTestId('intro-video-player') as HTMLVideoElement;
+    const muteBtn = screen.getByTestId('intro-video-mute-toggle');
+
+    expect(video.muted).toBe(true);
+    expect(muteBtn).toHaveAttribute('aria-label', 'Unmute intro video');
+
+    fireEvent.click(muteBtn);
+    expect(video.muted).toBe(false);
+    expect(muteBtn).toHaveAttribute('aria-label', 'Mute intro video');
+
+    fireEvent.click(muteBtn);
+    expect(video.muted).toBe(true);
+  });
+
+  it('falls back through secondary sources on error and dismisses if all sources fail', () => {
+    render(<IntroVideoOverlay src="/video/custom-intro.mp4" />);
+
+    const video = screen.getByTestId('intro-video-player');
+    expect(video).toHaveAttribute('src', '/video/custom-intro.mp4');
+
+    fireEvent.error(video);
+    expect(video).toHaveAttribute('src', '/background/global-background.mp4');
+
+    fireEvent.error(video);
+    expect(video).toHaveAttribute('src', '/images/departments/overview.mp4');
+
+    fireEvent.error(video);
+    expect(window.sessionStorage.getItem(INTRO_VIDEO_STORAGE_KEY)).toBe('1');
+
+    act(() => {
+      jest.advanceTimersByTime(350);
+    });
+    expect(screen.queryByTestId('intro-video-overlay')).not.toBeInTheDocument();
+  });
+
+  it('auto-dismisses after maxDurationMs if playback stalls', () => {
+    render(<IntroVideoOverlay maxDurationMs={5000} />);
+
+    expect(screen.getByTestId('intro-video-overlay')).toBeInTheDocument();
+
+    act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+
+    expect(window.sessionStorage.getItem(INTRO_VIDEO_STORAGE_KEY)).toBe('1');
+    expect(screen.getByTestId('intro-video-overlay').className).toContain('pointer-events-none');
+
+    act(() => {
+      jest.advanceTimersByTime(350);
+    });
+
+    expect(screen.queryByTestId('intro-video-overlay')).not.toBeInTheDocument();
+  });
+
+  it('does not render when already seen in sessionStorage', () => {
+    window.sessionStorage.setItem(INTRO_VIDEO_STORAGE_KEY, '1');
+
+    render(<IntroVideoOverlay />);
+
+    expect(screen.queryByTestId('intro-video-overlay')).not.toBeInTheDocument();
+  });
+
+  it('bypasses intro video when prefers-reduced-motion is enabled', () => {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: jest.fn().mockImplementation((query: string) => ({
+        matches: query.includes('prefers-reduced-motion'),
+        media: query,
+        onchange: null,
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        dispatchEvent: jest.fn(),
+      })),
+    });
+
+    render(<IntroVideoOverlay />);
+
+    expect(screen.queryByTestId('intro-video-overlay')).not.toBeInTheDocument();
+  });
+});

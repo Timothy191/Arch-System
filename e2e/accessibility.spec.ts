@@ -7,6 +7,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 test.describe('Accessibility Tests', () => {
   test.beforeEach(async ({ page }) => {
     // Login before each test
+    await page.addInitScript(() => window.sessionStorage.setItem('arch_intro_seen', '1'));
     await page.goto('/login');
     await page.fill('input[type="email"]', TEST_EMAIL);
     await page.fill('input[type="password"]', TEST_PASSWORD);

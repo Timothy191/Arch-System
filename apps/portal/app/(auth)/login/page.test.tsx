@@ -58,6 +58,7 @@ jest.mock('@repo/utils', () => ({
 describe('LoginPage Server Component', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    window.sessionStorage.clear();
     mockCookies.mockResolvedValue({
       getAll: jest.fn(() => []),
     });
@@ -92,6 +93,7 @@ describe('LoginPage Server Component', () => {
 
     const asideMiningVideo = screen.getByTestId('login-aside-mining-video');
     expect(asideMiningVideo).toBeInTheDocument();
+    expect(screen.getByTestId('intro-video-overlay')).toBeInTheDocument();
 
     expect(screen.queryByTestId('login-video-pause-toggle')).not.toBeInTheDocument();
     expect(screen.queryByText(/Arch OS · v/i)).not.toBeInTheDocument();
@@ -150,5 +152,6 @@ describe('LoginPage Server Component', () => {
 
     const retry = screen.getByRole('link', { name: 'Retry' });
     expect(retry).toBeInTheDocument();
+    expect(screen.queryByTestId('intro-video-overlay')).not.toBeInTheDocument();
   });
 });
