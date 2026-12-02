@@ -6,6 +6,19 @@
   "buildCommand": "pnpm type-check && pnpm lint && pnpm test && pnpm turbo run build --filter=portal...",
   "ignoreCommand": "git diff --quiet HEAD^ HEAD -- apps/portal packages libs vercel.json pnpm-lock.yaml",
   "outputDirectory": "apps/portal/.next",
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.plantcorarch.app"
+        }
+      ],
+      "destination": "https://plantcorarch.app/:path*",
+      "statusCode": 308
+    }
+  ],
   "crons": [
     {
       "path": "/api/cron",
