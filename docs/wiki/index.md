@@ -2,7 +2,7 @@
 
 > Content catalog for the Arch-Systems (Plantcor / Arch OS) company knowledge base.
 > Read this first to find relevant pages for any query.
-> Last updated: 2026-11-17 | Total pages: 87 (19 concepts + 8 entities + 9 comparisons + 10 ADRs + 6 queries + 5 operational + 4 gittree + 2 reports + 1 schema)
+> Last updated: 2026-12-01 | Total pages: 88 (19 concepts + 9 entities + 9 comparisons + 10 ADRs + 6 queries + 5 operational + 4 gittree + 2 reports + 1 schema)
 > Current project version: v1.6.2 (Industrial Command & Turborepo 2.x) | Next.js 16.4.6 | React 19.2.7 | Node.js >=24 | Supabase PostgreSQL 17 | Light Theme + Metallic Gold (`#d4af37`) | 172+ Migrations
 
 ## Quick Reference
@@ -35,13 +35,14 @@
 
 ---
 
-## Entities (8)
+## Entities (9)
 
 - [[arch-systems|Arch-Systems (Plantcor)]] — Multi-departmental mining operations portal built as a Turborepo monorepo
 - [[drilling-department|Drilling Department]] — Drill rig operations & bit depth telemetry
 - [[production-department|Production Department]] — Coal yield, tonnage & extraction tracking
 - [[access-control-department|Access Control Department]] — Site access, badging & security
 - [[engineering-department|Engineering Department]] — Equipment specs, maintenance & CAD
+- [[engineering-breakdown-tire-assessment|Engineering / Breakdown / Tyre Management — Operational Assessment]] — Source-verified operational audit of Engineering, Breakdowns, and Tyre Management
 - [[control-room-department|Control Room Department]] — SCADA systems, shift sheets & real-time monitoring
 - [[plant-processing-department|Plant & Processing Department]] — DMS wash plant hourly input sheets, circuit delays & yield rollups
 - [[plant-inventory-department|Plant Inventory Department]] — Wash plant dense medium, reagents & wear spares stock control

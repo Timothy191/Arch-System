@@ -34,6 +34,20 @@ const IGNORED_DIRS = new Set([
 const DEFAULT_OUTPUT_PATH = '.ci-local/parallel-deployment-metrics.json';
 const DEFAULT_BENCHMARK_INTERCOM_PATH = path.join(ROOT_DIR, '.ci-local', 'parallel-intercom.jsonl');
 const INTERCOM_PATH = path.join(ROOT_DIR, '.agents', 'a2a', 'whiteboard', 'intercom.jsonl');
+const USAGE_TEXT = [
+  'Usage: node tools/scripts/parallel-agent-deploy.mjs [options]',
+  '',
+  'Options:',
+  '  --benchmark            Run N = 1, 2, 4, 8 scalability profiles (capped by --agents if set)',
+  '  --agents=<n>           Positive integer worker count (also supports "--agents <n>")',
+  `  --output=<path>        Metrics JSON output path (also "--output <path>", default: ${DEFAULT_OUTPUT_PATH})`,
+  '  --emit-intercom        Append benchmark summary to .agents/a2a/whiteboard/intercom.jsonl (alias: --record-intercom)',
+  '  -h, --help             Show this help message and exit',
+  '',
+  'Defaults:',
+  '  Without --benchmark or --agents, audits with min(4, available CPUs) workers.',
+  '  With --emit-intercom omitted, git-tracked whiteboard files are left untouched.',
+].join('\n');
 
 function auditFileWithAst(filePath, content, tsModule) {
   const violations = [];
@@ -350,32 +364,65 @@ async function runPoolProfile(files, agentCount) {
   };
 }
 
+class CliUsageError extends Error {}
+
+function parsePositiveIntArg(flagName, rawValue) {
+  const trimmed = rawValue.trim();
+  const parsed = Number(trimmed);
+  if (!trimmed || !Number.isInteger(parsed) || parsed < 1) {
+    throw new CliUsageError(
+      `Invalid ${flagName} value '${rawValue}': expected a positive integer >= 1.`
+    );
+  }
+  return parsed;
+}
+
+function readFlagValue(argv, index, flagName) {
+  const next = argv[index + 1];
+  if (next === undefined || next.startsWith('-')) {
+    throw new CliUsageError(`Missing value for ${flagName}.`);
+  }
+  return next;
+}
+
 function parseCliArgs(argv) {
   const args = {
     benchmark: false,
-    recordIntercom: false,
+    emitIntercom: false,
     agents: undefined,
     output: DEFAULT_OUTPUT_PATH,
     help: false,
   };
 
-  for (const token of argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
     if (token === '--benchmark') {
       args.benchmark = true;
-    } else if (token === '--record-intercom') {
-      args.recordIntercom = true;
+    } else if (token === '--emit-intercom' || token === '--record-intercom') {
+      args.emitIntercom = true;
     } else if (token === '--help' || token === '-h') {
       args.help = true;
+    } else if (token === '--agents') {
+      const value = readFlagValue(argv, i, '--agents');
+      i += 1;
+      args.agents = parsePositiveIntArg('--agents', value);
     } else if (token.startsWith('--agents=')) {
-      const parsed = Number.parseInt(token.slice('--agents='.length), 10);
-      if (Number.isFinite(parsed) && parsed >= 1) {
-        args.agents = parsed;
+      args.agents = parsePositiveIntArg('--agents', token.slice('--agents='.length));
+    } else if (token === '--output') {
+      const value = readFlagValue(argv, i, '--output').trim();
+      i += 1;
+      if (!value) {
+        throw new CliUsageError('Invalid --output value: path cannot be empty.');
       }
+      args.output = value;
     } else if (token.startsWith('--output=')) {
       const out = token.slice('--output='.length).trim();
-      if (out) {
-        args.output = out;
+      if (!out) {
+        throw new CliUsageError('Invalid --output value: path cannot be empty.');
       }
+      args.output = out;
+    } else {
+      throw new CliUsageError(`Unknown argument: ${token}`);
     }
   }
 
@@ -399,11 +446,19 @@ function appendWhiteboardBenchmarkEvent(report, { recordIntercom = false } = {})
 }
 
 async function runMain() {
-  const args = parseCliArgs(process.argv.slice(2));
+  let args;
+  try {
+    args = parseCliArgs(process.argv.slice(2));
+  } catch (error) {
+    if (error instanceof CliUsageError) {
+      process.stderr.write(`[parallel-agent-deploy] ${error.message}\n\n${USAGE_TEXT}\n`);
+      process.exit(2);
+    }
+    throw error;
+  }
+
   if (args.help) {
-    process.stdout.write(
-      'Usage: node tools/scripts/parallel-agent-deploy.mjs [--benchmark] [--record-intercom] [--agents=<n>] [--output=<path>]\n'
-    );
+    process.stdout.write(`${USAGE_TEXT}\n`);
     return;
   }
 
@@ -479,8 +534,10 @@ async function runMain() {
   fs.mkdirSync(path.dirname(outAbsPath), { recursive: true });
   fs.writeFileSync(outAbsPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 
-  if (args.benchmark) {
-    appendWhiteboardBenchmarkEvent(report, { recordIntercom: args.recordIntercom });
+  if (args.emitIntercom) {
+    appendWhiteboardBenchmarkEvent(report, { recordIntercom: true });
+  } else if (args.benchmark) {
+    appendWhiteboardBenchmarkEvent(report, { recordIntercom: false });
   }
 
   process.stdout.write(

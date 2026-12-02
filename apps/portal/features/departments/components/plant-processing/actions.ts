@@ -77,9 +77,14 @@ interface UntypedPlantTable {
       val: string
     ) => Promise<{ data: unknown | null; error: { message: string } | null }>;
   };
-  insert: (
-    values: Record<string, unknown>
-  ) => Promise<{ data: unknown | null; error: { message: string } | null }>;
+  insert: (values: Record<string, unknown>) => {
+    select: (columns: string) => {
+      single: () => Promise<{
+        data: { id?: string } | null;
+        error: { message: string } | null;
+      }>;
+    };
+  };
 }
 
 function fromPlantTable(supabase: unknown, table: string): UntypedPlantTable {
@@ -592,9 +597,13 @@ export async function logPlantDelayAction(
         };
       }
     } else {
-      const { error: insertError } = await fromPlantTable(supabase, 'plant_delays').insert(
-        delayRowPayload
-      );
+      const { data: insertedDelay, error: insertError } = await fromPlantTable(
+        supabase,
+        'plant_delays'
+      )
+        .insert(delayRowPayload)
+        .select('id')
+        .single();
       if (insertError) {
         return {
           success: false,
@@ -602,6 +611,9 @@ export async function logPlantDelayAction(
           message: `Failed to log delay: ${insertError.message}`,
           isUpdate,
         };
+      }
+      if (insertedDelay?.id) {
+        newEntry.id = insertedDelay.id;
       }
     }
 

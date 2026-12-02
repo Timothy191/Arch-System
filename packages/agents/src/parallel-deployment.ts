@@ -84,7 +84,7 @@ export interface DecomposedSegment<TOutput = unknown> {
   readonly specialistPersona: SpecialistPersona | null;
   readonly critical: boolean;
   readonly timeoutMs?: number;
-  readonly maxRetries: number;
+  readonly maxRetries?: number;
   readonly execute: (context: SegmentExecutionContext) => Promise<TOutput>;
   readonly verify?: (
     output: TOutput
@@ -583,7 +583,8 @@ export function decomposeTaskIntoSegments<TOutput = unknown>(
       specialistPersona: resolveSpecialistPersona(raw.specialistRole),
       critical: raw.critical === true,
       timeoutMs: raw.timeoutMs,
-      maxRetries: Math.max(0, Math.floor(raw.maxRetries ?? 0)),
+      maxRetries:
+        raw.maxRetries !== undefined ? Math.max(0, Math.floor(raw.maxRetries)) : undefined,
       execute: raw.execute,
       verify: raw.verify,
     };
@@ -696,6 +697,7 @@ interface ActiveLockRecord {
   readonly path: string;
   readonly acquiredAt: string;
   readonly expiresAt: string;
+  readonly expiresAtMs: number;
   readonly intent: string;
 }
 
@@ -719,6 +721,14 @@ export class PathLockRegistry {
     this.claimTtlMs = options.claimTtlMs ?? DEFAULT_CLAIM_TTL_MS;
   }
 
+  private evictExpiredLocks(nowMs: number): void {
+    for (const [heldPath, lock] of this.activeLocks.entries()) {
+      if (lock.expiresAtMs <= nowMs) {
+        this.activeLocks.delete(heldPath);
+      }
+    }
+  }
+
   /**
    * Attempts an immediate atomic all-or-nothing lock acquisition for all requested paths.
    */
@@ -727,6 +737,9 @@ export class PathLockRegistry {
     paths: readonly string[],
     intent = 'Parallel segment execution'
   ): boolean {
+    const nowMs = Date.now();
+    this.evictExpiredLocks(nowMs);
+
     const normalized = [...new Set(paths.map(normalizeOwnedPath))].sort();
     if (normalized.length === 0) {
       return true;
@@ -740,9 +753,9 @@ export class PathLockRegistry {
       }
     }
 
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + this.claimTtlMs).toISOString();
-    const acquiredAt = now.toISOString();
+    const expiresAtMs = nowMs + this.claimTtlMs;
+    const expiresAt = new Date(expiresAtMs).toISOString();
+    const acquiredAt = new Date(nowMs).toISOString();
 
     for (const targetPath of normalized) {
       // Defensive race assertion: verify no foreign overlapping lock exists at commit instant
@@ -757,6 +770,7 @@ export class PathLockRegistry {
         path: targetPath,
         acquiredAt,
         expiresAt,
+        expiresAtMs,
         intent,
       });
       this.lockAcquisitions += 1;
@@ -915,6 +929,9 @@ export class PathLockRegistry {
 function canonicalStringify(value: unknown): string {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value);
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? 'null' : JSON.stringify(value.toISOString());
   }
   if (Array.isArray(value)) {
     return `[${value.map((item) => canonicalStringify(item)).join(',')}]`;
@@ -1380,7 +1397,7 @@ export class SynchronizedCoordinator {
       const coordPreStartNs = process.hrtime.bigint();
       worker.totalAssignedMs += segment.estimatedWeight;
       worker.assignedSegmentIds.push(segment.id);
-      const maxRetries = segment.maxRetries || Math.max(0, options.defaultMaxRetries ?? 0);
+      const maxRetries = segment.maxRetries ?? Math.max(0, options.defaultMaxRetries ?? 0);
       const effectiveTimeoutMs = segment.timeoutMs ?? options.defaultTimeoutMs;
       const upstream = upstreamHandoffsByTarget.get(segment.id) ?? {};
 

@@ -307,6 +307,44 @@ describe('parallel-deployment (zero-mock integration)', () => {
       const forged = { ...envelope, output: { count: 999 } };
       expect(verifyHandoffEnvelope(forged)).toBe(false);
     });
+
+    it('evicts expired claims in PathLockRegistry.tryAcquireLocks when claimTtlMs expires', async () => {
+      const registry = new PathLockRegistry({ claimTtlMs: 20 });
+
+      expect(registry.tryAcquireLocks('agent-1', ['apps/portal/ttl.ts'])).toBe(true);
+      expect(registry.tryAcquireLocks('agent-2', ['apps/portal/ttl.ts'])).toBe(false);
+
+      await delay(35);
+
+      expect(registry.tryAcquireLocks('agent-2', ['apps/portal/ttl.ts'])).toBe(true);
+      expect(registry.getMetrics().activeLockCount).toBe(1);
+    });
+
+    it('serializes Date instances via toISOString() in HandoffEnvelope checksums', () => {
+      const envA = createHandoffEnvelope({
+        fromSegmentId: 'a',
+        toSegmentId: 'b',
+        output: { timestamp: new Date('2026-01-01T00:00:00.000Z') },
+        verifiedFiles: ['packages/agents/src/date.ts'],
+        qualityScore: 100,
+      });
+      const envB = createHandoffEnvelope({
+        fromSegmentId: 'a',
+        toSegmentId: 'b',
+        output: { timestamp: new Date('2026-01-02T00:00:00.000Z') },
+        verifiedFiles: ['packages/agents/src/date.ts'],
+        qualityScore: 100,
+      });
+
+      expect(envA.sha256Checksum).not.toBe(envB.sha256Checksum);
+      expect(verifyHandoffEnvelope(envA)).toBe(true);
+      expect(
+        verifyHandoffEnvelope({
+          ...envA,
+          output: { timestamp: new Date('2026-01-03T00:00:00.000Z') },
+        })
+      ).toBe(false);
+    });
   });
 
   describe('Fault tolerance, failover & failure isolation', () => {
@@ -448,6 +486,59 @@ describe('parallel-deployment (zero-mock integration)', () => {
       expect(result.success).toBe(true);
       expect(result.retryCount).toBe(1);
       expect(result.segmentResults[0]?.attempts).toBe(2);
+    });
+
+    it('honors explicit maxRetries: 0 over non-zero defaultMaxRetries while applying defaultMaxRetries when omitted', async () => {
+      const coordinator = new SynchronizedCoordinator();
+      let noRetryCalls = 0;
+      let defaultRetryCalls = 0;
+
+      const result = await coordinator.executePlan(
+        {
+          taskId: 'max-retries-zero',
+          segments: [
+            {
+              id: 'no-retry',
+              title: 'Explicitly disable retries',
+              ownedPaths: ['packages/agents/no-retry.ts'],
+              maxRetries: 0,
+              critical: false,
+              execute: async () => {
+                noRetryCalls += 1;
+                throw new Error('Fatal without retry');
+              },
+            },
+            {
+              id: 'default-retry',
+              title: 'Use defaultMaxRetries',
+              ownedPaths: ['packages/agents/default-retry.ts'],
+              critical: false,
+              execute: async () => {
+                defaultRetryCalls += 1;
+                if (defaultRetryCalls === 1) {
+                  throw new Error('Transient failure');
+                }
+                return 'recovered-via-default';
+              },
+            },
+          ],
+        },
+        {
+          agentCount: 2,
+          defaultMaxRetries: 2,
+          retryBackoffBaseMs: 5,
+          continueOnNonCriticalFailure: true,
+        }
+      );
+
+      expect(noRetryCalls).toBe(1);
+      expect(defaultRetryCalls).toBe(2);
+      expect(result.segmentResults.find((r) => r.segmentId === 'no-retry')?.attempts).toBe(1);
+      expect(result.segmentResults.find((r) => r.segmentId === 'no-retry')?.status).toBe('failed');
+      expect(result.segmentResults.find((r) => r.segmentId === 'default-retry')?.attempts).toBe(2);
+      expect(result.segmentResults.find((r) => r.segmentId === 'default-retry')?.status).toBe(
+        'completed'
+      );
     });
   });
 

@@ -1,11 +1,13 @@
 /**
  * @jest-environment node
  */
+import { getRedisClient } from '@repo/redis';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { createServiceRoleClient } from '@repo/supabase/service-role';
 import { AuthError } from '@/lib/errors/error-classes';
 import { LocalPostgrestServer } from '@/test/helpers/local-postgrest-server';
 import {
+  autoSaveShiftReportDraft,
   getShiftReport,
   persistChecklistReport,
   submitShiftReport,
@@ -258,6 +260,43 @@ describe('control-room-shift-report (LocalPostgrestServer)', () => {
         action: 'insert',
         table_name: 'control_room_shift_reports',
       });
+    });
+
+    it('allows control_room_operator role to submit shift reports', async () => {
+      server.reset({
+        user: { id: AUTH_USER_ID, email: 'cro@plantcor.co.za' },
+        tables: {
+          employees: [defaultEmployee({ role: 'control_room_operator' })],
+          control_room_shift_reports: [],
+          audit_logs: [],
+        },
+      });
+
+      const result = await submitShiftReport(validInput);
+
+      expect(result).toEqual({ success: true, reportId: expect.any(String) });
+      expect(server.tables.control_room_shift_reports).toHaveLength(1);
+      expect(server.tables.audit_logs).toHaveLength(1);
+    });
+
+    it('best-effort deletes the Redis autosave draft key on successful submit', async () => {
+      const redis = await getRedisClient();
+      const draftKey = `arch:autosave:shift:${DEPT_ID}:${DATE}:${SHIFT}:${AUTH_USER_ID}`;
+
+      await autoSaveShiftReportDraft(DEPT_ID, DATE, SHIFT, { summaryNotes: 'Unsaved draft' });
+      expect(await redis.get(draftKey)).not.toBeNull();
+
+      const result = await submitShiftReport(validInput);
+      expect(result.success).toBe(true);
+      expect(redis.del).toHaveBeenCalledWith(draftKey);
+      expect(await redis.get(draftKey)).toBeNull();
+
+      (redis.del as jest.Mock).mockRejectedValueOnce(new Error('Redis unavailable'));
+      const retryResult = await submitShiftReport({
+        ...validInput,
+        summaryNotes: 'Updated despite Redis outage',
+      });
+      expect(retryResult.success).toBe(true);
     });
   });
 
