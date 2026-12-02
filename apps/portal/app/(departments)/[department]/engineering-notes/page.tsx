@@ -158,6 +158,7 @@ export default async function EngineeringNotesPage({
       .from('machines')
       .select('id, name, machine_type, serial_number, site_id, sites(name)')
       .eq('active', true)
+      .is('deleted_at', null)
       .order('name'),
     supabase
       .from('operators')

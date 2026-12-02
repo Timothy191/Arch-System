@@ -1,7 +1,6 @@
 'use client';
 
 import { useOfflineQueue } from '@repo/shared/hooks';
-import { createBrowserSupabaseClient } from '@repo/supabase/client';
 import { Checkbox } from '@repo/ui/Checkbox';
 import { GlassCard } from '@repo/ui/GlassCard';
 import { useAutoSave } from '@repo/ui/hooks/useAutoSave';
@@ -27,19 +26,19 @@ interface EngineeringNotesFormProps {
 }
 
 const ISSUE_TYPES = [
-  { value: 'mechanical', label: 'Mechanical', color: '#1c1c1e' },
-  { value: 'electrical', label: 'Electrical', color: '#27272a' },
-  { value: 'structural', label: 'Structural', color: '#3f3f46' },
-  { value: 'hydraulic', label: 'Hydraulic', color: '#52525b' },
-  { value: 'other', label: 'Other', color: '#71717a' },
-];
+  { value: 'mechanical', label: 'Mechanical', token: 'var(--text-heading)' },
+  { value: 'electrical', label: 'Electrical', token: 'var(--text-secondary)' },
+  { value: 'structural', label: 'Structural', token: 'var(--text-muted)' },
+  { value: 'hydraulic', label: 'Hydraulic', token: 'var(--accent-blue)' },
+  { value: 'other', label: 'Other', token: 'var(--border-emphasis)' },
+] as const;
 
 const SEVERITY_LEVELS = [
-  { value: 'low', label: 'Low', color: '#10b981' },
-  { value: 'medium', label: 'Medium', color: '#71717a' },
-  { value: 'high', label: 'High', color: '#ef4444' },
-  { value: 'critical', label: 'Critical', color: '#dc2626' },
-];
+  { value: 'low', label: 'Low', token: 'var(--accent-green)' },
+  { value: 'medium', label: 'Medium', token: 'var(--text-muted)' },
+  { value: 'high', label: 'High', token: 'var(--accent-amber)' },
+  { value: 'critical', label: 'Critical', token: 'var(--accent-red)' },
+] as const;
 
 function inferIssueType(machineType: string): string {
   const t = machineType.toLowerCase();
@@ -67,7 +66,6 @@ export function EngineeringNotesForm({
   breakdownDrafts = [],
 }: EngineeringNotesFormProps) {
   const router = useRouter();
-  const _supabase = createBrowserSupabaseClient();
 
   const [formData, setFormData] = useState({
     issueType: '',
@@ -151,8 +149,8 @@ export function EngineeringNotesForm({
         issue_type: formData.issueType,
         severity: formData.severity,
         machine_id: formData.machineId || null,
-        description: formData.description,
-        action_taken: formData.actionTaken || null,
+        description: formData.description.trim(),
+        action_taken: formData.actionTaken.trim(),
         requires_follow_up: formData.requiresFollowUp,
         status: 'open',
       };
