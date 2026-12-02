@@ -62,6 +62,9 @@ const DEPT_UUID_MAP: Record<string, string> = {
   engineering: '00000000-0000-4000-8000-000000000006',
   'control-room': '00000000-0000-4000-8000-000000000007',
   presentation: '00000000-0000-4000-8000-000000000008',
+  overview: '00000000-0000-4000-8000-000000000009',
+  'availability-utilization': '00000000-0000-4000-8000-000000000010',
+  office: '00000000-0000-4000-8000-000000000011',
 };
 
 function setupProxySession(options: {
@@ -271,9 +274,64 @@ describe('Gate 16 — Module-Level Authorization Matrix (Control Room, Plant, En
       expect(denied.status).toBe(307);
       expect(denied.headers.get('location')).toContain('error=unauthorized_department');
 
-      setupProxySession({ role: 'supervisor', departmentSlug: 'plant-inventory' });
+      setupProxySession({
+        role: 'supervisor',
+        departmentSlug: 'plant-inventory',
+      });
       const allowed = await proxy(makeProxyRequest('/plant-inventory/tools'));
       expect(allowed.status).not.toBe(307);
+    });
+
+    it('restricts an Engineering-only operator exclusively to /hub and /engineering/* while blocking all non-engineering routes', async () => {
+      const allowedEngineeringRoutes = [
+        '/hub',
+        '/engineering',
+        '/engineering/breakdowns',
+        '/engineering/tire-management',
+        '/engineering/daily-log',
+        '/engineering/machines',
+        '/engineering/history',
+        '/engineering/reports',
+      ];
+
+      for (const allowedPath of allowedEngineeringRoutes) {
+        setupProxySession({
+          role: 'operator',
+          departmentSlug: 'engineering',
+          accessibleSlugs: ['engineering'],
+        });
+        const res = await proxy(makeProxyRequest(allowedPath));
+        expect(res.status).not.toBe(307);
+      }
+
+      const blockedNonEngineeringRoutes = [
+        '/overview',
+        '/admin',
+        '/admin/support',
+        '/database',
+        '/hub/executive',
+        '/drilling',
+        '/production',
+        '/plant-processing',
+        '/plant-inventory',
+        '/access-control',
+        '/control-room',
+        '/availability-utilization',
+        '/office',
+        '/presentation',
+        '/engineering/tools',
+      ];
+
+      for (const blockedPath of blockedNonEngineeringRoutes) {
+        setupProxySession({
+          role: 'operator',
+          departmentSlug: 'engineering',
+          accessibleSlugs: ['engineering'],
+        });
+        const res = await proxy(makeProxyRequest(blockedPath));
+        expect(res.status).toBe(307);
+        expect(res.headers.get('location')).toContain('error=unauthorized_department');
+      }
     });
 
     it('prevents open-redirect, protocol-relative SSRF, and XSS URI injection on /login?redirect=', async () => {

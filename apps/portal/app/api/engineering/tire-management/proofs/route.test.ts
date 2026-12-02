@@ -200,4 +200,36 @@ describe('POST /api/engineering/tire-management/proofs', () => {
       expect.objectContaining({ departmentId: 'dept-engineering-uuid' })
     );
   });
+
+  it('authorizes Engineering operator UUID and scopes proof to employee department when machine belongs to production', async () => {
+    const mock = buildSupabaseMock({
+      id: 'm1',
+      name: 'DT-01',
+      department_id: 'd03eb891-ca1f-40df-90c7-ba0104303b71',
+    });
+    mockCreateServerSupabaseClient.mockResolvedValue(mock.client);
+    mockGetAuthenticatedEmployee.mockResolvedValue({
+      user: { id: 'user-eng-clerk' },
+      employee: {
+        id: 'emp-eng-clerk',
+        role: 'operator',
+        department_id: '1046533d-55a4-4dbd-a174-e57717d18812',
+        accessible_departments: ['1046533d-55a4-4dbd-a174-e57717d18812'],
+      },
+    });
+
+    const response = await POST(buildRequest(pdfFile()));
+
+    expect(response.status).toBe(201);
+    expect(mock.upload).toHaveBeenCalledWith(
+      expect.stringMatching(/^1046533d-55a4-4dbd-a174-e57717d18812\/emp-eng-clerk\/tire-proofs\//),
+      expect.anything(),
+      expect.anything()
+    );
+    expect(mockLogAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        departmentId: '1046533d-55a4-4dbd-a174-e57717d18812',
+      })
+    );
+  });
 });

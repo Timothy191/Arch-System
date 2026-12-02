@@ -15,11 +15,12 @@ import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { logAuditEvent } from '@/lib/audit';
+import { getDeptId, STATIC_DEPT_UUIDS } from '@/lib/dept-registry';
 import { updateTags } from '@/lib/server-cache';
 import {
-  ALLOWED_TIRE_ACTIVITY_ROLES,
   buildTireActivityNote,
   CRITICAL_TREAD_DEPTH_MM,
+  hasTireManagementAccess,
   type LogTireActivityInput,
   type LogTireActivityResult,
   type ParsedTireActivityInput,
@@ -46,20 +47,12 @@ const tireActivityLimiter = new RateLimiter({
   keyPrefix: 'ratelimit:tire_activity:',
 });
 
-function hasTireActivityPermission(employee: {
-  readonly role: string;
-  readonly accessible_departments: string[];
-}): boolean {
-  if (employee.role === 'viewer') {
-    return false;
+async function resolveEngineeringDeptId(): Promise<string | null> {
+  try {
+    return (await getDeptId('engineering')) ?? STATIC_DEPT_UUIDS.engineering ?? null;
+  } catch {
+    return STATIC_DEPT_UUIDS.engineering ?? null;
   }
-  if (ALLOWED_TIRE_ACTIVITY_ROLES.has(employee.role)) {
-    return true;
-  }
-  return (
-    Array.isArray(employee.accessible_departments) &&
-    employee.accessible_departments.includes('engineering')
-  );
 }
 
 async function resolveMachineName(options: {
@@ -323,7 +316,8 @@ export async function logTireActivity(
   }
 
   // Step 2: Authorize
-  if (!principal.employee || !hasTireActivityPermission(principal.employee)) {
+  const engineeringDeptId = await resolveEngineeringDeptId();
+  if (!principal.employee || !hasTireManagementAccess(principal.employee, engineeringDeptId)) {
     throw new ForbiddenError('Insufficient permissions for engineering tire management', {
       context: { action: 'logTireActivity', role: principal.employee?.role ?? 'none' },
     });
@@ -420,7 +414,8 @@ export async function updateTireRepairStatus(
   }
 
   // Step 2: Authorize
-  if (!principal.employee || !hasTireActivityPermission(principal.employee)) {
+  const engineeringDeptId = await resolveEngineeringDeptId();
+  if (!principal.employee || !hasTireManagementAccess(principal.employee, engineeringDeptId)) {
     throw new ForbiddenError('Insufficient permissions for engineering tire management', {
       context: { action: 'updateTireRepairStatus', role: principal.employee?.role ?? 'none' },
     });
@@ -540,7 +535,8 @@ export async function listTireProofDocuments(input: {
   }
 
   // Step 2: Authorize
-  if (!principal.employee || !hasTireActivityPermission(principal.employee)) {
+  const engineeringDeptId = await resolveEngineeringDeptId();
+  if (!principal.employee || !hasTireManagementAccess(principal.employee, engineeringDeptId)) {
     throw new ForbiddenError('Insufficient permissions for engineering tire management', {
       context: { action: 'listTireProofDocuments', role: principal.employee?.role ?? 'none' },
     });

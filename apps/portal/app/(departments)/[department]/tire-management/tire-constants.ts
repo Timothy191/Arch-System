@@ -702,12 +702,26 @@ export function validateTireProofFile(file: TireProofFileMetadata): string | nul
   return null;
 }
 
-export function hasTireManagementAccess(employee: {
-  readonly role: string;
-  readonly accessible_departments?: readonly string[] | null;
-}): boolean {
+export function hasTireManagementAccess(
+  employee: {
+    readonly role: string;
+    readonly department_id?: string | null;
+    readonly accessible_departments?: readonly string[] | null;
+    readonly writable_departments?: readonly string[] | null;
+  },
+  engineeringDeptId?: string | null
+): boolean {
   if (employee.role === 'viewer') return false;
   if (ALLOWED_TIRE_ACTIVITY_ROLES.has(employee.role)) return true;
   const accessible = employee.accessible_departments ?? [];
-  return Array.isArray(accessible) && accessible.includes('engineering');
+  const writable = employee.writable_departments ?? [];
+  if (Array.isArray(accessible) && accessible.includes('engineering')) {
+    return true;
+  }
+  if (!engineeringDeptId) return false;
+  return (
+    employee.department_id === engineeringDeptId ||
+    (Array.isArray(accessible) && accessible.includes(engineeringDeptId)) ||
+    (Array.isArray(writable) && writable.includes(engineeringDeptId))
+  );
 }

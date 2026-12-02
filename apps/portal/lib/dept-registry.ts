@@ -10,6 +10,7 @@ const deptCache = new Map<string, string>();
  */
 export const STATIC_DEPT_UUIDS: Readonly<Record<string, string>> = {
   'control-room': '0f160914-d92e-45d9-9547-d3d1a11ef6a1',
+  engineering: '1046533d-55a4-4dbd-a174-e57717d18812',
 };
 
 /** Virtual modules that fall back to the `production` department row. */

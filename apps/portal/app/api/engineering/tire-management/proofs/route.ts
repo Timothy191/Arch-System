@@ -16,6 +16,7 @@ import {
 } from '@/app/(departments)/[department]/tire-management/tire-constants';
 import { withRateLimit } from '@/lib/api/rate-limit-middleware';
 import { logAuditEvent } from '@/lib/audit';
+import { getDeptId, STATIC_DEPT_UUIDS } from '@/lib/dept-registry';
 
 // Multipart framing/headers on top of the file itself.
 const MAX_REQUEST_BYTES = TIRE_PROOF_MAX_BYTES + 64 * 1024;
@@ -45,7 +46,13 @@ async function handleUpload(request: Request): Promise<NextResponse> {
   }
 
   // Step 2: Authorize
-  if (!principal.employee || !hasTireManagementAccess(principal.employee)) {
+  let engineeringDeptId: string | null = STATIC_DEPT_UUIDS.engineering ?? null;
+  try {
+    engineeringDeptId = (await getDeptId('engineering')) ?? engineeringDeptId;
+  } catch {
+    // Fallback to canonical static Engineering UUID if registry lookup fails
+  }
+  if (!principal.employee || !hasTireManagementAccess(principal.employee, engineeringDeptId)) {
     return errorResponse('Insufficient permissions for engineering tire management', 403);
   }
   const employee = principal.employee;
@@ -124,9 +131,18 @@ async function handleUpload(request: Request): Promise<NextResponse> {
         return errorResponse('Selected machine could not be found', 400);
       }
 
-      // The machine's owning department is the document owner; RLS verifies the
-      // caller can access it. Fall back to the employee's department.
-      const departmentId = machineRow.department_id ?? employee.department_id;
+      // The machine's owning department is preferred when the caller has access to it;
+      // otherwise scope the proof under the caller's authorized department so RLS passes.
+      const canUseMachineDept =
+        Boolean(machineRow.department_id) &&
+        (employee.role === 'admin' ||
+          employee.department_id === machineRow.department_id ||
+          (Array.isArray(employee.accessible_departments) &&
+            employee.accessible_departments.includes(machineRow.department_id)));
+      const departmentId =
+        (canUseMachineDept ? machineRow.department_id : null) ??
+        employee.department_id ??
+        machineRow.department_id;
       if (!departmentId) {
         return errorResponse('Your account is not assigned to a department', 403);
       }

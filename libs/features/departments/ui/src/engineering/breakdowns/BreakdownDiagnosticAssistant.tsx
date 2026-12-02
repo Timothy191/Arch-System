@@ -1,7 +1,7 @@
 'use client';
 
 import { Badge } from '@repo/ui';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import { AlertCircle, CheckCircle2, Loader2, Search, Sparkles, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import type { BreakdownDiagnosticResult } from './types';
@@ -133,7 +133,7 @@ export function BreakdownDiagnosticAssistant({
       {/* Results List */}
       <AnimatePresence mode="wait">
         {isLoading && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -146,11 +146,11 @@ export function BreakdownDiagnosticAssistant({
             <p className="text-[var(--text-secondary)] text-xs">
               Evaluating cosine similarity against historical breakdown records.
             </p>
-          </motion.div>
+          </m.div>
         )}
 
         {!isLoading && results !== null && results.length === 0 && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-8 text-center"
@@ -162,11 +162,11 @@ export function BreakdownDiagnosticAssistant({
             <p className="text-[var(--text-secondary)] text-xs">
               Try rephrasing your search terms or using broader mechanical symptoms.
             </p>
-          </motion.div>
+          </m.div>
         )}
 
         {!isLoading && results && results.length > 0 && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             className="space-y-3"
@@ -226,7 +226,7 @@ export function BreakdownDiagnosticAssistant({
                 </div>
               ))}
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>

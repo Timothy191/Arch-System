@@ -226,6 +226,7 @@ export const DEPARTMENT_ROUTES = [
   'availability-utilization',
   'office',
   'presentation',
+  'overview',
 ];
 
 const RESTRICTED_ROUTES: Record<string, string[]> = {
@@ -495,8 +496,11 @@ async function enforceRouteAccess(
   // Check department isolation
   if (topSegment && DEPARTMENT_ROUTES.includes(topSegment)) {
     // PERF: admins can access every department, and managers always have access
-    // to the executive Presentation briefing module without a DB round-trip.
-    if (userRole === 'admin' || (topSegment === 'presentation' && userRole === 'manager')) {
+    // to the executive Presentation and System Overview modules without a DB round-trip.
+    if (
+      userRole === 'admin' ||
+      ((topSegment === 'presentation' || topSegment === 'overview') && userRole === 'manager')
+    ) {
       return null;
     }
 

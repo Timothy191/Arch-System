@@ -211,6 +211,65 @@ describe('logTireActivity server action & helpers', () => {
     expect(result.inspectedTireId).toBe('t1');
   });
 
+  it('authorizes operator assigned to the Engineering department UUID and rejects viewer', async () => {
+    const { client } = buildSupabaseMock();
+    mockCreateServerSupabaseClient.mockResolvedValue(client);
+    mockGetAuthenticatedEmployee.mockResolvedValueOnce({
+      user: { id: 'user-eng-clerk' },
+      employee: {
+        id: 'emp-eng-clerk',
+        role: 'operator',
+        department_id: '1046533d-55a4-4dbd-a174-e57717d18812',
+        accessible_departments: ['1046533d-55a4-4dbd-a174-e57717d18812'],
+      },
+    });
+
+    const result = await logTireActivity({
+      mode: 'inspect',
+      machineId: 'm1',
+      position: 'Front Left',
+      actionDate: '2026-11-20',
+      machineHours: 1420,
+      removedTireId: 't1',
+      tireSerial: 'TIRE-001',
+      tireBrand: 'Michelin',
+      removedReason: 'Routine Inspection',
+      treadDepthMm: 34,
+      pressurePsi: 108,
+      conditionStatus: 'good',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.inspectedTireId).toBe('t1');
+
+    mockGetAuthenticatedEmployee.mockResolvedValueOnce({
+      user: { id: 'user-eng-viewer' },
+      employee: {
+        id: 'emp-eng-viewer',
+        role: 'viewer',
+        department_id: '1046533d-55a4-4dbd-a174-e57717d18812',
+        accessible_departments: ['1046533d-55a4-4dbd-a174-e57717d18812'],
+      },
+    });
+
+    await expect(
+      logTireActivity({
+        mode: 'inspect',
+        machineId: 'm1',
+        position: 'Front Left',
+        actionDate: '2026-11-20',
+        machineHours: 1420,
+        removedTireId: 't1',
+        tireSerial: 'TIRE-001',
+        tireBrand: 'Michelin',
+        removedReason: 'Routine Inspection',
+        treadDepthMm: 34,
+        pressurePsi: 108,
+        conditionStatus: 'good',
+      })
+    ).rejects.toThrow(ForbiddenError);
+  });
+
   it('validates schema constraints including rejecting normal conditionStatus and missing reason, hours, serial, or brand', async () => {
     const { client } = buildSupabaseMock();
     mockCreateServerSupabaseClient.mockResolvedValue(client);

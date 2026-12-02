@@ -7,7 +7,7 @@ import {
 } from '@repo/ui/engineering-icons';
 import { GoldenPanel, type GoldenPanelHeaderItem } from '@repo/ui/GoldenPanel';
 import { cn } from '@repo/ui/lib/utils';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { LayoutDashboard, LogIn, LogOut, Search, SlidersHorizontal, Zap } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useMemo, useState } from 'react';
@@ -311,7 +311,7 @@ export function BreakdownsDashboard({
               )}
             >
               {isActive && (
-                <motion.span
+                <m.span
                   layoutId="breakdowns-active-tab-pill"
                   transition={
                     prefersReduced
@@ -341,7 +341,7 @@ export function BreakdownsDashboard({
 
       {/* Tab Content */}
       <AnimatePresence mode="wait">
-        <motion.div
+        <m.div
           key={activeTab}
           initial={prefersReduced ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -382,7 +382,7 @@ export function BreakdownsDashboard({
           )}
 
           {activeTab === 'query' && <BreakdownsTable breakdowns={breakdowns} showStatus={true} />}
-        </motion.div>
+        </m.div>
       </AnimatePresence>
     </div>
   );
