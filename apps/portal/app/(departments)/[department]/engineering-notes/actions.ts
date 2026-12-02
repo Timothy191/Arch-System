@@ -252,15 +252,15 @@ export async function updateEngineeringNoteStatus(payload: unknown) {
     status: input.status,
     resolved_at: isTerminal ? new Date().toISOString() : null,
     requires_follow_up:
-      input.requires_follow_up !== undefined
-        ? input.requires_follow_up
+      input.requiresFollowUp !== undefined
+        ? input.requiresFollowUp
         : isTerminal
           ? false
           : existing.requires_follow_up,
   };
 
-  if (input.action_taken !== undefined) {
-    updatePayload.action_taken = (input.action_taken ?? '').trim();
+  if (input.actionTaken !== undefined) {
+    updatePayload.action_taken = input.actionTaken.trim();
   }
 
   const { error: updateError } = await supabase
