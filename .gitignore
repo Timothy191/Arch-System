@@ -360,3 +360,7 @@ clihub.yaml
 
 # Private agent overrides (personal, never committed)
 AGENTS.local.md
+
+# Local agent tool configs
+.zcode/
+.nexrall/
