@@ -145,7 +145,7 @@ export function GlobeDepartmentMetrics({ activePanel }: GlobeDepartmentMetricsPr
                 y1={CHART_PAD_TOP + plotHeight * ratio}
                 x2={CHART_WIDTH - CHART_PAD_X}
                 y2={CHART_PAD_TOP + plotHeight * ratio}
-                stroke="rgba(148, 163, 184, 0.28)"
+                stroke="var(--border-default)"
                 strokeWidth="1"
                 strokeDasharray="3 4"
               />
@@ -169,7 +169,7 @@ export function GlobeDepartmentMetrics({ activePanel }: GlobeDepartmentMetricsPr
                 cx={coordinate.x}
                 cy={coordinate.y}
                 r={index === coordinates.length - 1 ? 3.5 : 2}
-                fill={index === coordinates.length - 1 ? 'var(--accent-gold)' : '#ffffff'}
+                fill={index === coordinates.length - 1 ? 'var(--accent-gold)' : 'var(--bg-primary)'}
                 stroke="var(--accent-gold)"
                 strokeWidth={index === coordinates.length - 1 ? 2 : 1.5}
               />

@@ -26,6 +26,38 @@ const PADDING_BOTTOM = 28;
 const PADDING_LEFT = 36;
 const PADDING_RIGHT = 16;
 
+const FALLBACK_GRID_STROKE = 'oklch(0% 0 0deg / 0.06)';
+const FALLBACK_LABEL_FILL = 'oklch(40% 0.01 260deg)';
+const FALLBACK_SERIES_STROKE = 'oklch(58% 0.14 235deg)';
+
+function extractCssVarName(value: string): string | null {
+  const match = value.trim().match(/^var\(\s*(--[a-zA-Z0-9-_]+)/);
+  return match?.[1] ?? null;
+}
+
+function resolveCssToken(tokenName: string, fallback: string): string {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return fallback;
+  }
+  const resolved = getComputedStyle(document.documentElement).getPropertyValue(tokenName).trim();
+  return resolved.length > 0 ? resolved : fallback;
+}
+
+function resolveCanvasColor(rawColor: string, fallback: string): string {
+  const varName = extractCssVarName(rawColor);
+  if (!varName) return rawColor;
+  return resolveCssToken(varName, fallback);
+}
+
+function withCanvasAlpha(baseColor: string, alpha: number): string {
+  const clampedAlpha = Math.max(0, Math.min(1, alpha));
+  const oklchMatch = baseColor.trim().match(/^oklch\(\s*([^/)]+?)(?:\s*\/\s*[^)]+)?\s*\)$/i);
+  if (oklchMatch?.[1]) {
+    return `oklch(${oklchMatch[1].trim()} / ${clampedAlpha})`;
+  }
+  return `oklch(58% 0.14 235deg / ${clampedAlpha})`;
+}
+
 /**
  * High-performance, zero-DOM-thrash Canvas 2D industrial telemetry chart.
  * Renders up to 100,000 continuous time-series points at 60 FPS without Recharts SVG tree inflation.
@@ -85,8 +117,15 @@ export function FastTelemetryChart({
     const plotWidth = Math.max(10, width - PADDING_LEFT - PADDING_RIGHT);
     const plotHeight = Math.max(10, currentHeight - PADDING_TOP - PADDING_BOTTOM);
 
+    const gridStroke = resolveCssToken('--overlay-medium', FALLBACK_GRID_STROKE);
+    const labelFill = resolveCssToken('--text-muted', FALLBACK_LABEL_FILL);
+    const seriesStroke = resolveCanvasColor(
+      color,
+      resolveCssToken('--dept-access-control', FALLBACK_SERIES_STROKE)
+    );
+
     // Draw background subtle grid lines
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.06)';
+    ctx.strokeStyle = gridStroke;
     ctx.lineWidth = 1;
     const gridRows = 4;
     for (let i = 0; i <= gridRows; i++) {
@@ -98,7 +137,7 @@ export function FastTelemetryChart({
     }
 
     if (activePoints.length === 0) {
-      ctx.fillStyle = '#6b7280';
+      ctx.fillStyle = labelFill;
       ctx.font = '12px "IBM Plex Sans", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('No Telemetry Data', PADDING_LEFT + plotWidth / 2, PADDING_TOP + plotHeight / 2);
@@ -123,7 +162,7 @@ export function FastTelemetryChart({
     const valRange = maxVal - minVal;
 
     // Draw Y-axis labels
-    ctx.fillStyle = '#6b7280';
+    ctx.fillStyle = labelFill;
     ctx.font = '10px monospace';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
@@ -149,7 +188,7 @@ export function FastTelemetryChart({
     }
 
     // Stroke line
-    ctx.strokeStyle = color.startsWith('var(') ? '#0284c7' : color;
+    ctx.strokeStyle = seriesStroke;
     ctx.lineWidth = 1.75;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -161,8 +200,8 @@ export function FastTelemetryChart({
     ctx.closePath();
 
     const gradient = ctx.createLinearGradient(0, PADDING_TOP, 0, PADDING_TOP + plotHeight);
-    gradient.addColorStop(0, 'rgba(2, 132, 199, 0.20)');
-    gradient.addColorStop(1, 'rgba(2, 132, 199, 0.01)');
+    gradient.addColorStop(0, withCanvasAlpha(seriesStroke, 0.2));
+    gradient.addColorStop(1, withCanvasAlpha(seriesStroke, 0.01));
     ctx.fillStyle = gradient;
     ctx.fill();
 

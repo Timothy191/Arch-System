@@ -61,7 +61,7 @@ export const PrecisionInput = React.forwardRef<HTMLInputElement, PrecisionInputP
         <div className="relative">
           <div
             className={cn(
-              'flex items-center overflow-hidden rounded-lg border border-[var(--border-emphasis)] bg-[var(--bg-primary)] transition-all focus-within:border-[#3ecf8e]/50 focus-within:ring-1 focus-within:ring-[#3ecf8e] hover:border-[#424242]',
+              'flex items-center overflow-hidden rounded-lg border border-[var(--border-emphasis)] bg-[var(--bg-primary)] transition-all focus-within:border-accent-mint/50 focus-within:ring-1 focus-within:ring-accent-mint hover:border-[var(--border-default)]',
               className
             )}
           >
@@ -101,7 +101,7 @@ export const PrecisionInput = React.forwardRef<HTMLInputElement, PrecisionInputP
             </div>
           </div>
           {suffix && (
-            <div className="pointer-events-none absolute top-1/2 right-10 -translate-y-1/2 font-medium text-[#4a4a4a] text-xs">
+            <div className="pointer-events-none absolute top-1/2 right-10 -translate-y-1/2 font-medium text-[var(--text-muted)] text-xs">
               {suffix}
             </div>
           )}
