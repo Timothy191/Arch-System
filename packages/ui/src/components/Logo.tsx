@@ -7,20 +7,39 @@ export const ARCH_LOGO_PATH =
 
 interface LogoProps {
   className?: string;
-  variant?: 'default' | 'focus' | 'gold';
+  variant?: 'default' | 'focus' | 'gold' | 'official';
 }
 
-export function Logo({ className, variant: _variant = 'default' }: LogoProps) {
-  // AGENT-TRACE: Vector logo rendering the official Arch OS scalable symbol in canonical Metallic Gold (--accent-gold / #d4af37)
+export function Logo({ className, variant = 'default' }: LogoProps) {
+  // AGENT-TRACE: Vector logo rendering the official Arch Linux scalable symbol (Metallic Gold by default, or Official Arch Blue for `variant="official"`).
+  const colorClass = variant === 'official' ? 'text-sky-600' : 'text-accent-gold';
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox={ARCH_LOGO_VIEWBOX}
-      className={cn('arch-logo-glyph fill-current text-accent-gold', className)}
+      className={cn('arch-logo-glyph fill-current', colorClass, className)}
       aria-hidden="true"
     >
       <path d={ARCH_LOGO_PATH} fillRule="evenodd" />
     </svg>
+  );
+}
+
+interface ArchLinuxWordmarkProps {
+  className?: string;
+  alt?: string;
+}
+
+export function ArchLinuxWordmark({
+  className,
+  alt = 'Arch Linux Official Logo',
+}: ArchLinuxWordmarkProps) {
+  return (
+    <img
+      src="/logos/archlinux/archlinux-logo-text.svg"
+      alt={alt}
+      className={cn('h-6 w-auto select-none', className)}
+    />
   );
 }
 

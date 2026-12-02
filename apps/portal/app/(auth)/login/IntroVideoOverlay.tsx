@@ -195,7 +195,7 @@ export function IntroVideoOverlay({
 
       <div className={TOP_BAR_CLASS}>
         <div className={BRAND_PILL_CLASS}>
-          <Logo variant="gold" className="h-5 w-5 shrink-0" />
+          <Logo variant="official" className="h-5 w-5 shrink-0" />
           <span className={BRAND_TEXT_CLASS}>Arch Systems · Operations Portal</span>
         </div>
       </div>
