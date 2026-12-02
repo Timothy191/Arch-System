@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { analyzeMigration, maskSql } from '../scripts/lint-migrations.mjs';
+import {
+  analyzeMigration,
+  evaluateSquawkFindings,
+  extractMigrationNumber,
+  loadSquawkBaseline,
+  maskSql,
+  parseArgs,
+} from '../scripts/lint-migrations.mjs';
 
 const compliant = `
 CREATE TABLE IF NOT EXISTS public.widgets (
@@ -149,4 +156,88 @@ test('Given masked SQL, When dollar-quoted bodies are removed, Then the length i
   const masked = maskSql(sql);
   assert.equal(masked.length, sql.length);
   assert.match(masked, /CREATE TABLE t/);
+});
+
+test('Given historical Squawk findings <= 241 matching baseline, When evaluated, Then they are suppressed', () => {
+  const baseline = {
+    maxMigrationNumber: 241,
+    files: {
+      'packages/database/migrations/002_control_room_tables.sql': {
+        'prefer-bigint-over-int': 2,
+      },
+    },
+  };
+  const findings = [
+    {
+      file: 'packages/database/migrations/002_control_room_tables.sql',
+      rule_name: 'prefer-bigint-over-int',
+      message: 'int column 1',
+    },
+    {
+      file: 'packages/database/migrations/002_control_room_tables.sql',
+      rule_name: 'prefer-bigint-over-int',
+      message: 'int column 2',
+    },
+  ];
+
+  const result = evaluateSquawkFindings(findings, baseline);
+  assert.equal(result.unbaselined.length, 0);
+  assert.equal(result.suppressedCount, 2);
+  assert.equal(result.suppressedFilesCount, 1);
+});
+
+test('Given Squawk findings in migration >= 242 or exceeding baseline, When evaluated, Then they fail strictly', () => {
+  const baseline = {
+    maxMigrationNumber: 241,
+    files: {
+      'packages/database/migrations/002_control_room_tables.sql': {
+        'prefer-bigint-over-int': 1,
+      },
+      'packages/database/migrations/242_future_migration.sql': {
+        'prefer-bigint-over-int': 99,
+      },
+    },
+  };
+  const findings = [
+    {
+      file: 'packages/database/migrations/002_control_room_tables.sql',
+      rule_name: 'prefer-bigint-over-int',
+      message: 'baselined',
+    },
+    {
+      file: 'packages/database/migrations/002_control_room_tables.sql',
+      rule_name: 'prefer-bigint-over-int',
+      message: 'excess on historical migration',
+    },
+    {
+      file: 'packages/database/migrations/242_future_migration.sql',
+      rule_name: 'prefer-bigint-over-int',
+      message: 'new migration >= 242 must never be suppressed',
+    },
+  ];
+
+  const result = evaluateSquawkFindings(findings, baseline);
+  assert.equal(result.suppressedCount, 1);
+  assert.equal(result.unbaselined.length, 2);
+  assert.deepEqual(
+    result.unbaselined.map((f) => f.message),
+    ['excess on historical migration', 'new migration >= 242 must never be suppressed']
+  );
+
+  const ignored = evaluateSquawkFindings(findings, baseline, { ignoreBaseline: true });
+  assert.equal(ignored.suppressedCount, 0);
+  assert.equal(ignored.unbaselined.length, 3);
+});
+
+test('Given --ignore-baseline CLI flag and squawk-baseline.json, When parsed and loaded, Then ceiling <= 241 holds', () => {
+  const parsed = parseArgs(['--all', '--ignore-baseline']);
+  assert.equal(parsed.mode, 'all');
+  assert.equal(parsed.ignoreBaseline, true);
+
+  const baseline = loadSquawkBaseline(new URL('../../..', import.meta.url).pathname);
+  assert.equal(baseline.maxMigrationNumber, 241);
+  for (const file of Object.keys(baseline.files)) {
+    const num = extractMigrationNumber(file);
+    assert.ok(num !== null && num <= 241, `Expected <= 241 for baselined migration ${file}`);
+  }
 });
