@@ -14,7 +14,7 @@ if [ -n "${SUPERSET_ROOT_PATH:-}" ] && [ -d "$SUPERSET_ROOT_PATH" ]; then
     mkdir -p "$(dirname "$dst")"
     cp -n "$src" "$dst" && echo "[setup] copied $src -> $dst"
   }
-  for f in .env .env.local .env.tools .env.integrations .env.vercel.prod; do
+  for f in .env .env.local .env.tools .env.integrations .env.vercel.prod .vercel/project.json; do
     copy_env "$SUPERSET_ROOT_PATH/$f" "$WORKSPACE_ROOT/$f"
   done
   for f in .env .env.local; do
