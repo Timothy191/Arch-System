@@ -107,6 +107,11 @@ jest.mock('@repo/redis', () => {
       return arr.length;
     }),
     sMembers: jest.fn(async (key: string) => Array.from(mockSets.get(key) ?? [])),
+    sScanIterator: jest.fn(async function* (key: string) {
+      for (const member of mockSets.get(key) ?? []) {
+        yield member;
+      }
+    }),
     scan: jest.fn(async () => ({ cursor: 0, keys: Array.from(mockCache.keys()) })),
     publish: jest.fn(async () => 1),
     ping: jest.fn(async () => 'PONG'),
@@ -128,6 +133,7 @@ jest.mock('@repo/redis', () => {
 jest.mock('../../packages/redis/src/client', () => {
   const actual = jest.requireActual('../../packages/redis/src/client');
   const mockCache = new Map<string, string>();
+  const mockSets = new Map<string, Set<string>>();
   const mockRedisClient = {
     get: jest.fn(async (key: string) => mockCache.get(key) ?? null),
     set: jest.fn(async (key: string, value: string) => {
@@ -138,9 +144,14 @@ jest.mock('../../packages/redis/src/client', () => {
       mockCache.set(key, value);
       return 'OK';
     }),
-    del: jest.fn(async (key: string) => {
-      mockCache.delete(key);
-      return 1;
+    del: jest.fn(async (keys: string | string[]) => {
+      const arr = Array.isArray(keys) ? keys : [keys];
+      let removed = 0;
+      for (const k of arr) {
+        if (mockCache.delete(k)) removed++;
+        mockSets.delete(k);
+      }
+      return removed;
     }),
     incr: jest.fn(async (key: string) => {
       const val = parseInt(mockCache.get(key) || '0', 10) + 1;
@@ -148,9 +159,24 @@ jest.mock('../../packages/redis/src/client', () => {
       return val;
     }),
     expire: jest.fn(async (_key: string, _seconds: number) => true),
+    sAdd: jest.fn(async (key: string, members: string | string[]) => {
+      const set = mockSets.get(key) ?? new Set<string>();
+      const arr = Array.isArray(members) ? members : [members];
+      for (const m of arr) set.add(m);
+      mockSets.set(key, set);
+      return arr.length;
+    }),
+    sMembers: jest.fn(async (key: string) => Array.from(mockSets.get(key) ?? [])),
+    sScanIterator: jest.fn(async function* (key: string) {
+      for (const member of mockSets.get(key) ?? []) {
+        yield member;
+      }
+    }),
+    publish: jest.fn(async () => 1),
     ping: jest.fn(async () => 'PONG'),
     flushDb: jest.fn(async () => {
       mockCache.clear();
+      mockSets.clear();
     }),
     isOpen: true,
   };

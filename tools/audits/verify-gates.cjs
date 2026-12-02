@@ -60,23 +60,45 @@ if (!fs.existsSync(manifestPath)) {
   }
 }
 
+function extractExpectedRunGateIds(scriptSrc, fastMode) {
+  const ids = [];
+  let inFastFalseBlock = false;
+  for (const rawLine of scriptSrc.split('\n')) {
+    if (/^\s*if\s+\[\[\s*"\$\{FAST_MODE\}"\s*==\s*"false"\s*\]\]/.test(rawLine)) {
+      inFastFalseBlock = true;
+      continue;
+    }
+    if (inFastFalseBlock && /^fi\b/.test(rawLine)) {
+      inFastFalseBlock = false;
+      continue;
+    }
+    const match = rawLine.match(/^\s*run_gate\s+(\d+)\b/);
+    if (match) {
+      if (fastMode && inFastFalseBlock) continue;
+      ids.push(Number(match[1]));
+    }
+  }
+  return ids;
+}
+
 if (manifest) {
   const gates = Array.isArray(manifest.gates) ? manifest.gates : [];
   // The minimum-gate floor must track the real suite size, not a hardcoded
-  // number. Count run_gate invocations in agent-verify.sh so adding or
-  // removing a gate keeps this check honest.
-  let expectedRunGates = 26; // fallback if the script cannot be read
+  // number. Parse run_gate invocations (including indented Stage 2 gates inside
+  // the FAST_MODE == "false" block) from agent-verify.sh so adding or removing
+  // a gate keeps this check honest in both full and --fast modes.
+  let expectedRunGates = isFastMode ? 18 : 26; // fallback if the script cannot be read
   try {
     const scriptPath = path.join(ROOT, 'tools', 'scripts', 'agent-verify.sh');
     const scriptSrc = fs.readFileSync(scriptPath, 'utf8');
-    const matches = scriptSrc.match(/^run_gate \d+/gm);
-    if (matches && matches.length > 0) expectedRunGates = matches.length;
+    const parsedIds = extractExpectedRunGateIds(scriptSrc, isFastMode);
+    if (parsedIds.length > 0) expectedRunGates = parsedIds.length;
   } catch {
     // keep fallback
   }
-  if (!isFastMode && gates.length < expectedRunGates) {
+  if (gates.length < expectedRunGates) {
     violations.push(
-      `Expected at least ${expectedRunGates} run_gate records in evidence manifest (counted from agent-verify.sh), found ${gates.length}`
+      `Expected at least ${expectedRunGates} run_gate records in ${isFastMode ? 'fast' : 'full'} evidence manifest (counted from agent-verify.sh), found ${gates.length}`
     );
   }
 
@@ -199,28 +221,28 @@ if (manifest && violations.length === 0) {
   // Verify gate-ID uniqueness and completeness (no gaps in mandatory gate coverage).
   // Gate IDs need not be strictly sequential after intentional removal of
   // non-functional gates; instead verify no mandatory gate is missing.
-  if (!isFastMode) {
-    const idSet = new Set(manifest.gates.map((g) => g.id));
-    const expectedGateIds = new Set();
-    try {
-      const scriptSrc = fs.readFileSync(
-        path.join(ROOT, 'tools', 'scripts', 'agent-verify.sh'),
-        'utf8'
-      );
-      for (const match of scriptSrc.matchAll(/^run_gate (\d+)/gm)) {
-        expectedGateIds.add(Number(match[1]));
-      }
-    } catch {
-      // fall back to sequential range
-      for (let id = 1; id <= manifest.gates.length; id += 1) expectedGateIds.add(id);
+  const idSet = new Set(manifest.gates.map((g) => g.id));
+  const expectedGateIds = new Set();
+  try {
+    const scriptSrc = fs.readFileSync(
+      path.join(ROOT, 'tools', 'scripts', 'agent-verify.sh'),
+      'utf8'
+    );
+    for (const id of extractExpectedRunGateIds(scriptSrc, isFastMode)) {
+      expectedGateIds.add(id);
     }
-    // Self-recorded gates (24, 27) are added by this verifier during the epilogue.
-    expectedGateIds.add(24);
-    expectedGateIds.add(27);
-    for (const id of expectedGateIds) {
-      if (!idSet.has(id)) {
-        violations.push(`Missing Gate ID #${id} in full verification manifest.`);
-      }
+  } catch {
+    // fall back to sequential range
+    for (let id = 1; id <= manifest.gates.length; id += 1) expectedGateIds.add(id);
+  }
+  // Self-recorded gates (24, 27) are added by this verifier during the epilogue.
+  expectedGateIds.add(24);
+  expectedGateIds.add(27);
+  for (const id of expectedGateIds) {
+    if (!idSet.has(id)) {
+      violations.push(
+        `Missing Gate ID #${id} in ${isFastMode ? 'fast' : 'full'} verification manifest.`
+      );
     }
   }
 }

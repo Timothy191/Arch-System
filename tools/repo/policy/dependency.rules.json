@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-11-18T11:08:21.089Z",
+  "generatedAt": "2026-12-01T19:48:10.827Z",
   "rules": [
     {
       "sourceTag": "scope:app",
@@ -49,6 +49,18 @@
       "targetTag": "scope:app",
       "allowed": false,
       "reason": "packages/* must not depend on apps/* (inversion of dependency)"
+    },
+    {
+      "sourceTag": "scope:feature",
+      "targetTag": "scope:app",
+      "allowed": false,
+      "reason": "libs/features/* must not depend on apps/* (inversion of dependency)"
+    },
+    {
+      "sourceTag": "scope:feature",
+      "targetTag": "scope:package:db-internal",
+      "allowed": false,
+      "reason": "libs/features/* must not import packages/database directly; use packages/supabase client"
     }
   ]
 }

@@ -32,6 +32,7 @@ const IGNORED_DIRS = new Set([
 ]);
 
 const DEFAULT_OUTPUT_PATH = '.ci-local/parallel-deployment-metrics.json';
+const DEFAULT_BENCHMARK_INTERCOM_PATH = path.join(ROOT_DIR, '.ci-local', 'parallel-intercom.jsonl');
 const INTERCOM_PATH = path.join(ROOT_DIR, '.agents', 'a2a', 'whiteboard', 'intercom.jsonl');
 
 function auditFileWithAst(filePath, content, tsModule) {
@@ -352,6 +353,7 @@ async function runPoolProfile(files, agentCount) {
 function parseCliArgs(argv) {
   const args = {
     benchmark: false,
+    recordIntercom: false,
     agents: undefined,
     output: DEFAULT_OUTPUT_PATH,
     help: false,
@@ -360,6 +362,8 @@ function parseCliArgs(argv) {
   for (const token of argv) {
     if (token === '--benchmark') {
       args.benchmark = true;
+    } else if (token === '--record-intercom') {
+      args.recordIntercom = true;
     } else if (token === '--help' || token === '-h') {
       args.help = true;
     } else if (token.startsWith('--agents=')) {
@@ -378,8 +382,9 @@ function parseCliArgs(argv) {
   return args;
 }
 
-function appendWhiteboardBenchmarkEvent(report) {
-  const dir = path.dirname(INTERCOM_PATH);
+function appendWhiteboardBenchmarkEvent(report, { recordIntercom = false } = {}) {
+  const targetPath = recordIntercom ? INTERCOM_PATH : DEFAULT_BENCHMARK_INTERCOM_PATH;
+  const dir = path.dirname(targetPath);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -390,14 +395,14 @@ function appendWhiteboardBenchmarkEvent(report) {
     messageType: 'BENCHMARK_COMPLETE',
     content: `Parallel benchmark completed (maxAgents=${report.maxAgentsTested}, peakSpeedup=${report.peakSpeedupFactor}x, efficiency=${report.parallelEfficiencyPct}%, overhead=${report.coordinationOverheadPct}%, races=${report.raceConditionViolations}, parity=${report.qualityParityPassed})`,
   };
-  fs.appendFileSync(INTERCOM_PATH, `${JSON.stringify(event)}\n`, 'utf8');
+  fs.appendFileSync(targetPath, `${JSON.stringify(event)}\n`, 'utf8');
 }
 
 async function runMain() {
   const args = parseCliArgs(process.argv.slice(2));
   if (args.help) {
     process.stdout.write(
-      'Usage: node tools/scripts/parallel-agent-deploy.mjs [--benchmark] [--agents=<n>] [--output=<path>]\n'
+      'Usage: node tools/scripts/parallel-agent-deploy.mjs [--benchmark] [--record-intercom] [--agents=<n>] [--output=<path>]\n'
     );
     return;
   }
@@ -475,7 +480,7 @@ async function runMain() {
   fs.writeFileSync(outAbsPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 
   if (args.benchmark) {
-    appendWhiteboardBenchmarkEvent(report);
+    appendWhiteboardBenchmarkEvent(report, { recordIntercom: args.recordIntercom });
   }
 
   process.stdout.write(

@@ -1,6 +1,6 @@
 # ⚡ Technology Stack & Catalog Map
 
-**Generated:** ${dateInfo.displayDate}  
+**Generated:** 12/2/2026, 4:09:35 AM UTC  
 **Architecture:** Federated Turborepo Monorepo + Next.js 16 App Router + Supabase PostgreSQL 17
 
 ---
@@ -10,12 +10,12 @@
 | Layer | Technology | Version / Spec | Responsibility |
 | :--- | :--- | :--- | :--- |
 | **Monorepo Engine** | Turborepo + pnpm | Turbo 2.x, pnpm 9.15.9 | Task pipeline hashing, catalog versioning, remote caching |
-| **Frontend Framework** | Next.js App Router | 16.3.8 | Edge request proxy (`proxy.ts`), React Server Components, Server Actions |
+| **Frontend Framework** | Next.js App Router | 16.4.6 | Edge request proxy (`proxy.ts`), React Server Components, Server Actions |
 | **UI Runtime** | React | 19.x | Concurrent transitions, `use()` promise unwrap, Server Components |
 | **Design System** | OKLCH Tokens + Tailwind | Tailwind 3.4.x | Light-mode only, semantic OKLCH color space, Liquid GlassCard surfaces |
-| **Persistence** | Supabase PostgreSQL | PostgreSQL 17 | PgBouncer pool, 189 immutable SQL migrations, 100% InitPlan RLS |
+| **Persistence** | Supabase PostgreSQL | PostgreSQL 17 | PgBouncer pool, 191 immutable SQL migrations, 100% InitPlan RLS |
 | **Cache & Limits** | Redis Cluster | Redis 7.x | L1/L2 cache tags, RBAC sessions, stream consumer groups, token bucket |
-| **Contracts & Validation**| Zod | Zod 3.x (`@repo/contract`) | Canonical mutation and query schemas with zero database-to-API drift |
+| **Contracts & Validation**| Zod | Zod 4.6.6 (`@repo/contract`) | Canonical mutation and query schemas with zero database-to-API drift |
 | **Telemetry & Observability** | OpenTelemetry + Langfuse | OTEL SDK + Langfuse | Distributed spans, AI agent cost accounting, trace inspection |
 | **Testing & Quality** | Biome, Jest, Playwright | Modern Agent Toolchain | Strict linting, unit/integration testing, visual regression testing |
 

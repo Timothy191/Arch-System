@@ -4,23 +4,23 @@ This directory contains shared packages for the Arch Systems monorepo. Each pack
 
 ## Package Overview
 
-| Package | Purpose | Consumers | Notes |
-
-| `@repo/agents`            | Agent orchestration and workflow execution components                      | apps/portal, CI/CD          | Manages AI agent lifecycles, memory stores, and LLM reasoning pipelines.                                                                                                                                         |
-| ------------------------- | -------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@repo/contract`          | API type definitions and validation schemas using Zod                      | apps/portal, other packages | Contains schemas for admin, AI, control-room, export, forms, scanner, sync, telemetry, and webhooks. Source of truth for shared TypeScript types across frontend/backend.                                        |
-| `@repo/database`          | SQL migrations (source of truth)                                           | apps/portal (via Supabase)  | Migration files are the canonical schema definition. `packages/supabase/migrations/` and `packages/database/supabase/migrations/` are symlinks to the canonical tree — never replace them with real directories. |
-| `@repo/errors`            | Structured error classes with context and cause tracking                   | apps/portal                 | Provides 8 error classes: AppError, ValidationError, AuthError, ForbiddenError, NotFoundError, ConflictError, APIError, DatabaseError, RateLimitError. Includes type guard functions for safe error handling.    |
-| `@repo/eslint-config`     | Shared ESLint configurations                                               | All packages/apps           | Provides `library.js`, `next.js`, and `react-internal.js` configurations. Tooling package.                                                                                                                       |
-| `@repo/logger`            | Centralized logging utilities and formatting                               | apps/portal, other packages | Structured logging system with Winston/Pino integration and context propagation for distributed tracing.                                                                                                         |
-| `@repo/eval`              | LLM evaluation suite for AI service quality and code generation compliance | CI/CD                       | Python/DeepEval framework. Tests AI service outputs and code generation against golden cases and compliance metrics (RLS completeness, design system, import patterns). Not part of `pnpm quality`.              |
-| `@repo/rate-limiter`      | Rate limiting with multiple strategies and stores                          | apps/portal (potentially)   | Supports fixed-window, sliding-window, and token-bucket strategies. Includes memory and Redis stores. Uses dependency injection—does NOT depend on @repo/redis.                                                  |
-| `@repo/redis`             | Redis client, caching helpers, cache stats, TTL registry                   | apps/portal                 | Provides department slug resolution caching and general cache utilities. Includes cache hit/miss stats and tag-based invalidation.                                                                               |
-| `@repo/supabase`          | Supabase clients and type-safe query builders                              | apps/portal                 | Exports browser, server, middleware, read-replica, and service-role clients. Includes Kysely integration for type-safe queries.                                                                                  |
-| `@repo/theme`             | OKLCH design tokens, Tailwind preset, CSS variables                        | @repo/ui, apps/portal       | Single source of truth for design tokens. Uses Style Dictionary for code generation to `tokens/generated.ts`. Edit `tokens.json` → run build.                                                                    |
-| `@repo/typescript-config` | Shared TypeScript configuration                                            | All packages/apps           | Tooling package. Ensures consistent TS settings across the monorepo.                                                                                                                                             |
-| `@repo/ui`                | Shared Radix/shadcn UI components                                          | apps/portal                 | Component library depends on `@repo/theme` for design tokens. Exports Glass cards, animated components, data grids, workflow builders, and more.                                                                 |
-| `@repo/utils`             | Utility functions for third-party integrations                             | apps/portal                 | Provides helpers for Novu notifications, Inngest workflows, and Excel exports. Pure functions with no business logic.                                                                                            |
+| Package                   | Purpose                                                                    | Consumers                       | Notes                                                                                                                                                                                                            |
+| ------------------------- | -------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@repo/agents`            | Agent orchestration and workflow execution components                      | apps/portal, CI/CD              | Manages AI agent lifecycles, memory stores, and LLM reasoning pipelines.                                                                                                                                         |
+| `@repo/code-intelligence` | Tree-sitter symbol search, context assembly, and refactoring safety        | tools, CI/CD                    | AST-backed code intelligence substrate for impact analysis and context packing.                                                                                                                                  |
+| `@repo/contract`          | API type definitions and validation schemas using Zod                      | apps/portal, other packages     | Contains schemas for admin, AI, control-room, export, forms, scanner, sync, telemetry, and webhooks. Source of truth for shared TypeScript types across frontend/backend.                                        |
+| `@repo/database`          | SQL migrations (source of truth)                                           | apps/portal (via Supabase)      | Migration files are the canonical schema definition. `packages/supabase/migrations/` and `packages/database/supabase/migrations/` are symlinks to the canonical tree — never replace them with real directories. |
+| `@repo/errors`            | Structured error classes with context and cause tracking                   | apps/portal, @repo/intelligence | Provides 9 error classes: AppError, ValidationError, AuthError, ForbiddenError, NotFoundError, ConflictError, APIError, DatabaseError, RateLimitError. Includes type guard functions for safe error handling.    |
+| `@repo/eval`              | LLM evaluation suite for AI service quality and code generation compliance | CI/CD                           | Python/DeepEval framework. Tests AI service outputs and code generation against golden cases and compliance metrics (RLS completeness, design system, import patterns).                                          |
+| `@repo/intelligence`      | Operational mining intelligence engines                                    | apps/portal                     | Telemetry anomaly detection, predictive maintenance FMEA, production forecasting, shift handover synthesis, and grounded operations copilot.                                                                     |
+| `@repo/logger`            | Centralized logging utilities and formatting                               | apps/portal, other packages     | Structured logging system with Winston/Pino integration and context propagation for distributed tracing.                                                                                                         |
+| `@repo/rate-limiter`      | Rate limiting with multiple strategies and stores                          | apps/portal (potentially)       | Supports fixed-window, sliding-window, and token-bucket strategies. Includes memory and Redis stores. Uses dependency injection—does NOT depend on @repo/redis.                                                  |
+| `@repo/redis`             | Redis client, caching helpers, cache stats, TTL registry                   | apps/portal                     | Provides department slug resolution caching and general cache utilities. Includes cache hit/miss stats and tag-based invalidation.                                                                               |
+| `@repo/supabase`          | Supabase clients and type-safe query builders                              | apps/portal                     | Exports browser, server, middleware, read-replica, and service-role clients. Includes Kysely integration for type-safe queries.                                                                                  |
+| `@repo/theme`             | OKLCH design tokens, Tailwind preset, CSS variables                        | @repo/ui, apps/portal           | Single source of truth for design tokens. Uses Style Dictionary for code generation to `tokens/generated.ts`. Edit `tokens.json` → run build.                                                                    |
+| `@repo/typescript-config` | Shared TypeScript configuration                                            | All packages/apps               | Tooling package. Ensures consistent TS settings across the monorepo.                                                                                                                                             |
+| `@repo/ui`                | Shared Radix/shadcn UI components                                          | apps/portal                     | Component library depends on `@repo/theme` for design tokens. Exports Glass cards, animated components, data grids, workflow builders, and more.                                                                 |
+| `@repo/utils`             | Utility functions for third-party integrations                             | apps/portal                     | Provides helpers for Novu notifications, Inngest workflows, and Excel exports. Pure functions with no business logic.                                                                                            |
 
 ## Dependency Graph
 
@@ -32,15 +32,18 @@ This directory contains shared packages for the Arch Systems monorepo. Each pack
       └─ apps/portal
 
 @repo/errors
+  ├─ @repo/intelligence
+  │   └─ apps/portal
+  └─ apps/portal
+
+@repo/contract
+  ├─ @repo/intelligence
   └─ apps/portal
 
 @repo/redis
   └─ apps/portal
 
 @repo/supabase
-  └─ apps/portal
-
-@repo/contract
   └─ apps/portal
 
 @repo/utils
@@ -50,11 +53,12 @@ This directory contains shared packages for the Arch Systems monorepo. Each pack
   └─ (optional for apps/portal, uses dependency injection)
 ```
 
-### Tooling Packages
+### Tooling & Analysis Packages
 
 ```
-@repo/eslint-config → All packages/apps
 @repo/typescript-config → All packages/apps
+@repo/code-intelligence → Tooling & CodeGraph substrate
+@repo/eval → AI & compliance evaluation suite
 ```
 
 ## Key Design Decisions
@@ -84,7 +88,7 @@ This package is **intentionally separate**:
 
 ### Tooling Package Placement
 
-- `@repo/eslint-config` and `@repo/typescript-config` are in the flat packages structure
+- `@repo/typescript-config` lives in the flat `packages/` structure (linting and formatting are enforced repo-wide via Biome in root `biome.json` and boundary rules in `tools/repo/policy/`).
 - If more tooling packages are added (e.g., jest-config, prettier-config), consider grouping them under a `tooling/` or `config/` directory
 
 ## Adding a New Package
@@ -108,7 +112,7 @@ This package is **intentionally separate**:
 
 1. Add migration to `packages/database/migrations/NNN_description.sql`
 2. Run `pnpm --filter @repo/database supabase:push`
-3. Run `pnpm --filter @repo/database supabase:gen`
+3. Run `pnpm --filter @repo/database db:types` (invokes `@repo/supabase` `supabase:gen-types`)
 4. Commit migration + updated `packages/supabase/src/database.types.ts`
 
 ## Package Entry Points

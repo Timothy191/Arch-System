@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-17T12:42:11.944Z",
+  "generatedAt": "2026-12-01T19:48:12.523Z",
   "config": {
     "maxUtilitiesPerElement": 20,
     "duplicateMinTokens": 10,
@@ -11,14 +11,6 @@
     "active:scale-95 bg-[var(--bg-secondary)] border border-[var(--border-default)] flex font-medium h-12 hover:bg-[var(--bg-tertiary)] items-center justify-center rounded-xl text-lg touch-manipulation transition-all w-12": {
       "tokens": 15,
       "uses": 4
-    },
-    "active:scale-95 bg-white border border-black/[0.08] flex font-semibold gap-1.5 gold-steel-border gold-steel-border-slim hover:border-[var(--accent-blue)] hover:text-[var(--accent-blue)] items-center px-3 py-1.5 rounded-lg shadow-2xs text-[var(--text-heading)] text-xs transition-all": {
-      "tokens": 19,
-      "uses": 5
-    },
-    "active:scale-[0.98] bg-[var(--bg-secondary)] border border-[var(--border-subtle)] duration-200 font-medium gap-2 gold-steel-border gold-steel-border-slim hover:bg-[var(--bg-tertiary)] hover:scale-[1.02] hover:text-[var(--text-heading)] inline-flex items-center px-4 py-2 rounded-lg text-[var(--text-secondary)] text-sm transition-all": {
-      "tokens": 20,
-      "uses": 3
     },
     "animate-in backdrop-blur-sm bg-black/40 duration-200 fade-in fixed flex inset-0 items-center justify-center p-4 z-50": {
       "tokens": 12,
@@ -31,14 +23,6 @@
     "bg-[var(--bg-primary)] border border-[var(--border-default)] font-mono px-3 py-2 rounded-lg text-[var(--text-heading)] text-sm w-full": {
       "tokens": 10,
       "uses": 6
-    },
-    "bg-[var(--bg-primary)] border border-[var(--border-emphasis)] focus:border-violet-500/50 focus:outline-none focus:ring-1 focus:ring-violet-500/20 placeholder:text-[#555] px-3 py-2 resize-none rounded-lg text-[var(--text-heading)] text-sm transition-colors w-full": {
-      "tokens": 16,
-      "uses": 3
-    },
-    "bg-[var(--bg-primary)] border border-[var(--border-emphasis)] focus:border-violet-500/50 focus:outline-none focus:ring-1 focus:ring-violet-500/20 px-3 py-2 rounded-lg text-[var(--text-heading)] text-sm transition-colors w-full": {
-      "tokens": 14,
-      "uses": 9
     },
     "bg-[var(--bg-secondary)] border border-[var(--accent-blue)]/30 flex flex-wrap gap-4 items-center justify-between p-3.5 rounded-lg": {
       "tokens": 10,
@@ -70,14 +54,6 @@
     },
     "bg-[var(--bg-secondary)] border border-[var(--border-default)] font-mono px-3 py-1.5 rounded-lg self-start sm:self-auto text-[var(--text-muted)] text-xs": {
       "tokens": 11,
-      "uses": 6
-    },
-    "bg-[var(--bg-secondary)] border border-[var(--border-subtle)] font-medium px-3 py-1.5 rounded-lg text-[var(--text-heading)] text-xs transition-all": {
-      "tokens": 10,
-      "uses": 3
-    },
-    "bg-black/[0.03] border border-black/[0.08] flex font-medium gap-1.5 gold-steel-border gold-steel-border-slim items-center px-3 py-1.5 rounded-lg text-[var(--text-secondary)]": {
-      "tokens": 13,
       "uses": 4
     },
     "border-border-subtle border-t flex font-mono items-center justify-between mt-3 pt-2 text-[11px] text-text-muted": {
@@ -86,7 +62,7 @@
     },
     "cursor-default flex focus:bg-black/[0.04] gap-2.5 hover:bg-black/[0.04] items-center mx-1 my-0.5 px-2 py-1.5 rounded-md": {
       "tokens": 11,
-      "uses": 7
+      "uses": 5
     },
     "cursor-pointer flex focus:bg-black/[0.04] gap-2.5 hover:bg-black/[0.04] items-center mx-1 my-0.5 px-2 py-1.5 rounded-lg": {
       "tokens": 11,
@@ -103,10 +79,6 @@
     "cursor-pointer font-semibold gap-2 inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs transition-all": {
       "tokens": 10,
       "uses": 3
-    },
-    "flex font-bold h-5 hover:bg-black/[0.05] items-center justify-center rounded text-[12px] text-[var(--text-secondary)] w-5": {
-      "tokens": 10,
-      "uses": 4
     }
   }
 }

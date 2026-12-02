@@ -1,6 +1,6 @@
 # 🕸️ Project Dependencies & Monorepo Graph Map
 
-**Generated:** ${dateInfo.displayDate}  
+**Generated:** 12/2/2026, 4:09:35 AM UTC  
 **Workspace:** Turborepo Monorepo Workspace (pnpm 9.15.9)
 
 ---

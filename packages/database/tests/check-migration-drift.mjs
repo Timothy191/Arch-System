@@ -47,7 +47,7 @@ const SEQUENTIAL_FILE_REGEX = /^(\d{3,4})_(.+)\.sql$/;
 const RUNTIME_PARTITION_RE = /_p\d{4}_\d{2}$/;
 // External / non-public schemas are never created by migrations
 const EXTERNAL_SCHEME_RE =
-  /^(auth|storage|cron|extensions|graphql_public|supabase_migrations|pg_|information_schema)/;
+  /^(auth|storage|realtime|cron|extensions|graphql_public|supabase_migrations|pg_|information_schema)/;
 
 const SYMLINK_TARGETS = [
   {

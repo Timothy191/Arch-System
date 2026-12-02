@@ -19,6 +19,7 @@
  * Check via: pnpm policy:check (fails if drift detected)
  */
 
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -85,20 +86,35 @@ const DEPENDENCY_RULES = [
     allowed: false,
     reason: 'packages/* must not depend on apps/* (inversion of dependency)',
   },
+
+  // Forbidden: feature libraries must not depend on apps/* or database internals
+  {
+    sourceTag: 'scope:feature',
+    targetTag: 'scope:app',
+    allowed: false,
+    reason: 'libs/features/* must not depend on apps/* (inversion of dependency)',
+  },
+  {
+    sourceTag: 'scope:feature',
+    targetTag: 'scope:package:db-internal',
+    allowed: false,
+    reason:
+      'libs/features/* must not import packages/database directly; use packages/supabase client',
+  },
 ];
 
 const REQUIRED_CHECKS = [
   {
     projectType: 'app',
-    targets: ['build', 'lint', 'typecheck', 'test'],
+    targets: ['build', 'lint', 'type-check', 'test'],
     blocking: true,
   },
   {
     projectType: 'package',
-    targets: ['build', 'lint', 'typecheck'],
+    targets: ['build', 'lint', 'type-check'],
     blocking: true,
   },
-  { projectType: 'tool', targets: ['lint', 'typecheck'], blocking: false },
+  { projectType: 'tool', targets: ['lint', 'type-check'], blocking: false },
 ];
 
 const INTENT_CAPABILITIES = [
@@ -396,6 +412,11 @@ if (CHECK_MODE && !allOk) {
 }
 
 if (!CHECK_MODE) {
+  const jsonPaths = _JSON_FILES.map((name) => path.join(OUTPUT_DIR, name));
+  spawnSync('pnpm', ['exec', 'biome', 'format', '--write', ...jsonPaths], {
+    cwd: path.resolve(__dirname, '..', '..'),
+    stdio: 'ignore',
+  });
   console.log(`\n✅ All 5 policy files generated.`);
   console.log(
     'Next: git add tools/repo/policy/ tools/repo/policy-compiler.cjs package.json and commit.'

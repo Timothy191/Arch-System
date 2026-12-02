@@ -37,8 +37,8 @@ function buildCodebaseMaps(dateInfo) {
         'Next.js 16 App Router hierarchy, edge proxy, Redis-cached RBAC, and leaf client interactivity.',
       content: `# 🗺️ Route & Feature Architecture Map
 
-**Generated:** \${dateInfo.displayDate}  
-**System:** Arch-System Mining Operations Portal (Next.js 16.3.8 App Router + React 19)
+**Generated:** ${dateInfo.displayDate}  
+**System:** Arch-System Mining Operations Portal (Next.js 16.4.6 App Router + React 19)
 
 ---
 
@@ -117,7 +117,7 @@ Every Server Action strictly adheres to the machine-enforced 7-step execution or
       summary: `Postgres schema topology, ${migrationCount} migrations, 100% InitPlan RLS policy enforcement, and entity relationships.`,
       content: `# 🔒 Database Schema & Topology Map
 
-**Generated:** \${dateInfo.displayDate}  
+**Generated:** ${dateInfo.displayDate}  
 **Engine:** PostgreSQL 17 via Supabase  
 **Migrations SSoT:** \`packages/database/migrations/\` (${migrationCount} Applied Immutable Migrations)
 
@@ -244,7 +244,7 @@ erDiagram
         'Multi-stage pipeline: local preflight, parallel CI matrices, security audits, build, deploy, and health probes.',
       content: `# 🚀 CI/CD Pipeline & Quality Gate Topology Map
 
-**Generated:** \${dateInfo.displayDate}  
+**Generated:** ${dateInfo.displayDate}  
 **Orchestration:** Local Preflight + GitHub Actions + Vercel Production Deploy
 
 ---
@@ -322,7 +322,7 @@ flowchart TD
         'Inventory of runtime engines, Next.js 16, React 19, OKLCH design system, Redis façade, and Architectural Decision Records.',
       content: `# ⚡ Technology Stack & Catalog Map
 
-**Generated:** \${dateInfo.displayDate}  
+**Generated:** ${dateInfo.displayDate}  
 **Architecture:** Federated Turborepo Monorepo + Next.js 16 App Router + Supabase PostgreSQL 17
 
 ---
@@ -332,12 +332,12 @@ flowchart TD
 | Layer | Technology | Version / Spec | Responsibility |
 | :--- | :--- | :--- | :--- |
 | **Monorepo Engine** | Turborepo + pnpm | Turbo 2.x, pnpm 9.15.9 | Task pipeline hashing, catalog versioning, remote caching |
-| **Frontend Framework** | Next.js App Router | 16.3.8 | Edge request proxy (\`proxy.ts\`), React Server Components, Server Actions |
+| **Frontend Framework** | Next.js App Router | 16.4.6 | Edge request proxy (\`proxy.ts\`), React Server Components, Server Actions |
 | **UI Runtime** | React | 19.x | Concurrent transitions, \`use()\` promise unwrap, Server Components |
 | **Design System** | OKLCH Tokens + Tailwind | Tailwind 3.4.x | Light-mode only, semantic OKLCH color space, Liquid GlassCard surfaces |
-| **Persistence** | Supabase PostgreSQL | PostgreSQL 17 | PgBouncer pool, 189 immutable SQL migrations, 100% InitPlan RLS |
+| **Persistence** | Supabase PostgreSQL | PostgreSQL 17 | PgBouncer pool, ${migrationCount} immutable SQL migrations, 100% InitPlan RLS |
 | **Cache & Limits** | Redis Cluster | Redis 7.x | L1/L2 cache tags, RBAC sessions, stream consumer groups, token bucket |
-| **Contracts & Validation**| Zod | Zod 3.x (\`@repo/contract\`) | Canonical mutation and query schemas with zero database-to-API drift |
+| **Contracts & Validation**| Zod | Zod 4.6.6 (\`@repo/contract\`) | Canonical mutation and query schemas with zero database-to-API drift |
 | **Telemetry & Observability** | OpenTelemetry + Langfuse | OTEL SDK + Langfuse | Distributed spans, AI agent cost accounting, trace inspection |
 | **Testing & Quality** | Biome, Jest, Playwright | Modern Agent Toolchain | Strict linting, unit/integration testing, visual regression testing |
 
@@ -371,7 +371,7 @@ flowchart TD
         'Dependency relationships, scope-tag hierarchy, and module boundaries in the monorepo.',
       content: `# 🕸️ Project Dependencies & Monorepo Graph Map
 
-**Generated:** \${dateInfo.displayDate}  
+**Generated:** ${dateInfo.displayDate}  
 **Workspace:** Turborepo Monorepo Workspace (pnpm 9.15.9)
 
 ---
@@ -441,7 +441,7 @@ flowchart TD
         'Visual Mermaid diagram of Turborepo task execution graph, caching pipelines, and project hierarchy.',
       content: `# ⚡ Turborepo Project Graph & Task Pipeline Map
 
-**Generated:** \${dateInfo.displayDate}  
+**Generated:** ${dateInfo.displayDate}  
 **Orchestration Engine:** Turborepo 2.x + pnpm Workspaces
 
 ---
@@ -550,7 +550,7 @@ graph TD
         'Visual Mermaid diagram of complete monorepo dependency graph and module boundary matrix.',
       content: `# 🕸️ Monorepo Dependencies & Topology Graph Map
 
-**Generated:** \${dateInfo.displayDate}  
+**Generated:** ${dateInfo.displayDate}  
 **Architecture:** Turborepo Monorepo Topology
 
 ---
@@ -629,7 +629,7 @@ graph LR
       summary: 'Directory layout, package responsibilities, and workspace modularization rules.',
       content: `# 📁 Package Structure & Module Map
 
-**Generated:** \${dateInfo.displayDate}  
+**Generated:** ${dateInfo.displayDate}  
 **Standard**: Clean Workspace Modularization + Strict Directional Layering
 
 ---
@@ -646,8 +646,8 @@ flowchart TD
 
     subgraph FeatureLayer ["libs/features/ (Domain Feature Libraries)"]
         AUTH_LIB["@repo/auth (ui · data-access · utils)"]
-        DEPTS_LIB["@repo/departments (ui · data-access · utils)"]
-        HUB_LIB["@repo/hub (ui · data-access · utils)"]
+        DEPTS_LIB["@repo/departments (ui · data-access)"]
+        HUB_LIB["@repo/hub (ui)"]
     end
 
     subgraph SharedLayer ["libs/shared/ (Shared Feature Primitives)"]
@@ -667,6 +667,8 @@ flowchart TD
         P_LOGGER["@repo/logger (Structured Pino/Winston)"]
         P_RATELIMIT["@repo/rate-limiter (Token bucket)"]
         P_AGENTS["@repo/agents (Specialist swarms · Langfuse)"]
+        P_INTEL["@repo/intelligence (Anomaly · FMEA · Copilot)"]
+        P_CODE_INTEL["@repo/code-intelligence (Tree-sitter substrate)"]
     end
 
     ROOT --> PORTAL
@@ -685,16 +687,21 @@ flowchart TD
   - \`@repo/theme\`: Single Source of Truth for OKLCH color primitives and Tailwind configuration preset.
   - \`@repo/contract\`: Canonical Zod schemas defining all database tables, API mutations, and input validation.
   - \`@repo/supabase\`: SSR/Browser/Kysely Supabase client factories and auth helpers.
-  - \`@repo/database\`: Numbered SQL migrations (\`migrations/*.sql\`), RLS policies, and generated DB types.
+  - \`@repo/database\`: Numbered SQL migrations (\`migrations/*.sql\`), RLS policies, and migration linters.
   - \`@repo/redis\`: Capability-only façade for L1/L2 caching, session management, locks, and streams.
   - \`@repo/errors\`: Canonical \`AppError\` domain error class hierarchy.
   - \`@repo/logger\`: Structured telemetry and log formatting.
   - \`@repo/rate-limiter\`: Token bucket and sliding window rate limiting.
   - \`@repo/agents\`: Multi-agent orchestration, LLM Critique Council, and Langfuse tracing.
-- **\`libs/features/\`**: Domain-specific business logic divided into \`ui\`, \`data-access\`, and \`utils\`:
-  - \`@repo/auth\`: Authentication forms, session guards, and credential handlers.
-  - \`@repo/departments\`: Mining operational departments (drilling, production, control room, engineering, access control).
-  - \`@repo/hub\`: Central Command Hub carousel, live department grid, and KPI strip.
+  - \`@repo/intelligence\`: Operational mining intelligence engines (telemetry anomaly detection, FMEA, handover synthesis).
+  - \`@repo/code-intelligence\`: Tree-sitter symbol search, context assembly, and refactoring safety substrate.
+  - \`@repo/eval\`: Python/DeepEval evaluation suite for AI service quality and code generation compliance.
+  - \`@repo/utils\`: Third-party integration helpers (Inngest, Novu, Excel exports).
+  - \`@repo/typescript-config\`: Shared strict TypeScript compiler baselines.
+- **\`libs/features/\`**: Domain-specific business logic divided into workspace subpackages:
+  - \`@repo/auth/{ui,data-access,utils}\`: Authentication forms, session guards, and credential handlers.
+  - \`@repo/departments/{ui,data-access}\`: Mining operational departments (drilling, production, control room, engineering, access control).
+  - \`@repo/hub/ui\`: Central Command Hub carousel, live department grid, and KPI strip.
 - **\`libs/shared/\`**: Cross-feature shared utilities, custom hooks, and data-access adapters.
 - **\`tools/\`**: Build-time verification scripts, policy compiler, anti-drift test suites, and codebase map generators.
 - **\`codebase-maps/\`**: Automated architectural topology maps, versioned snapshots, and metadata manifest index.
@@ -709,7 +716,7 @@ flowchart TD
         'Role-assigned specialist agents, SubagentCoordinator, and the mandatory Architectural Pre-Flight Research Gate.',
       content: `# 🤖 Multi-Agent Architecture & Pre-Flight Research Gate Map
 
-**Generated:** \${dateInfo.displayDate}  
+**Generated:** ${dateInfo.displayDate}  
 **Package:** \`@repo/agents\`  
 **Orchestration:** Multi-Agent Specialist Hierarchy + Langfuse Tracing + MCP Integration
 
@@ -759,10 +766,10 @@ flowchart TD
 - **Implementation**: \`SubagentCoordinator.evaluateArchitecturalPreFlight(proposal, scope)\`.
 - **Benchmark Evaluation Surface**:
   - **Airbnb / PayPal**: Semantic Data Contracts (Zero database-to-contract drift).
-  - **Netflix / ThoughtWorks**: Architecture-as-Code Fitness Functions (Drift Health Index $ge 90%$).
+  - **Netflix / ThoughtWorks**: Architecture-as-Code Fitness Functions (Drift Health Index >= 90%).
   - **Uber / Sourcegraph**: AST Codebase Maps & Topology Graphs.
   - **Meta / Google**: Perceptual visual diffing & synthetic navigation canaries.
-- **Observability**: Langfuse traces trace every agent invocation, tracking token budget (enforcing $le 30%$ context window usage) and step-by-step tool latency.
+- **Observability**: Langfuse traces trace every agent invocation, tracking token budget (enforcing <= 30% context window usage) and step-by-step tool latency.
 `,
     },
   ];

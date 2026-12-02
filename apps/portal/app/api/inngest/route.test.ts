@@ -10,6 +10,25 @@ function buildRequest(method: 'GET' | 'POST' | 'PUT', url = 'http://localhost:30
 }
 
 describe('app/api/inngest/route', () => {
+  let consoleErrorSpy: jest.SpyInstance;
+  const originalConsoleError = console.error;
+
+  beforeEach(() => {
+    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      if (
+        args.some(
+          (arg) => typeof arg === 'string' && arg.includes('In cloud mode but no signing key found')
+        )
+      ) {
+        return;
+      }
+      originalConsoleError(...args);
+    });
+  });
+
+  afterEach(() => {
+    consoleErrorSpy.mockRestore();
+  });
   it('exports GET, POST, and PUT handlers', () => {
     expect(typeof GET).toBe('function');
     expect(typeof POST).toBe('function');

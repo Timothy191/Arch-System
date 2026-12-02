@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 
+os.environ.setdefault("DEEPEVAL_TELEMETRY_OPT_OUT", "YES")
+
 import pytest
 
 

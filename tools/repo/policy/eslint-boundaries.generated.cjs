@@ -116,6 +116,20 @@ module.exports = {
                         "scope:app"
                 ],
                 "message": "packages/* must not depend on apps/* (inversion of dependency)"
+        },
+        {
+                "from": "scope:feature",
+                "disallow": [
+                        "scope:app"
+                ],
+                "message": "libs/features/* must not depend on apps/* (inversion of dependency)"
+        },
+        {
+                "from": "scope:feature",
+                "disallow": [
+                        "scope:package:db-internal"
+                ],
+                "message": "libs/features/* must not import packages/database directly; use packages/supabase client"
         }
 ],
       },
