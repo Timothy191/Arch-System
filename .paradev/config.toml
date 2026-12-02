@@ -1,0 +1,16 @@
+# Paradev workspace config. See .agents/rules/ and the superset-setup skill.
+
+[install]
+run = ["./.paradev/install.sh"]
+
+[setup]
+run = ["./.paradev/setup.sh"]
+
+[terminals.dev]
+run = "./.paradev/run.sh"
+default = true
+
+[ports.web]
+default = 3000
+label = "Web"
+preview = true
