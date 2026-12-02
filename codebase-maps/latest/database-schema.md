@@ -1,8 +1,8 @@
 # 🔒 Database Schema & Topology Map
 
-**Generated:** 12/2/2026, 4:09:35 AM UTC  
+**Generated:** 12/2/2026, 2:01:28 PM UTC  
 **Engine:** PostgreSQL 17 via Supabase  
-**Migrations SSoT:** `packages/database/migrations/` (191 Applied Immutable Migrations)
+**Migrations SSoT:** `packages/database/migrations/` (192 Applied Immutable Migrations)
 
 ---
 

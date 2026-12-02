@@ -1,6 +1,6 @@
 # 🗺️ Route & Feature Architecture Map
 
-**Generated:** 12/2/2026, 4:09:35 AM UTC  
+**Generated:** 12/2/2026, 2:01:28 PM UTC  
 **System:** Arch-System Mining Operations Portal (Next.js 16.4.6 App Router + React 19)
 
 ---
