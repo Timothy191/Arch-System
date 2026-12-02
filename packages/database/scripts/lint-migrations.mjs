@@ -21,6 +21,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MIGRATIONS_DIR = 'packages/database/migrations';
+const SQUAWK_BASELINE_PATH = 'packages/database/scripts/squawk-baseline.json';
+const HISTORICAL_MIGRATION_CEILING = 241;
 const MIN_EXEMPTION_REASON_LENGTH = 8;
 
 const IDENT_PART = '(?:"(?:[^"]|"")*"|[A-Za-z_][A-Za-z0-9_$]*)';
@@ -399,11 +401,12 @@ function usage() {
   return [
     'Usage: node scripts/lint-migrations.mjs [--all | --staged | --changed[=<ref>]] [files...]',
     '',
-    '  --all           Lint every migration (audit mode; legacy files may fail).',
-    '  --staged        Lint migrations staged for commit.',
-    '  --changed[=ref] Lint migrations changed against a git ref (default: CI/base or HEAD~1).',
-    '  --no-squawk     Skip Squawk (RLS checks still run).',
-    '  --help          Show this help.',
+    '  --all              Lint every migration against the historical Squawk baseline (<= 241).',
+    '  --staged           Lint migrations staged for commit.',
+    '  --changed[=ref]    Lint migrations changed against a git ref (default: CI/base or HEAD~1).',
+    '  --ignore-baseline  Report and fail on all Squawk issues, including baselined legacy migrations.',
+    '  --no-squawk        Skip Squawk (RLS checks still run).',
+    '  --help             Show this help.',
     '',
     'Exemptions:',
     `  -- rls-exempt: <reason of ${MIN_EXEMPTION_REASON_LENGTH}+ characters>`,
@@ -411,12 +414,13 @@ function usage() {
   ].join('\n');
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const options = {
     mode: 'changed',
     base: null,
     files: [],
     runSquawk: true,
+    ignoreBaseline: false,
     help: false,
   };
   let modeCount = 0;
@@ -439,6 +443,8 @@ function parseArgs(argv) {
       if (!options.base)
         throw new Error('--changed requires a git ref, e.g. --changed=origin/main');
       modeCount++;
+    } else if (arg === '--ignore-baseline') {
+      options.ignoreBaseline = true;
     } else if (arg === '--no-squawk') {
       options.runSquawk = false;
     } else if (arg.startsWith('-')) {
@@ -458,20 +464,118 @@ function parseArgs(argv) {
   return options;
 }
 
-function isNewMigrationFile(repoRoot, file) {
-  try {
-    git(['cat-file', '-e', `HEAD:${file}`], { cwd: repoRoot });
-    return false; // Already exists in HEAD (legacy migration)
-  } catch {
-    return true; // Newly added migration file -> enforce full Squawk lint
-  }
+/**
+ * Parse numeric prefix from `packages/database/migrations/NNN_*.sql`.
+ *
+ * @param {string} file
+ * @returns {number | null}
+ */
+export function extractMigrationNumber(file) {
+  const baseName = path.posix.basename(file.split(path.sep).join('/'));
+  const match = /^(\d+)_/.exec(baseName);
+  return match ? Number.parseInt(match[1], 10) : null;
 }
 
-function runSquawk(repoRoot, files, { includeLegacy = false } = {}) {
-  const squawkFiles = includeLegacy
-    ? files
-    : files.filter((file) => isNewMigrationFile(repoRoot, file));
-  if (squawkFiles.length === 0) return true;
+/**
+ * @param {string} repoRoot
+ * @returns {{ maxMigrationNumber: number, files: Record<string, Record<string, number>> }}
+ */
+export function loadSquawkBaseline(repoRoot) {
+  const baselinePath = path.join(repoRoot, SQUAWK_BASELINE_PATH);
+  if (!fs.existsSync(baselinePath)) {
+    return { maxMigrationNumber: HISTORICAL_MIGRATION_CEILING, files: {} };
+  }
+  const parsed = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
+  return {
+    maxMigrationNumber:
+      typeof parsed.maxMigrationNumber === 'number'
+        ? parsed.maxMigrationNumber
+        : HISTORICAL_MIGRATION_CEILING,
+    files: parsed.files && typeof parsed.files === 'object' ? parsed.files : {},
+  };
+}
+
+/**
+ * Filter Squawk JSON findings against the immutable historical baseline (`<= 241`).
+ * Any migration `> maxMigrationNumber` (`>= 242`), non-numbered migration, or rule count
+ * exceeding its recorded baseline in `squawk-baseline.json` is returned as an active failure.
+ *
+ * @param {Array<{ file: string, line?: number, column?: number, level?: string, rule_name: string, message: string, help?: string | null }>} findings
+ * @param {{ maxMigrationNumber?: number, files?: Record<string, Record<string, number>> }} baseline
+ * @param {{ ignoreBaseline?: boolean }} [options]
+ * @returns {{
+ *   unbaselined: Array<{ file: string, line?: number, column?: number, level?: string, rule_name: string, message: string, help?: string | null }>,
+ *   suppressedCount: number,
+ *   suppressedFilesCount: number
+ * }}
+ */
+export function evaluateSquawkFindings(findings, baseline, { ignoreBaseline = false } = {}) {
+  if (ignoreBaseline) {
+    return {
+      unbaselined: [...findings],
+      suppressedCount: 0,
+      suppressedFilesCount: 0,
+    };
+  }
+
+  const ceiling =
+    typeof baseline?.maxMigrationNumber === 'number'
+      ? baseline.maxMigrationNumber
+      : HISTORICAL_MIGRATION_CEILING;
+  const baselineFiles = baseline?.files ?? {};
+
+  /** @type {Map<string, number>} */
+  const consumed = new Map();
+  const suppressedFiles = new Set();
+  const unbaselined = [];
+  let suppressedCount = 0;
+
+  for (const finding of findings) {
+    const normalizedFile = finding.file.split(path.sep).join('/');
+    const migrationNumber = extractMigrationNumber(normalizedFile);
+    const isHistorical = migrationNumber !== null && migrationNumber <= ceiling;
+
+    if (!isHistorical) {
+      unbaselined.push(finding);
+      continue;
+    }
+
+    const allowedForRule = baselineFiles[normalizedFile]?.[finding.rule_name] ?? 0;
+    const key = `${normalizedFile}::${finding.rule_name}`;
+    const seenCount = consumed.get(key) ?? 0;
+
+    if (seenCount < allowedForRule) {
+      consumed.set(key, seenCount + 1);
+      suppressedCount++;
+      suppressedFiles.add(normalizedFile);
+    } else {
+      unbaselined.push(finding);
+    }
+  }
+
+  return {
+    unbaselined,
+    suppressedCount,
+    suppressedFilesCount: suppressedFiles.size,
+  };
+}
+
+function formatSquawkFindings(findings) {
+  return findings
+    .map((finding) => {
+      const location =
+        typeof finding.line === 'number'
+          ? `:${finding.line}${typeof finding.column === 'number' ? `:${finding.column}` : ''}`
+          : '';
+      const level = (finding.level || 'Warning').toLowerCase();
+      const help = finding.help ? `\n  help: ${finding.help}` : '';
+      return `${finding.file}${location}: ${level}[${finding.rule_name}]: ${finding.message}${help}`;
+    })
+    .join('\n');
+}
+
+function runSquawk(repoRoot, files, { ignoreBaseline = false } = {}) {
+  if (files.length === 0) return true;
 
   const configPath = path.join(repoRoot, '.squawk.toml');
   const localBin = path.join(repoRoot, 'packages/database/node_modules/.bin/squawk');
@@ -479,9 +583,10 @@ function runSquawk(repoRoot, files, { includeLegacy = false } = {}) {
     process.platform === 'win32' && fs.existsSync(`${localBin}.cmd`) ? `${localBin}.cmd` : localBin;
   const command = fs.existsSync(binary) ? binary : 'squawk';
 
-  const result = spawnSync(command, ['--config', configPath, ...squawkFiles], {
+  const result = spawnSync(command, ['--config', configPath, '--reporter', 'json', ...files], {
     cwd: repoRoot,
-    stdio: 'inherit',
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
   });
 
   if (result.error) {
@@ -490,7 +595,58 @@ function runSquawk(repoRoot, files, { includeLegacy = false } = {}) {
     return false;
   }
 
-  return result.status === 0;
+  const stdout = (result.stdout || '').trim();
+  const stderr = (result.stderr || '').trim();
+
+  if (!stdout) {
+    if (result.status === 0) {
+      console.log(`Squawk passed for ${files.length} migration(s) (0 issues).`);
+      return true;
+    }
+    if (stderr) console.error(stderr);
+    return false;
+  }
+
+  let findings;
+  try {
+    findings = JSON.parse(stdout);
+    if (!Array.isArray(findings)) {
+      throw new Error('Expected JSON array from Squawk reporter.');
+    }
+  } catch (error) {
+    if (stderr) console.error(stderr);
+    console.error(`\nERROR: unable to parse Squawk JSON output: ${error.message}`);
+    return false;
+  }
+
+  const baseline = loadSquawkBaseline(repoRoot);
+  const { unbaselined, suppressedCount, suppressedFilesCount } = evaluateSquawkFindings(
+    findings,
+    baseline,
+    { ignoreBaseline }
+  );
+
+  if (suppressedCount > 0) {
+    console.log(
+      `Squawk baseline suppressed ${suppressedCount} historical issue(s) across ${suppressedFilesCount} migration(s) (<= ${baseline.maxMigrationNumber}).`
+    );
+  }
+
+  if (unbaselined.length > 0) {
+    console.error(`\n${formatSquawkFindings(unbaselined)}`);
+    console.error(
+      `\nSquawk reported ${unbaselined.length} unbaselined issue(s)${ignoreBaseline ? ' (--ignore-baseline)' : ''}.`
+    );
+    return false;
+  }
+
+  if (result.status !== 0 && findings.length === 0) {
+    if (stderr) console.error(stderr);
+    return false;
+  }
+
+  console.log(`Squawk gate passed for ${files.length} migration(s).`);
+  return true;
 }
 
 export function formatResults(results) {
@@ -584,7 +740,7 @@ export function main(argv = process.argv.slice(2)) {
 
   let squawkOk = true;
   if (options.runSquawk) {
-    squawkOk = runSquawk(repoRoot, files, { includeLegacy: options.mode === 'all' });
+    squawkOk = runSquawk(repoRoot, files, { ignoreBaseline: options.ignoreBaseline });
   }
 
   const results = files.map((file) =>
