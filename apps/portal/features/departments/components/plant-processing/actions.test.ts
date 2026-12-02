@@ -42,7 +42,12 @@ function buildWriteSupabaseMock() {
   const upsertHourlyMock = jest.fn(async () => ({ data: null, error: null }));
   const insertProdMock = jest.fn(async () => ({ data: null, error: null }));
   const insertMachineMock = jest.fn(async () => ({ data: null, error: null }));
-  const insertDelayMock = jest.fn(async () => ({ data: null, error: null }));
+  const insertDelaySingleMock = jest.fn(async () => ({
+    data: { id: '660e8400-e29b-41d4-a716-446655440001' },
+    error: null,
+  }));
+  const insertDelaySelectMock = jest.fn().mockReturnValue({ single: insertDelaySingleMock });
+  const insertDelayMock = jest.fn().mockReturnValue({ select: insertDelaySelectMock });
   const updateDelayEqMock = jest.fn(async () => ({ data: null, error: null }));
 
   const from = jest.fn((table: string) => {
@@ -86,6 +91,8 @@ function buildWriteSupabaseMock() {
     insertProdMock,
     insertMachineMock,
     insertDelayMock,
+    insertDelaySelectMock,
+    insertDelaySingleMock,
     updateDelayEqMock,
   };
 }
@@ -239,10 +246,13 @@ describe('plant-processing actions', () => {
     });
     expect(created.success).toBe(true);
     expect(created.entry.status).toBe('Active');
+    expect(created.entry.id).toBe('660e8400-e29b-41d4-a716-446655440001');
     expect(mock.insertDelayMock).toHaveBeenCalledTimes(1);
+    expect(mock.insertDelaySelectMock).toHaveBeenCalledWith('id');
+    expect(mock.insertDelaySingleMock).toHaveBeenCalledTimes(1);
 
-    const updated = await logPlantDelayAction({
-      id: '550e8400-e29b-41d4-a716-446655440000',
+    const immediateEdit = await logPlantDelayAction({
+      id: created.entry.id,
       date: '2026-10-22',
       shift: 'day',
       circuit: 'Primary Crusher',
@@ -254,12 +264,14 @@ describe('plant-processing actions', () => {
       reason: 'Oversize slab',
       correctiveAction: 'Cleared',
     });
-    expect(updated.success).toBe(true);
-    expect(updated.isUpdate).toBe(true);
-    expect(updated.entry.status).toBe('Resolved');
+    expect(immediateEdit.success).toBe(true);
+    expect(immediateEdit.isUpdate).toBe(true);
+    expect(immediateEdit.entry.status).toBe('Resolved');
+    expect(immediateEdit.entry.id).toBe('660e8400-e29b-41d4-a716-446655440001');
+    expect(mock.insertDelayMock).toHaveBeenCalledTimes(1);
     expect(mock.updateDelayEqMock).toHaveBeenCalledWith(
       'id',
-      '550e8400-e29b-41d4-a716-446655440000'
+      '660e8400-e29b-41d4-a716-446655440001'
     );
   });
 
@@ -363,7 +375,14 @@ describe('plant-processing actions', () => {
         }
         return {
           upsert: jest.fn(async () => ({ data: null, error: { message: 'db write failed' } })),
-          insert: jest.fn(async () => ({ data: null, error: { message: 'delay insert failed' } })),
+          insert: jest.fn().mockReturnValue({
+            select: jest.fn().mockReturnValue({
+              single: jest.fn(async () => ({
+                data: null,
+                error: { message: 'delay insert failed' },
+              })),
+            }),
+          }),
         };
       }),
     });

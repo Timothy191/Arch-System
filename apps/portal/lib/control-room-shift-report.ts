@@ -16,6 +16,31 @@ const shiftReportLookupSchema = controlRoomShiftReportSchema.pick({
   shift: true,
 });
 
+function buildShiftReportDraftKey(
+  departmentId: string,
+  date: string,
+  shift: 'day' | 'night',
+  userId: string
+): string {
+  return `arch:autosave:shift:${departmentId}:${date}:${shift}:${userId}`;
+}
+
+async function runRedisWithTimeout<T>(operation: () => Promise<T>, timeoutMs = 150): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation(),
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Redis timeout')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 interface ShiftReportRecord {
   id: string;
   departmentId: string;
@@ -71,7 +96,7 @@ export async function submitShiftReport(
   // AGENT-TRACE: Authorization parity with POST /api/control-room/shift-closeout —
   // the service-role write below bypasses RLS, so role and department access must
   // be enforced here or any employee could file a report into any department.
-  if (!['admin', 'operator', 'supervisor'].includes(employee.role)) {
+  if (!['admin', 'operator', 'supervisor', 'control_room_operator'].includes(employee.role)) {
     throw new AuthError('Forbidden: role cannot submit shift reports', {
       context: { operation: 'submitShiftReport', role: employee.role },
     });
@@ -146,6 +171,24 @@ export async function submitShiftReport(
     recordId: reportId,
     departmentId: validated.departmentId,
   });
+
+  try {
+    const draftKey = buildShiftReportDraftKey(
+      validated.departmentId,
+      validated.date,
+      validated.shift,
+      user.id
+    );
+    await runRedisWithTimeout(async () => {
+      const { getRedisClient } = await import('@repo/redis');
+      const redis = await getRedisClient();
+      await redis.del(draftKey);
+    });
+  } catch (err) {
+    await logError(err instanceof Error ? err : new Error(String(err)), {
+      action: 'submitShiftReport:deleteDraft',
+    }).catch(() => undefined);
+  }
 
   return { success: true, reportId };
 }
@@ -225,25 +268,21 @@ export async function autoSaveShiftReportDraft(
       return { success: false, error: 'Unauthorized' };
     }
 
-    const { getRedisClient } = await import('@repo/redis');
-    const redis = await getRedisClient();
-
-    const key = `arch:autosave:shift:${departmentId}:${date}:${shift}:${user.id}`;
+    const key = buildShiftReportDraftKey(departmentId, date, shift, user.id);
 
     // Fire and forget (Promise.race for 150ms timeout)
-    const savePromise = redis.set(
-      key,
-      JSON.stringify({
-        ...draftContent,
-        _updatedAt: new Date().toISOString(),
-      }),
-      { EX: 60 * 60 * 24 }
-    ); // 24 hour expiry
-
-    await Promise.race([
-      savePromise,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Redis timeout')), 150)),
-    ]);
+    await runRedisWithTimeout(async () => {
+      const { getRedisClient } = await import('@repo/redis');
+      const redis = await getRedisClient();
+      await redis.set(
+        key,
+        JSON.stringify({
+          ...draftContent,
+          _updatedAt: new Date().toISOString(),
+        }),
+        { EX: 60 * 60 * 24 }
+      ); // 24 hour expiry
+    });
 
     return { success: true };
   } catch (err) {
