@@ -8,13 +8,14 @@
  * - Autonomous review comments auditing (vercel comments list)
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '../..');
+const PINNED_VERCEL_SPEC = 'vercel@61.0.0';
 
 const command = process.argv[2];
 const extraArgs = process.argv.slice(3);
@@ -28,10 +29,23 @@ const chalk = {
   bold: (s) => `\x1b[1m${s}\x1b[0m`,
 };
 
+function hasLocalVercelCli() {
+  const probe = spawnSync('vercel', ['--version'], {
+    cwd: ROOT_DIR,
+    stdio: 'ignore',
+    env: { ...process.env },
+  });
+  return !probe.error && probe.status === 0;
+}
+
 function runVercel(args) {
+  const useLocal = hasLocalVercelCli();
+  const cmd = useLocal ? 'vercel' : 'pnpm';
+  const cmdArgs = useLocal ? args : ['dlx', PINNED_VERCEL_SPEC, ...args];
+
   return new Promise((resolve, reject) => {
-    console.log(chalk.cyan(`\n⚡ [VERCEL OPS] Running: pnpm dlx vercel ${args.join(' ')}`));
-    const child = spawn('pnpm', ['dlx', 'vercel', ...args], {
+    console.log(chalk.cyan(`\n⚡ [VERCEL OPS] Running: ${cmd} ${cmdArgs.join(' ')}`));
+    const child = spawn(cmd, cmdArgs, {
       cwd: ROOT_DIR,
       stdio: 'inherit',
       env: { ...process.env },

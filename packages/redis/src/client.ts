@@ -11,7 +11,7 @@ import { ServerlessRedisClient } from './serverless-client';
 export { type CircuitBreakerConfig, type CircuitState, RedisCircuitBreaker, redisCircuitBreaker };
 
 function resolveRedisUrl(): string {
-  return process.env.REDIS_URL || 'redis://localhost:6379';
+  return process.env.REDIS_URL?.trim() || 'redis://localhost:6379';
 }
 
 export function resolveRedisStackUrl(): string | undefined {
@@ -201,7 +201,7 @@ export async function getRedisClient(): Promise<RedisClientType> {
 
   if (connecting) return connecting;
 
-  const explicitRedisUrl = process.env.REDIS_URL;
+  const explicitRedisUrl = process.env.REDIS_URL?.trim();
   const REDIS_URL = resolveRedisUrl();
   const isHttpRedisUrl = REDIS_URL.startsWith('http://') || REDIS_URL.startsWith('https://');
   const restUrl =
@@ -211,10 +211,16 @@ export async function getRedisClient(): Promise<RedisClientType> {
   const hasUpstashRest = Boolean(restUrl);
 
   // Use the HTTP REST adapter when REDIS_URL is an HTTP(S) endpoint (e.g. Upstash REST)
-  // or when Upstash/Serverless REST is configured without an explicit non-localhost TCP URL.
+  // or when Upstash/Serverless REST is configured without an explicit REDIS_URL in
+  // Vercel/production or when explicitly opted-in via USE_UPSTASH_IN_DEV=true.
+  // Local dev with an explicit local REDIS_URL (localhost / 127.0.0.1) stays on local TCP Redis.
   if (
     isHttpRedisUrl ||
-    (hasUpstashRest && (!explicitRedisUrl || REDIS_URL.includes('localhost')))
+    (hasUpstashRest &&
+      !explicitRedisUrl &&
+      (process.env.VERCEL === '1' ||
+        process.env.NODE_ENV === 'production' ||
+        process.env.USE_UPSTASH_IN_DEV === 'true'))
   ) {
     const restClient = new ServerlessRedisClient({
       baseUrl: (isHttpRedisUrl ? REDIS_URL : restUrl) as string,
@@ -231,7 +237,10 @@ export async function getRedisClient(): Promise<RedisClientType> {
 
   // Short-circuit on Vercel if no valid Redis URL is provided.
   // Avoids hanging for 15 seconds (3 retries * 5s timeout) on every edge function cold start.
-  if (process.env.VERCEL === '1' && REDIS_URL.includes('localhost')) {
+  if (
+    process.env.VERCEL === '1' &&
+    (REDIS_URL.includes('localhost') || REDIS_URL.includes('127.0.0.1'))
+  ) {
     throw new Error('Redis is not configured in this Vercel environment.');
   }
 
@@ -350,7 +359,10 @@ export async function getRedisStackClient(): Promise<RedisClientType> {
   if (stackUrl.startsWith('http://') || stackUrl.startsWith('https://')) {
     throw new Error('REDIS_STACK_URL must be a TCP redis:// or rediss:// URL.');
   }
-  if (process.env.VERCEL === '1' && stackUrl.includes('localhost')) {
+  if (
+    process.env.VERCEL === '1' &&
+    (stackUrl.includes('localhost') || stackUrl.includes('127.0.0.1'))
+  ) {
     throw new Error('Redis Stack is not configured in this Vercel environment.');
   }
   if (stackClient?.isOpen) {

@@ -3,7 +3,7 @@
 /**
  * @file tools/scripts/vercel-preflight.cjs
  * @description Comprehensive automated preflight auditor for Vercel Next.js monorepo deployment.
- * Supports both Preview and Production target environments.
+ * Supports Preview, CI, and Production target environments.
  */
 
 const fs = require('node:fs');
@@ -23,6 +23,8 @@ for (const arg of args) {
     targetEnv = 'production';
   } else if (arg === '--preview' || arg === '--env=preview') {
     targetEnv = 'preview';
+  } else if (arg === '--ci' || arg === '--env=ci') {
+    targetEnv = 'ci';
   } else if (arg === '--check-build' || arg === '--verify-build') {
     _runBuildCheck = true;
   }
@@ -290,7 +292,9 @@ if (dbUrl) {
       'DATABASE_URL not detected in shell (required for Kysely direct pooled queries in production).'
     );
   } else {
-    recordPass('DATABASE_URL check skipped for preview (Supabase JS REST API used by default)');
+    recordPass(
+      `DATABASE_URL check skipped for ${targetEnv} (Supabase JS REST API used by default)`
+    );
   }
 }
 

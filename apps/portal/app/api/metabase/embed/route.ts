@@ -1,8 +1,13 @@
 import { embedDashboardSchema } from '@repo/contract';
 import { createServerSupabaseClient, getUserSafely } from '@repo/supabase/server';
 import { type NextRequest, NextResponse } from 'next/server';
+import { applyCors } from '@/lib/api/cors';
 import { withRateLimit } from '@/lib/api/rate-limit-middleware';
 import { getMetabaseEmbedUrl } from '@/lib/metabase/token';
+
+export async function OPTIONS(request: NextRequest): Promise<NextResponse> {
+  return applyCors(request, new NextResponse(null, { status: 204 }));
+}
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return withRateLimit(request, async () => {
@@ -10,9 +15,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const supabase = await createServerSupabaseClient();
     const user = await getUserSafely(supabase);
     if (!user) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized access', code: 'UNAUTHORIZED' },
-        { status: 401 }
+      return applyCors(
+        request,
+        NextResponse.json(
+          { success: false, error: 'Unauthorized access', code: 'UNAUTHORIZED' },
+          { status: 401 }
+        )
       );
     }
 
@@ -28,14 +36,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     });
 
     if (!parsed.success) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Missing dashboardId parameter',
-          details: parsed.error.issues,
-          code: 'BAD_REQUEST',
-        },
-        { status: 400 }
+      return applyCors(
+        request,
+        NextResponse.json(
+          {
+            success: false,
+            error: 'Missing dashboardId parameter',
+            details: parsed.error.issues,
+            code: 'BAD_REQUEST',
+          },
+          { status: 400 }
+        )
       );
     }
 
@@ -48,9 +59,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       expiresInSeconds: 600,
     });
 
-    // Add CORS headers for internal applications
-    response.headers.set('Access-Control-Allow-Origin', '*');
-    response.headers.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    return response;
+    // Enforce origin allowlist CORS headers instead of wildcard '*'
+    return applyCors(request, response);
   });
 }

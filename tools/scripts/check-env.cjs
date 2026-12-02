@@ -91,8 +91,8 @@ function main() {
 
   if (!fs.existsSync(portalEnvPath) && !fs.existsSync(portalLocalEnvPath)) {
     const msg = 'Missing apps/portal/.env (run ./setup.sh to bootstrap from .env.example).';
-    if (target === 'test') warnings.push(msg);
-    else errors.push(msg);
+    if (target === 'dev') errors.push(msg);
+    else warnings.push(msg);
   }
 
   const supabaseUrl = merged.NEXT_PUBLIC_SUPABASE_URL || merged.SUPABASE_URL || '';
@@ -115,8 +115,49 @@ function main() {
     else errors.push(msg);
   }
 
-  if (redisUrl && !/^rediss?:\/\//.test(redisUrl)) {
-    errors.push('REDIS_URL must begin with redis:// or rediss:// when configured.');
+  if (redisUrl && !/^(?:rediss?|https?):\/\//.test(redisUrl)) {
+    errors.push(
+      'REDIS_URL must begin with redis://, rediss://, http://, or https:// when configured.'
+    );
+  }
+
+  const supabaseServiceKey =
+    merged.SUPABASE_SECRET_KEY ||
+    merged.SUPABASE_SERVICE_ROLE_KEY ||
+    merged.SUPABASE_SERVICE_KEY ||
+    '';
+  const cronSecret = merged.CRON_SECRET || '';
+  const scannerApiKey = merged.SCANNER_API_KEY || '';
+  const databasePoolerUrl = merged.DATABASE_POOLER_URL || '';
+
+  if (target === 'prod') {
+    if (isPlaceholder(supabaseServiceKey)) {
+      errors.push(
+        `Supabase service-role key (SUPABASE_SERVICE_KEY, SUPABASE_SERVICE_ROLE_KEY, or SUPABASE_SECRET_KEY) is missing or placeholder (${formatPresence(supabaseServiceKey)}).`
+      );
+    }
+
+    if (isPlaceholder(cronSecret)) {
+      errors.push(`CRON_SECRET is missing or placeholder (${formatPresence(cronSecret)}).`);
+    } else if (cronSecret.trim().length < 16) {
+      errors.push('CRON_SECRET must be at least 16 characters for prod target.');
+    }
+
+    if (isPlaceholder(scannerApiKey)) {
+      errors.push(`SCANNER_API_KEY is missing or placeholder (${formatPresence(scannerApiKey)}).`);
+    } else if (scannerApiKey.trim().length < 16) {
+      errors.push('SCANNER_API_KEY must be at least 16 characters for prod target.');
+    }
+
+    if (isPlaceholder(databasePoolerUrl)) {
+      errors.push(
+        `DATABASE_POOLER_URL is missing or placeholder (${formatPresence(databasePoolerUrl)}).`
+      );
+    } else if (!/^postgres(?:ql)?:\/\//.test(databasePoolerUrl.trim())) {
+      errors.push(
+        'DATABASE_POOLER_URL must begin with postgres:// or postgresql:// for prod target.'
+      );
+    }
   }
 
   if (fs.existsSync(toolsEnvPath)) {
@@ -136,6 +177,12 @@ function main() {
   console.log(`   • SUPABASE_URL:     ${formatPresence(supabaseUrl)}`);
   console.log(`   • SUPABASE_KEY:     ${formatPresence(supabaseKey)}`);
   console.log(`   • REDIS_URL:        ${formatPresence(redisUrl)}`);
+  if (target === 'prod') {
+    console.log(`   • SERVICE_ROLE_KEY: ${formatPresence(supabaseServiceKey)}`);
+    console.log(`   • CRON_SECRET:      ${formatPresence(cronSecret)}`);
+    console.log(`   • SCANNER_API_KEY:  ${formatPresence(scannerApiKey)}`);
+    console.log(`   • DB_POOLER_URL:    ${formatPresence(databasePoolerUrl)}`);
+  }
 
   for (const w of warnings) {
     console.warn(`⚠️  ${w}`);
