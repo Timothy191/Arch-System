@@ -118,6 +118,7 @@ jest.mock('~/lib/dept-context', () => ({
           if (table === 'breakdowns') {
             return {
               select: jest.fn().mockReturnThis(),
+              or: jest.fn().mockReturnThis(),
               eq: jest.fn().mockReturnThis(),
               is: jest.fn().mockReturnThis(),
               order: jest.fn().mockReturnThis(),
@@ -128,6 +129,7 @@ jest.mock('~/lib/dept-context', () => ({
             return {
               select: jest.fn().mockReturnThis(),
               eq: jest.fn().mockReturnThis(),
+              is: jest.fn().mockReturnThis(),
               order: jest.fn().mockResolvedValue({ data: machinesQueryData }),
             };
           }

@@ -1,7 +1,18 @@
 import { render, screen } from '@testing-library/react';
 import { type EngineeringNote, EngineeringNotesList } from './EngineeringNotesList';
 
-// Mock UI components if necessary
+// Mock UI components and Next.js router/actions for client NoteCard rendering
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({
+    refresh: jest.fn(),
+    push: jest.fn(),
+  }),
+}));
+
+jest.mock('./actions', () => ({
+  updateEngineeringNoteStatus: jest.fn(async () => ({ success: true })),
+}));
+
 jest.mock('@repo/ui/AnimatedList', () => ({
   AutoAnimateList: ({ children, className }: { children: React.ReactNode; className?: string }) => (
     <div className={className}>{children}</div>

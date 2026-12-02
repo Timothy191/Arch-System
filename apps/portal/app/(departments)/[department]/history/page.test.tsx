@@ -7,6 +7,10 @@ import HistoryPage from './page';
 
 const mockFrom = jest.fn();
 
+jest.mock('next/server', () => ({
+  connection: jest.fn(async () => undefined),
+}));
+
 jest.mock('next/form', () => ({
   __esModule: true,
   default: ({ children, className }: { children: React.ReactNode; className?: string }) => (

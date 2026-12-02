@@ -129,6 +129,7 @@ describe('/[department]/machines Page & Telemetry Panels', () => {
   it('renders empty state cleanly when no machines are registered', async () => {
     mockFrom.mockImplementation(() => ({
       select: jest.fn().mockReturnThis(),
+      is: jest.fn().mockReturnThis(),
       eq: jest.fn().mockReturnThis(),
       order: jest.fn(async () => ({ data: [], error: null })),
     }));
@@ -147,6 +148,7 @@ describe('/[department]/machines Page & Telemetry Panels', () => {
       if (table === 'machines') {
         return {
           select: jest.fn().mockReturnThis(),
+          is: jest.fn().mockReturnThis(),
           order: jest.fn(async () => ({
             data: [
               {

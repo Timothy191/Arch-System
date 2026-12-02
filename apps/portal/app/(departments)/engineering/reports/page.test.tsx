@@ -7,7 +7,6 @@ import { getDepartmentContext } from '~/lib/dept-context';
 import { EngineeringDashboardReportClient } from './EngineeringDashboardReportClient';
 import { EngineeringPdfDocument } from './EngineeringPdfDocument';
 import { EngineeringPdfReportClient } from './EngineeringPdfReportClient';
-import { EngineeringReportsClient } from './EngineeringReportsClient';
 import { EngineeringWhatsappReportClient } from './EngineeringWhatsappReportClient';
 import {
   buildEngineeringCsvContent,
@@ -275,6 +274,7 @@ describe('Engineering Reports Suite (/engineering/reports)', () => {
       supabase: {
         from: jest.fn(() => ({
           select: jest.fn().mockReturnThis(),
+          or: jest.fn().mockReturnThis(),
           eq: jest.fn().mockReturnThis(),
           is: jest.fn().mockReturnThis(),
           gte: jest.fn().mockReturnThis(),
@@ -293,10 +293,9 @@ describe('Engineering Reports Suite (/engineering/reports)', () => {
     expect(screen.getByTestId('engineering-dashboard-view')).toBeInTheDocument();
   });
 
-  it('supports switching between Dashboard, PDF Report, WhatsApp Report, range switching, and exports', async () => {
-    const replaceStateSpy = jest.spyOn(window.history, 'replaceState');
+  it('supports Dashboard range switching, CSV export, PDF zoom/print/download, and WhatsApp section toggles & dispatch', async () => {
     const payload = buildSamplePayload('dashboard');
-    render(<EngineeringReportsClient payload={payload} />);
+    const dashboardRender = render(<EngineeringDashboardReportClient payload={payload} />);
 
     // Dashboard charts & KPIs
     expect(screen.getByTestId('engineering-dashboard-view')).toBeInTheDocument();
@@ -304,21 +303,18 @@ describe('Engineering Reports Suite (/engineering/reports)', () => {
     expect(screen.getByTestId('recharts-pie-chart')).toBeInTheDocument();
     expect(screen.getByText('50.0%')).toBeInTheDocument();
 
-    // Range switch triggers router push
+    // Range switch triggers router push to SSR dashboard route
     fireEvent.click(screen.getByRole('button', { name: '30 Days' }));
-    expect(mockPush).toHaveBeenCalledWith('/engineering/reports?tab=dashboard&range=30d');
+    expect(mockPush).toHaveBeenCalledWith('/engineering/reports?range=30d');
 
     // CSV Export
     fireEvent.click(screen.getByRole('button', { name: /Export CSV/i }));
     expect(URL.createObjectURL).toHaveBeenCalled();
+    dashboardRender.unmount();
 
-    // Switch to PDF Report
-    fireEvent.click(screen.getByRole('tab', { name: /PDF Report/i }));
-    expect(replaceStateSpy).toHaveBeenCalledWith(
-      null,
-      '',
-      '/engineering/reports?tab=pdf-report&range=7d'
-    );
+    // Dedicated PDF Report Client
+    const pdfPayload = buildSamplePayload('pdf-report');
+    const pdfRender = render(<EngineeringPdfReportClient payload={pdfPayload} />);
     expect(screen.getByTestId('engineering-pdf-preview')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '75%' }));
@@ -333,9 +329,11 @@ describe('Engineering Reports Suite (/engineering/reports)', () => {
     await waitFor(() => {
       expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
     });
+    pdfRender.unmount();
 
-    // Switch to WhatsApp Report
-    fireEvent.click(screen.getByRole('tab', { name: /WhatsApp Report/i }));
+    // Dedicated WhatsApp Report Client
+    const whatsappPayload = buildSamplePayload('whatsapp-report');
+    render(<EngineeringWhatsappReportClient payload={whatsappPayload} />);
     expect(screen.getByTestId('engineering-whatsapp-view')).toBeInTheDocument();
     const preview = screen.getByTestId('whatsapp-message-preview');
     expect(preview).toHaveTextContent('KPI OVERVIEW');
@@ -385,6 +383,7 @@ describe('Engineering Reports Suite (/engineering/reports)', () => {
       supabase: {
         from: jest.fn(() => ({
           select: jest.fn().mockReturnThis(),
+          or: jest.fn().mockReturnThis(),
           eq: jest.fn().mockReturnThis(),
           is: jest.fn().mockReturnThis(),
           gte: jest.fn().mockReturnThis(),

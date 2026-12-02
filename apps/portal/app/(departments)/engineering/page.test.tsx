@@ -47,6 +47,10 @@ jest.mock('~/lib/dept-context', () => ({
   })),
 }));
 
+jest.mock('next/server', () => ({
+  connection: jest.fn(async () => undefined),
+}));
+
 jest.mock('next/navigation', () => ({
   notFound: jest.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
@@ -71,6 +75,7 @@ jest.mock('@/lib/cache-utils', () => ({
 function buildEmptyQueryMock() {
   const chain: Record<string, jest.Mock> = {
     select: jest.fn(() => chain),
+    or: jest.fn(() => chain),
     eq: jest.fn(() => chain),
     is: jest.fn(() => chain),
     gte: jest.fn(() => chain),
@@ -96,6 +101,7 @@ describe('Engineering Department Route Module', () => {
         if (callIndex === 1) {
           return {
             select: jest.fn().mockReturnThis(),
+            or: jest.fn().mockReturnThis(),
             eq: jest.fn().mockReturnThis(),
             is: jest.fn(async () => ({ count: 4, error: null })),
           };
@@ -103,13 +109,16 @@ describe('Engineering Department Route Module', () => {
         if (callIndex === 2) {
           return {
             select: jest.fn().mockReturnThis(),
+            or: jest.fn().mockReturnThis(),
             eq: jest.fn().mockReturnThis(),
+            is: jest.fn().mockReturnThis(),
             gte: jest.fn(async () => ({ count: 7, error: null })),
           };
         }
         if (callIndex === 3) {
           return {
             select: jest.fn().mockReturnThis(),
+            or: jest.fn().mockReturnThis(),
             eq: jest.fn().mockReturnThis(),
             is: jest.fn().mockReturnThis(),
             order: jest.fn().mockReturnThis(),
@@ -169,6 +178,7 @@ describe('Engineering Department Route Module', () => {
         if (callIndex === 1) {
           return {
             select: jest.fn().mockReturnThis(),
+            or: jest.fn().mockReturnThis(),
             eq: jest.fn().mockReturnThis(),
             is: jest.fn(async () => ({ count: null, error: null })),
           };
@@ -176,13 +186,16 @@ describe('Engineering Department Route Module', () => {
         if (callIndex === 2) {
           return {
             select: jest.fn().mockReturnThis(),
+            or: jest.fn().mockReturnThis(),
             eq: jest.fn().mockReturnThis(),
+            is: jest.fn().mockReturnThis(),
             gte: jest.fn(async () => ({ count: null, error: null })),
           };
         }
         if (callIndex === 3) {
           return {
             select: jest.fn().mockReturnThis(),
+            or: jest.fn().mockReturnThis(),
             eq: jest.fn().mockReturnThis(),
             is: jest.fn().mockReturnThis(),
             order: jest.fn().mockReturnThis(),
@@ -191,6 +204,7 @@ describe('Engineering Department Route Module', () => {
         }
         return {
           select: jest.fn().mockReturnThis(),
+          or: jest.fn().mockReturnThis(),
           eq: jest.fn().mockReturnThis(),
           is: jest.fn().mockReturnThis(),
           gte: jest.fn().mockReturnThis(),
@@ -215,6 +229,7 @@ describe('Engineering Department Route Module', () => {
           if (breakdownsCall === 1) {
             return {
               select: jest.fn().mockReturnThis(),
+              or: jest.fn().mockReturnThis(),
               eq: jest.fn().mockReturnThis(),
               is: jest.fn(async () => ({ count: 2, error: null })),
             };
@@ -222,13 +237,16 @@ describe('Engineering Department Route Module', () => {
           if (breakdownsCall === 2) {
             return {
               select: jest.fn().mockReturnThis(),
+              or: jest.fn().mockReturnThis(),
               eq: jest.fn().mockReturnThis(),
+              is: jest.fn().mockReturnThis(),
               gte: jest.fn(async () => ({ count: 3, error: null })),
             };
           }
           if (breakdownsCall === 3) {
             return {
               select: jest.fn().mockReturnThis(),
+              or: jest.fn().mockReturnThis(),
               eq: jest.fn().mockReturnThis(),
               is: jest.fn().mockReturnThis(),
               order: jest.fn().mockReturnThis(),
@@ -248,6 +266,7 @@ describe('Engineering Department Route Module', () => {
           }
           return {
             select: jest.fn().mockReturnThis(),
+            or: jest.fn().mockReturnThis(),
             eq: jest.fn().mockReturnThis(),
             is: jest.fn().mockReturnThis(),
             gte: jest.fn().mockReturnThis(),

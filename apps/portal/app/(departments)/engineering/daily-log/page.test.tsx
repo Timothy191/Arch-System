@@ -67,6 +67,18 @@ const mockSupabaseFrom = jest.fn((table: string) => {
   }
   return {
     select: jest.fn().mockReturnThis(),
+    or: jest.fn(() => ({
+      is: jest.fn(() => ({
+        gte: jest.fn(() => ({ order: mockBreakdownRecentOrder })),
+        eq: jest.fn((col: string) => {
+          if (col === 'date_in') {
+            return { order: mockBreakdownTodayOrder };
+          }
+          return { order: mockBreakdownRecentOrder };
+        }),
+        order: mockBreakdownRecentOrder,
+      })),
+    })),
     eq: jest.fn((col: string) => {
       if (col === 'date_in') {
         return { order: mockBreakdownTodayOrder };
