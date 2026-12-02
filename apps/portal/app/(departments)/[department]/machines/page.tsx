@@ -43,7 +43,8 @@ async function loadDepartmentMachines(deptSlug: string): Promise<DepartmentMachi
     .from('machines')
     .select(
       'id, name, machine_type, manufacturer, serial_number, image_url, bin_factor, active, created_at, site:sites(name, site_code)'
-    );
+    )
+    .is('deleted_at', null);
   if (deptSlug === 'drilling') {
     machinesQuery = machinesQuery.eq('machine_type', DRILL_RIG_MACHINE_TYPE);
   }
@@ -170,11 +171,11 @@ export default async function MachinesPage({
 }: {
   params: Promise<{ department: string }>;
 }) {
+  await connection();
   const { department: deptSlug } = await params;
   if (deptSlug === 'plant-processing') {
     redirect('/plant-processing/delays');
   }
-  await connection();
   const { today } = await getDepartmentContext({
     department: deptSlug,
   });

@@ -39,6 +39,8 @@ export async function loadEngineeringReportsPayload(options: {
   const todayStr = today || new Date().toISOString().slice(0, 10);
   const { fromDateStr, toDateStr, rangeLabel } = resolveRangeWindow({ todayStr, range });
 
+  const breakdownScopeFilter = `department_id.eq.${deptId},shared_with_departments.cs.["engineering"]`;
+
   const [
     breakdownsResult,
     tiresResult,
@@ -52,7 +54,7 @@ export async function loadEngineeringReportsPayload(options: {
       .select(
         'id, fleet_id, machine_id, machine_name, machine_type, reason, status, date_in, time_in, date_out, time_out, duration_hours, repair_notes, created_at'
       )
-      .eq('department_id', deptId)
+      .or(breakdownScopeFilter)
       .is('deleted_at', null)
       .gte('date_in', fromDateStr)
       .order('created_at', { ascending: false })
@@ -71,7 +73,11 @@ export async function loadEngineeringReportsPayload(options: {
       .gte('inspection_date', fromDateStr)
       .order('inspection_date', { ascending: false })
       .limit(100),
-    supabase.from('machines').select('id, name, machine_type, serial_number, active').order('name'),
+    supabase
+      .from('machines')
+      .select('id, name, machine_type, serial_number, active')
+      .is('deleted_at', null)
+      .order('name'),
     supabase
       .from('machine_hours')
       .select('id, machine_id, daily_log_date, hours_worked')

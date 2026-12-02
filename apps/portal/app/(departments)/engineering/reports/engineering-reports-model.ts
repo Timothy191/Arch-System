@@ -40,6 +40,7 @@ export interface RawMachineRecord {
   readonly machine_type: string;
   readonly serial_number: string | null;
   readonly active?: boolean | null;
+  readonly deleted_at?: string | null;
 }
 
 export interface RawTireRecord {

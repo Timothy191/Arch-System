@@ -4,6 +4,7 @@ import { GlassCard } from '@repo/ui/GlassCard';
 import { Input } from '@repo/ui/Input';
 import Form from 'next/form';
 import Link from 'next/link';
+import { connection } from 'next/server';
 import { withCache } from '@/lib/cache-utils';
 import { cacheLife, cacheTag, tagDepartment } from '@/lib/server-cache';
 import { PlantInventoryWorkspaceClient } from '~/features/departments/components/plant-inventory/PlantInventoryWorkspaceClient';
@@ -207,6 +208,7 @@ export default async function HistoryPage({
   params: Promise<{ department: string }>;
   searchParams: Promise<{ from?: string; to?: string }>;
 }) {
+  await connection();
   const { department: deptSlug } = await params;
   const { from: fromParam, to: toParam } = await searchParams;
   const { dept, deptId, today } = await getDepartmentContext({
@@ -243,14 +245,17 @@ export default async function HistoryPage({
 
   if (deptSlug === 'engineering') {
     const db = await createReadReplicaClient([]);
+    const breakdownScopeFilter = `department_id.eq.${deptId},shared_with_departments.cs.["engineering"]`;
     const [{ data: breakdownRows }, { data: tireInspectionRows }] = await Promise.all([
       db
         .from('breakdowns')
         .select(
           'id, fleet_id, machine_name, machine_type, site_code, shift_type, date_in, time_in, date_out, duration_hours, reason, repair_notes, status'
         )
-        .eq('department_id', deptId)
+        .or(breakdownScopeFilter)
         .is('deleted_at', null)
+        .gte('date_in', from)
+        .lte('date_in', to)
         .order('date_in', { ascending: false })
         .limit(500),
       db
@@ -258,6 +263,8 @@ export default async function HistoryPage({
         .select(
           'id, inspection_date, tread_depth_mm, pressure_psi, condition_status, current_smu, notes, tires(serial_number, brand, size, position, machines(name))'
         )
+        .gte('inspection_date', from)
+        .lte('inspection_date', to)
         .order('inspection_date', { ascending: false })
         .limit(500),
     ]);

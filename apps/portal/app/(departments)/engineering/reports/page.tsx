@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
 import { EngineeringDashboardReportClient } from './EngineeringDashboardReportClient';
 import {
   resolveEngineeringReportRange,
@@ -13,6 +14,7 @@ interface EngineeringReportsPageProps {
 export default async function EngineeringReportsPage({
   searchParams,
 }: EngineeringReportsPageProps) {
+  await connection();
   const { tab: rawTab, range: rawRange } = await searchParams;
   const resolvedTab = resolveEngineeringReportTab(rawTab);
   const range = resolveEngineeringReportRange(rawRange);

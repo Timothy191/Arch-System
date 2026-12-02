@@ -20,18 +20,20 @@ export default async function EngineeringDailyLogPage() {
   const nowMs = Date.now();
   const cutoff24hIso = new Date(nowMs - MS_PER_DAY).toISOString();
 
+  const breakdownScopeFilter = `department_id.eq.${deptId},shared_with_departments.cs.["engineering"]`;
+
   const [recentTimestampRes, todayDatedRes, activeMachinesRes] = await Promise.all([
     supabase
       .from('breakdowns')
       .select(BREAKDOWN_SELECT_FIELDS)
-      .eq('department_id', deptId)
+      .or(breakdownScopeFilter)
       .is('deleted_at', null)
       .gte('created_at', cutoff24hIso)
       .order('created_at', { ascending: false }),
     supabase
       .from('breakdowns')
       .select(BREAKDOWN_SELECT_FIELDS)
-      .eq('department_id', deptId)
+      .or(breakdownScopeFilter)
       .is('deleted_at', null)
       .eq('date_in', today)
       .order('created_at', { ascending: false }),
