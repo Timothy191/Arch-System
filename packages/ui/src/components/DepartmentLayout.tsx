@@ -434,7 +434,7 @@ export function DepartmentLayout({
           'group/sidebar liquid-glass-light gold-steel-border fixed top-14 bottom-12 left-0 z-navigation flex w-60 flex-col overflow-hidden rounded-r-3xl border-accent-gold/40 bg-white/90 shadow-window transition-transform duration-300 motion-reduce:transition-none',
           isPinned || isOpen ? 'translate-x-0' : '-translate-x-[calc(100%-12px)]'
         )}
-        style={{ borderRight: '1px solid rgba(212, 175, 55, 0.42)' }}
+        style={{ borderRight: '1px solid var(--accent-gold-border)' }}
         onMouseEnter={openSidebar}
         onMouseLeave={() => closeSidebarWithDelay(450)}
         onFocus={openSidebar}
@@ -942,9 +942,10 @@ export function DepartmentLayout({
         </div>
       </aside>
 
-      {/* Main content area */}
-      <main
-        aria-label={`${department.displayName} content`}
+      {/* Department workspace content area (preserves single <main> landmark in RootLayout) */}
+      <div
+        role="region"
+        aria-label="Department workspace"
         className={cn(
           'min-h-[calc(100vh-8rem)] min-w-0 flex-1 p-lg transition-all duration-300',
           isPinned ? 'pl-64' : 'pl-12',
@@ -952,13 +953,13 @@ export function DepartmentLayout({
         )}
       >
         <m.div
-          initial={{ opacity: 0, y: 6 }}
+          initial={false}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         >
           {children}
         </m.div>
-      </main>
+      </div>
     </div>
   );
 }

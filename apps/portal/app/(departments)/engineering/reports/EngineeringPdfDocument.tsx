@@ -149,12 +149,22 @@ const styles = StyleSheet.create({
   },
 });
 
-export interface EngineeringPdfDocumentProps {
-  readonly payload: EngineeringReportsPayload;
+export interface EngineeringPdfSectionOptions {
+  readonly includeBreakdowns?: boolean;
+  readonly includeTireSummary?: boolean;
+  readonly includeMachineHours?: boolean;
 }
 
-export function EngineeringPdfDocument({ payload }: EngineeringPdfDocumentProps) {
+export interface EngineeringPdfDocumentProps {
+  readonly payload: EngineeringReportsPayload;
+  readonly sections?: EngineeringPdfSectionOptions;
+}
+
+export function EngineeringPdfDocument({ payload, sections }: EngineeringPdfDocumentProps) {
   const { summary } = payload;
+  const includeBreakdowns = sections?.includeBreakdowns ?? true;
+  const includeTireSummary = sections?.includeTireSummary ?? true;
+  const includeMachineHours = sections?.includeMachineHours ?? true;
 
   return (
     <Document>
@@ -207,104 +217,111 @@ export function EngineeringPdfDocument({ payload }: EngineeringPdfDocumentProps)
         </View>
 
         {/* Breakdowns Table */}
-        <View style={styles.section}>
-          <View style={styles.sectionBanner}>
-            <Text style={styles.sectionTitle}>Active &amp; Resolved Breakdowns</Text>
-            <Text style={styles.sectionMeta}>{payload.breakdowns.length} Records</Text>
+        {includeBreakdowns ? (
+          <View style={styles.section}>
+            <View style={styles.sectionBanner}>
+              <Text style={styles.sectionTitle}>Active &amp; Resolved Breakdowns</Text>
+              <Text style={styles.sectionMeta}>{payload.breakdowns.length} Records</Text>
+            </View>
+            <View style={styles.tableHeader}>
+              <Text style={[styles.headerCell, styles.colMed]}>Machine / Fleet</Text>
+              <Text style={[styles.headerCell, styles.colMed]}>Type</Text>
+              <Text style={[styles.headerCell, styles.colReason]}>Fault / Reason</Text>
+              <Text style={[styles.headerCell, styles.colNarrow]}>Status</Text>
+              <Text style={[styles.headerCell, styles.colMed]}>Logged Date</Text>
+              <Text style={[styles.headerCell, styles.colNarrow]}>Downtime</Text>
+            </View>
+            {payload.breakdowns.length === 0 ? (
+              <Text style={styles.emptyRow}>No breakdowns logged in selected window.</Text>
+            ) : (
+              payload.breakdowns.slice(0, 10).map((bd) => (
+                <View key={bd.id} style={styles.tableRow}>
+                  <Text style={[styles.cell, styles.colMed]}>{bd.machineName}</Text>
+                  <Text style={[styles.cell, styles.colMed]}>{bd.machineType}</Text>
+                  <Text style={[styles.cell, styles.colReason]}>{bd.reason}</Text>
+                  <Text style={[styles.cell, styles.colNarrow]}>{bd.status.toUpperCase()}</Text>
+                  <Text style={[styles.cell, styles.colMed]}>{bd.dateIn}</Text>
+                  <Text style={[styles.cell, styles.colNarrow]}>
+                    {bd.durationHours > 0 ? `${bd.durationHours.toFixed(1)}h` : 'Ongoing'}
+                  </Text>
+                </View>
+              ))
+            )}
           </View>
-          <View style={styles.tableHeader}>
-            <Text style={[styles.headerCell, styles.colMed]}>Machine / Fleet</Text>
-            <Text style={[styles.headerCell, styles.colMed]}>Type</Text>
-            <Text style={[styles.headerCell, styles.colReason]}>Fault / Reason</Text>
-            <Text style={[styles.headerCell, styles.colNarrow]}>Status</Text>
-            <Text style={[styles.headerCell, styles.colMed]}>Logged Date</Text>
-            <Text style={[styles.headerCell, styles.colNarrow]}>Downtime</Text>
-          </View>
-          {payload.breakdowns.length === 0 ? (
-            <Text style={styles.emptyRow}>No breakdowns logged in selected window.</Text>
-          ) : (
-            payload.breakdowns.slice(0, 10).map((bd) => (
-              <View key={bd.id} style={styles.tableRow}>
-                <Text style={[styles.cell, styles.colMed]}>{bd.machineName}</Text>
-                <Text style={[styles.cell, styles.colMed]}>{bd.machineType}</Text>
-                <Text style={[styles.cell, styles.colReason]}>{bd.reason}</Text>
-                <Text style={[styles.cell, styles.colNarrow]}>{bd.status.toUpperCase()}</Text>
-                <Text style={[styles.cell, styles.colMed]}>{bd.dateIn}</Text>
-                <Text style={[styles.cell, styles.colNarrow]}>
-                  {bd.durationHours > 0 ? `${bd.durationHours.toFixed(1)}h` : 'Ongoing'}
-                </Text>
-              </View>
-            ))
-          )}
-        </View>
+        ) : null}
 
         {/* Tire Health & Replacement Summary */}
-        <View style={styles.section}>
-          <View style={styles.sectionBanner}>
-            <Text style={styles.sectionTitle}>Tire Health &amp; Replacement Activity</Text>
-            <Text style={styles.sectionMeta}>
-              Removals: {summary.tireRemovalsCount} · Replacements: {summary.tireReplacementsCount}
-            </Text>
+        {includeTireSummary ? (
+          <View style={styles.section}>
+            <View style={styles.sectionBanner}>
+              <Text style={styles.sectionTitle}>Tire Health &amp; Replacement Activity</Text>
+              <Text style={styles.sectionMeta}>
+                Removals: {summary.tireRemovalsCount} · Replacements:{' '}
+                {summary.tireReplacementsCount}
+              </Text>
+            </View>
+            <View style={styles.tableHeader}>
+              <Text style={[styles.headerCell, styles.colMed]}>Serial</Text>
+              <Text style={[styles.headerCell, styles.colMed]}>Machine / Position</Text>
+              <Text style={[styles.headerCell, styles.colNarrow]}>Activity</Text>
+              <Text style={[styles.headerCell, styles.colNarrow]}>Tread / PSI</Text>
+              <Text style={[styles.headerCell, styles.colNarrow]}>Condition</Text>
+              <Text style={[styles.headerCell, styles.colReason]}>Notes</Text>
+            </View>
+            {payload.recentTireActivities.length === 0 ? (
+              <Text style={styles.emptyRow}>No tire activities logged in selected window.</Text>
+            ) : (
+              payload.recentTireActivities.slice(0, 8).map((act) => (
+                <View key={act.id} style={styles.tableRow}>
+                  <Text style={[styles.cell, styles.colMed]}>{act.serialNumber}</Text>
+                  <Text style={[styles.cell, styles.colMed]}>
+                    {act.machineName} ({act.position})
+                  </Text>
+                  <Text style={[styles.cell, styles.colNarrow]}>
+                    {act.activityKind.toUpperCase()}
+                  </Text>
+                  <Text style={[styles.cell, styles.colNarrow]}>
+                    {act.treadDepthMm}mm / {act.pressurePsi}
+                  </Text>
+                  <Text style={[styles.cell, styles.colNarrow]}>
+                    {act.conditionStatus.toUpperCase()}
+                  </Text>
+                  <Text style={[styles.cell, styles.colReason]}>{act.notes || '—'}</Text>
+                </View>
+              ))
+            )}
           </View>
-          <View style={styles.tableHeader}>
-            <Text style={[styles.headerCell, styles.colMed]}>Serial</Text>
-            <Text style={[styles.headerCell, styles.colMed]}>Machine / Position</Text>
-            <Text style={[styles.headerCell, styles.colNarrow]}>Activity</Text>
-            <Text style={[styles.headerCell, styles.colNarrow]}>Tread / PSI</Text>
-            <Text style={[styles.headerCell, styles.colNarrow]}>Condition</Text>
-            <Text style={[styles.headerCell, styles.colReason]}>Notes</Text>
-          </View>
-          {payload.recentTireActivities.length === 0 ? (
-            <Text style={styles.emptyRow}>No tire activities logged in selected window.</Text>
-          ) : (
-            payload.recentTireActivities.slice(0, 8).map((act) => (
-              <View key={act.id} style={styles.tableRow}>
-                <Text style={[styles.cell, styles.colMed]}>{act.serialNumber}</Text>
-                <Text style={[styles.cell, styles.colMed]}>
-                  {act.machineName} ({act.position})
-                </Text>
-                <Text style={[styles.cell, styles.colNarrow]}>
-                  {act.activityKind.toUpperCase()}
-                </Text>
-                <Text style={[styles.cell, styles.colNarrow]}>
-                  {act.treadDepthMm}mm / {act.pressurePsi}
-                </Text>
-                <Text style={[styles.cell, styles.colNarrow]}>
-                  {act.conditionStatus.toUpperCase()}
-                </Text>
-                <Text style={[styles.cell, styles.colReason]}>{act.notes || '—'}</Text>
-              </View>
-            ))
-          )}
-        </View>
+        ) : null}
 
         {/* Machine Hours Summary */}
-        <View style={styles.section}>
-          <View style={styles.sectionBanner}>
-            <Text style={styles.sectionTitle}>Top Machine Hours &amp; Reliability</Text>
-            <Text style={styles.sectionMeta}>{payload.topMachinesByHours.length} Units</Text>
+        {includeMachineHours ? (
+          <View style={styles.section}>
+            <View style={styles.sectionBanner}>
+              <Text style={styles.sectionTitle}>Top Machine Hours &amp; Reliability</Text>
+              <Text style={styles.sectionMeta}>{payload.topMachinesByHours.length} Units</Text>
+            </View>
+            <View style={styles.tableHeader}>
+              <Text style={[styles.headerCell, styles.colWide]}>Machine</Text>
+              <Text style={[styles.headerCell, styles.colWide]}>Type</Text>
+              <Text style={[styles.headerCell, styles.colMed]}>Hours Worked</Text>
+              <Text style={[styles.headerCell, styles.colMed]}>Breakdowns</Text>
+              <Text style={[styles.headerCell, styles.colMed]}>Downtime</Text>
+            </View>
+            {payload.topMachinesByHours.length === 0 ? (
+              <Text style={styles.emptyRow}>No machine hours recorded in selected window.</Text>
+            ) : (
+              payload.topMachinesByHours.slice(0, 6).map((m) => (
+                <View key={m.machineId} style={styles.tableRow}>
+                  <Text style={[styles.cell, styles.colWide]}>{m.machineName}</Text>
+                  <Text style={[styles.cell, styles.colWide]}>{m.machineType}</Text>
+                  <Text style={[styles.cell, styles.colMed]}>{m.hoursWorked.toFixed(1)}h</Text>
+                  <Text style={[styles.cell, styles.colMed]}>{m.breakdownCount}</Text>
+                  <Text style={[styles.cell, styles.colMed]}>{m.downtimeHours.toFixed(1)}h</Text>
+                </View>
+              ))
+            )}
           </View>
-          <View style={styles.tableHeader}>
-            <Text style={[styles.headerCell, styles.colWide]}>Machine</Text>
-            <Text style={[styles.headerCell, styles.colWide]}>Type</Text>
-            <Text style={[styles.headerCell, styles.colMed]}>Hours Worked</Text>
-            <Text style={[styles.headerCell, styles.colMed]}>Breakdowns</Text>
-            <Text style={[styles.headerCell, styles.colMed]}>Downtime</Text>
-          </View>
-          {payload.topMachinesByHours.length === 0 ? (
-            <Text style={styles.emptyRow}>No machine hours recorded in selected window.</Text>
-          ) : (
-            payload.topMachinesByHours.slice(0, 6).map((m) => (
-              <View key={m.machineId} style={styles.tableRow}>
-                <Text style={[styles.cell, styles.colWide]}>{m.machineName}</Text>
-                <Text style={[styles.cell, styles.colWide]}>{m.machineType}</Text>
-                <Text style={[styles.cell, styles.colMed]}>{m.hoursWorked.toFixed(1)}h</Text>
-                <Text style={[styles.cell, styles.colMed]}>{m.breakdownCount}</Text>
-                <Text style={[styles.cell, styles.colMed]}>{m.downtimeHours.toFixed(1)}h</Text>
-              </View>
-            ))
-          )}
-        </View>
+        ) : null}
 
         {/* Footer */}
         <View style={styles.footer} fixed>

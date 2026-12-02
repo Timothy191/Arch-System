@@ -34,7 +34,14 @@ export function EngineeringPdfReportClient({ payload }: EngineeringPdfReportClie
         import('react'),
       ]);
 
-      const docElement = ReactLib.createElement(EngineeringPdfDocument, { payload });
+      const docElement = ReactLib.createElement(EngineeringPdfDocument, {
+        payload,
+        sections: {
+          includeBreakdowns,
+          includeTireSummary,
+          includeMachineHours,
+        },
+      });
       const blob = await pdf(docElement as never).toBlob();
       const blobUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');

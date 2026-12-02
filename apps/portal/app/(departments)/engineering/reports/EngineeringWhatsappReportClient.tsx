@@ -3,7 +3,7 @@
 import { GlassCard } from '@repo/ui/GlassCard';
 import { cn } from '@repo/ui/lib/utils';
 import { Check, Copy, ExternalLink, MessageSquare, Plus, Trash2, Users } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { EngineeringReportsNav } from './EngineeringReportsNav';
 import type { EngineeringReportsPayload } from './engineering-reports-model';
@@ -22,11 +22,43 @@ interface WhatsappRecipient {
   readonly phone: string;
 }
 
-const DEFAULT_RECIPIENTS: readonly WhatsappRecipient[] = [
-  { id: 'rec-group', name: 'Engineering Broadcast Group', phone: '' },
-  { id: 'rec-lead', name: 'Engineering Shift Lead', phone: '+27820001001' },
-  { id: 'rec-workshop', name: 'Workshop Foreman', phone: '+27820001002' },
-];
+const WHATSAPP_RECIPIENTS_STORAGE_KEY = 'arch:engineering:whatsapp-recipients';
+
+function loadStoredRecipients(): WhatsappRecipient[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(WHATSAPP_RECIPIENTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is WhatsappRecipient =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as Record<string, unknown>).id === 'string' &&
+          typeof (item as Record<string, unknown>).name === 'string' &&
+          typeof (item as Record<string, unknown>).phone === 'string'
+      )
+      .map((item) => ({
+        id: item.id,
+        name: item.name.trim(),
+        phone: item.phone.trim(),
+      }))
+      .filter((item) => item.name.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function persistRecipients(nextRecipients: readonly WhatsappRecipient[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(WHATSAPP_RECIPIENTS_STORAGE_KEY, JSON.stringify(nextRecipients));
+  } catch {
+    // Ignore quota/private-mode storage write failures cleanly
+  }
+}
 
 export function EngineeringWhatsappReportClient({ payload }: EngineeringWhatsappReportClientProps) {
   const [whatsappCopied, setWhatsappCopied] = useState(false);
@@ -37,12 +69,18 @@ export function EngineeringWhatsappReportClient({ payload }: EngineeringWhatsapp
     includeMachineHours: true,
   });
 
-  const [recipients, setRecipients] = useState<readonly WhatsappRecipient[]>(DEFAULT_RECIPIENTS);
-  const [selectedRecipientId, setSelectedRecipientId] = useState<string>(
-    DEFAULT_RECIPIENTS[0]?.id ?? 'rec-group'
-  );
+  const [recipients, setRecipients] = useState<readonly WhatsappRecipient[]>([]);
+  const [selectedRecipientId, setSelectedRecipientId] = useState<string>('');
   const [newRecipientName, setNewRecipientName] = useState('');
   const [newRecipientPhone, setNewRecipientPhone] = useState('');
+
+  useEffect(() => {
+    const stored = loadStoredRecipients();
+    if (stored.length > 0) {
+      setRecipients(stored);
+      setSelectedRecipientId(stored[0]?.id ?? '');
+    }
+  }, []);
 
   const whatsappMessage = useMemo(
     () => buildEngineeringWhatsappMessage({ payload, sections }),
@@ -50,7 +88,7 @@ export function EngineeringWhatsappReportClient({ payload }: EngineeringWhatsapp
   );
 
   const selectedRecipient = useMemo(
-    () => recipients.find((r) => r.id === selectedRecipientId) ?? recipients[0],
+    () => recipients.find((r) => r.id === selectedRecipientId) ?? recipients[0] ?? null,
     [recipients, selectedRecipientId]
   );
 
@@ -90,7 +128,11 @@ export function EngineeringWhatsappReportClient({ payload }: EngineeringWhatsapp
       name,
       phone,
     };
-    setRecipients((prev) => [...prev, created]);
+    setRecipients((prev) => {
+      const next = [...prev, created];
+      persistRecipients(next);
+      return next;
+    });
     setSelectedRecipientId(created.id);
     setNewRecipientName('');
     setNewRecipientPhone('');
@@ -99,8 +141,9 @@ export function EngineeringWhatsappReportClient({ payload }: EngineeringWhatsapp
   const handleRemoveRecipient = (id: string) => {
     setRecipients((prev) => {
       const next = prev.filter((r) => r.id !== id);
-      if (selectedRecipientId === id && next[0]) {
-        setSelectedRecipientId(next[0].id);
+      persistRecipients(next);
+      if (selectedRecipientId === id) {
+        setSelectedRecipientId(next[0]?.id ?? '');
       }
       return next;
     });
@@ -117,47 +160,55 @@ export function EngineeringWhatsappReportClient({ payload }: EngineeringWhatsapp
         {/* Recipient Management & Delivery Settings */}
         <GlassCard className="space-y-4 p-5">
           <div className="flex items-center gap-2 border-[var(--border-default)] border-b pb-3">
-            <Users className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+            <Users className="h-4 w-4 text-accent-green" aria-hidden="true" />
             <h3 className="font-bold text-[var(--text-heading)] text-sm">Recipient Management</h3>
           </div>
 
-          <ul className="space-y-2" aria-label="WhatsApp dispatch recipients">
-            {recipients.map((rec) => {
-              const isSelected = rec.id === selectedRecipient?.id;
-              return (
-                <li
-                  key={rec.id}
-                  className={cn(
-                    'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition-colors',
-                    isSelected
-                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/10 font-semibold text-[var(--text-heading)]'
-                      : 'border-[var(--border-default)] bg-white text-[var(--text-secondary)]'
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedRecipientId(rec.id)}
-                    className="min-w-0 flex-1 text-left"
+          {recipients.length === 0 ? (
+            <p
+              data-testid="whatsapp-empty-recipients"
+              className="rounded-lg border border-[var(--border-default)] border-dashed bg-[var(--bg-secondary)]/60 p-3 text-[var(--text-muted)] text-xs"
+            >
+              No recipients configured yet. Add a shift lead or WhatsApp group below, or dispatch
+              directly via the WhatsApp chat picker.
+            </p>
+          ) : (
+            <ul className="space-y-2" aria-label="WhatsApp dispatch recipients">
+              {recipients.map((rec) => {
+                const isSelected = rec.id === selectedRecipient?.id;
+                return (
+                  <li
+                    key={rec.id}
+                    className={cn(
+                      'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition-colors',
+                      isSelected
+                        ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/10 font-semibold text-[var(--text-heading)]'
+                        : 'border-[var(--border-default)] bg-white text-[var(--text-secondary)]'
+                    )}
                   >
-                    <span className="block truncate">{rec.name}</span>
-                    <span className="block font-mono text-[10px] text-[var(--text-muted)]">
-                      {rec.phone || 'Broadcast / Group Picker'}
-                    </span>
-                  </button>
-                  {recipients.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRecipientId(rec.id)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <span className="block truncate">{rec.name}</span>
+                      <span className="block font-mono text-[10px] text-[var(--text-muted)]">
+                        {rec.phone || 'Broadcast / Group Picker'}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       aria-label={`Remove ${rec.name}`}
                       onClick={() => handleRemoveRecipient(rec.id)}
-                      className="rounded p-1 text-[var(--text-muted)] hover:text-red-600"
+                      className="rounded p-1 text-[var(--text-muted)] hover:text-accent-red"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
           <form
             onSubmit={handleAddRecipient}
@@ -197,11 +248,11 @@ export function EngineeringWhatsappReportClient({ payload }: EngineeringWhatsapp
           <div className="flex flex-wrap items-center justify-between gap-4 border-[var(--border-default)] border-b pb-4">
             <div>
               <h3 className="flex items-center gap-2 font-bold text-[var(--text-heading)] text-lg">
-                <MessageSquare className="h-5 w-5 text-emerald-600" aria-hidden="true" />
+                <MessageSquare className="h-5 w-5 text-accent-green" aria-hidden="true" />
                 <span>WhatsApp Engineering Shift Dispatch</span>
               </h3>
               <p className="mt-0.5 text-[var(--text-muted)] text-xs">
-                Target: <strong>{selectedRecipient?.name}</strong>
+                Target: <strong>{selectedRecipient?.name ?? 'Broadcast / Chat Picker'}</strong>
               </p>
             </div>
 
@@ -214,8 +265,8 @@ export function EngineeringWhatsappReportClient({ payload }: EngineeringWhatsapp
               >
                 {whatsappCopied ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                    <span className="text-emerald-700">Copied!</span>
+                    <Check className="h-3.5 w-3.5 text-accent-green" aria-hidden="true" />
+                    <span className="text-accent-green">Copied!</span>
                   </>
                 ) : (
                   <>
@@ -230,7 +281,7 @@ export function EngineeringWhatsappReportClient({ payload }: EngineeringWhatsapp
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="send-whatsapp-report-link"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white text-xs shadow-xs hover:bg-emerald-700"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent-green px-4 py-2 font-semibold text-white text-xs shadow-xs hover:opacity-90"
               >
                 <span>Send via WhatsApp</span>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

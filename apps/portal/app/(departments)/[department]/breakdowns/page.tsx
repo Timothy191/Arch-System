@@ -49,12 +49,13 @@ export default async function BreakdownsPage({
     department: deptSlug,
   });
 
-  // Fetch all non-deleted breakdowns and active machines in parallel
+  // Fetch all non-deleted breakdowns (owned + shared with this department) and active machines in parallel
+  const breakdownScopeFilter = `department_id.eq.${deptId},shared_with_departments.cs.["${deptSlug}"]`;
   const [{ data: breakdowns }, { data: machines }] = await Promise.all([
     supabase
       .from('breakdowns')
       .select('*, machine_name')
-      .eq('department_id', deptId)
+      .or(breakdownScopeFilter)
       .is('deleted_at', null)
       .order('created_at', { ascending: false })
       .limit(BREAKDOWNS_LIMIT),
@@ -64,6 +65,7 @@ export default async function BreakdownsPage({
         'id, name, machine_type, serial_number, manufacturer, starting_smr, image_url, active, site:sites(name, site_code)'
       )
       .eq('active', true)
+      .is('deleted_at', null)
       .order('name'),
   ]);
 

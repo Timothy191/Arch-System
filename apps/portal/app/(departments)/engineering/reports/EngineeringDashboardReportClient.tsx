@@ -24,8 +24,6 @@ interface EngineeringDashboardReportClientProps {
   readonly payload: EngineeringReportsPayload;
 }
 
-const KPI_CARD_CLASS =
-  'rounded-xl border border-[var(--border-default)] bg-white/80 p-4 shadow-2xs';
 const TH_CLASS =
   'px-4 py-3 font-semibold text-[var(--text-muted)] text-xs uppercase tracking-wider';
 const CHART_HEIGHT = 240;
@@ -49,63 +47,63 @@ export function EngineeringDashboardReportClient({
       <div className="space-y-6" data-testid="engineering-dashboard-view">
         {/* KPI Grid */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          <div className={KPI_CARD_CLASS}>
+          <GlassCard padding={false} className="p-4">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[11px] text-[var(--text-muted)] uppercase">
                 Fleet Availability
               </span>
-              <Activity className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+              <Activity className="h-4 w-4 text-accent-green" aria-hidden="true" />
             </div>
-            <p className="mt-2 font-bold text-2xl text-emerald-700">
+            <p className="mt-2 font-bold text-2xl text-accent-green">
               {summary.fleetAvailabilityPct.toFixed(1)}%
             </p>
             <span className="text-[var(--text-muted)] text-xs">
               {summary.activeMachinesCount} active machines
             </span>
-          </div>
+          </GlassCard>
 
-          <div className={KPI_CARD_CLASS}>
+          <GlassCard padding={false} className="p-4">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[11px] text-[var(--text-muted)] uppercase">
                 Active Breakdowns
               </span>
-              <AlertTriangle className="h-4 w-4 text-red-600" aria-hidden="true" />
+              <AlertTriangle className="h-4 w-4 text-accent-red" aria-hidden="true" />
             </div>
-            <p className="mt-2 font-bold text-2xl text-red-700">{summary.activeBreakdowns}</p>
+            <p className="mt-2 font-bold text-2xl text-accent-red">{summary.activeBreakdowns}</p>
             <span className="text-[var(--text-muted)] text-xs">
               {summary.totalBreakdowns} total in window
             </span>
-          </div>
+          </GlassCard>
 
-          <div className={KPI_CARD_CLASS}>
+          <GlassCard padding={false} className="p-4">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[11px] text-[var(--text-muted)] uppercase">
                 Resolved
               </span>
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+              <CheckCircle2 className="h-4 w-4 text-accent-green" aria-hidden="true" />
             </div>
             <p className="mt-2 font-bold text-2xl text-[var(--text-heading)]">
               {summary.resolvedBreakdowns}
             </p>
             <span className="text-[var(--text-muted)] text-xs">Returned to service</span>
-          </div>
+          </GlassCard>
 
-          <div className={KPI_CARD_CLASS}>
+          <GlassCard padding={false} className="p-4">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[11px] text-[var(--text-muted)] uppercase">
                 Downtime / MTTR
               </span>
-              <Clock className="h-4 w-4 text-amber-600" aria-hidden="true" />
+              <Clock className="h-4 w-4 text-accent-amber" aria-hidden="true" />
             </div>
-            <p className="mt-2 font-bold text-2xl text-amber-700">
+            <p className="mt-2 font-bold text-2xl text-accent-amber">
               {summary.totalDowntimeHours.toFixed(1)}h
             </p>
             <span className="text-[var(--text-muted)] text-xs">
               MTTR: {summary.mttrHours.toFixed(1)}h
             </span>
-          </div>
+          </GlassCard>
 
-          <div className={KPI_CARD_CLASS}>
+          <GlassCard padding={false} className="p-4">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[11px] text-[var(--text-muted)] uppercase">
                 Hours Worked
@@ -116,20 +114,20 @@ export function EngineeringDashboardReportClient({
               {summary.totalHoursWorked.toLocaleString('en-US')}h
             </p>
             <span className="text-[var(--text-muted)] text-xs">Fleet SMU output</span>
-          </div>
+          </GlassCard>
 
-          <div className={KPI_CARD_CLASS}>
+          <GlassCard padding={false} className="p-4">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[11px] text-[var(--text-muted)] uppercase">
                 Critical Tires
               </span>
-              <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
+              <AlertTriangle className="h-4 w-4 text-accent-amber" aria-hidden="true" />
             </div>
-            <p className="mt-2 font-bold text-2xl text-amber-700">{summary.criticalTires}</p>
+            <p className="mt-2 font-bold text-2xl text-accent-amber">{summary.criticalTires}</p>
             <span className="text-[var(--text-muted)] text-xs">
               {summary.installedTires} active · {summary.spareTires} spares
             </span>
-          </div>
+          </GlassCard>
         </div>
 
         {/* Recharts Analytics Row */}

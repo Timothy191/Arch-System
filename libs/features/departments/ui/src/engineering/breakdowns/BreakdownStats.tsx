@@ -1,3 +1,5 @@
+import { GlassCard } from '@repo/ui/GlassCard';
+import { cn } from '@repo/ui/lib/utils';
 import { AlertTriangle, CheckCircle, Clock, Zap } from 'lucide-react';
 import type { BreakdownMetrics } from './types';
 
@@ -12,15 +14,15 @@ export function BreakdownStats({ metrics }: BreakdownStatsProps) {
       value: metrics.active,
       icon: Zap,
       color: 'text-accent-red',
-      bg: 'bg-accent-red/10 border-accent-red/20',
+      bg: 'border-accent-red/20 bg-accent-red/10',
       sub: 'Currently in workshop',
     },
     {
       label: 'Total Breakdowns',
       value: metrics.total,
       icon: AlertTriangle,
-      color: 'text-accent-blue',
-      bg: 'bg-accent-blue/10 border-accent-blue/20',
+      color: 'text-[var(--accent-blue)]',
+      bg: 'border-[var(--accent-blue)]/20 bg-[var(--accent-blue)]/10',
       sub: 'All time',
     },
     {
@@ -28,15 +30,15 @@ export function BreakdownStats({ metrics }: BreakdownStatsProps) {
       value: metrics.completedToday,
       icon: CheckCircle,
       color: 'text-accent-green',
-      bg: 'bg-accent-green/10 border-accent-green/20',
+      bg: 'border-accent-green/20 bg-accent-green/10',
       sub: 'Back in service',
     },
     {
       label: 'Avg. Repair Time',
-      value: `${metrics.avgRepairHours.toFixed(1)}h`,
+      value: metrics.avgRepairHours > 0 ? `${metrics.avgRepairHours.toFixed(1)}h` : '—',
       icon: Clock,
-      color: 'text-accent-blue',
-      bg: 'bg-accent-blue/10 border-accent-blue/20',
+      color: 'text-[var(--accent-blue)]',
+      bg: 'border-[var(--accent-blue)]/20 bg-[var(--accent-blue)]/10',
       sub: 'All completed',
     },
   ];
@@ -46,23 +48,22 @@ export function BreakdownStats({ metrics }: BreakdownStatsProps) {
       {stats.map((stat) => {
         const Icon = stat.icon;
         return (
-          <div
-            key={stat.label}
-            className="rounded-xl border border-[var(--border-emphasis)] bg-[var(--bg-tertiary)] p-4 transition-colors hover:bg-[var(--bg-tertiary)]"
-          >
+          <GlassCard key={stat.label} padding={false} className="p-4">
             <div className="flex items-start justify-between">
               <div>
                 <p className="font-medium text-[var(--text-secondary)] text-xs uppercase tracking-wide">
                   {stat.label}
                 </p>
-                <p className="mt-1 font-bold text-2xl text-[var(--text-heading)]">{stat.value}</p>
+                <p className="mt-1 font-bold text-2xl text-[var(--text-heading)] tabular-nums">
+                  {stat.value}
+                </p>
                 <p className="mt-1 text-[var(--text-secondary)] text-xs">{stat.sub}</p>
               </div>
-              <div className={`rounded-lg border p-2 ${stat.bg}`}>
-                <Icon className={`h-4 w-4 ${stat.color}`} />
+              <div className={cn('rounded-lg border p-2', stat.bg)}>
+                <Icon className={cn('h-4 w-4', stat.color)} aria-hidden="true" />
               </div>
             </div>
-          </div>
+          </GlassCard>
         );
       })}
     </div>

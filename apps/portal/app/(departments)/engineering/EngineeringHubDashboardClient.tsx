@@ -589,7 +589,13 @@ export function EngineeringHubDashboardClient({ metrics }: EngineeringHubDashboa
                           className={`inline-flex rounded-full px-2 py-0.5 font-medium text-[11px] ${
                             tire.isCritical
                               ? 'bg-accent-red/10 text-accent-red'
-                              : 'bg-accent-green/10 text-accent-green'
+                              : tire.conditionStatus === 'scrapped' ||
+                                  tire.conditionStatus === 'uninspected' ||
+                                  tire.conditionStatus === 'pending'
+                                ? 'bg-[var(--bg-tertiary)] text-[var(--text-muted)]'
+                                : tire.conditionStatus === 'warning'
+                                  ? 'bg-accent-amber/10 text-accent-amber'
+                                  : 'bg-accent-green/10 text-accent-green'
                           }`}
                         >
                           {tire.isCritical ? 'Critical' : tire.conditionStatus}

@@ -10,11 +10,13 @@ export default async function EngineeringLayout({ children }: { children: React.
   const tabs = getDepartmentTabs('engineering');
 
   return (
-    <>
-      <ActiveDepartmentSetter department="engineering" />
-      <DepartmentLayout department={dept} tabs={tabs}>
-        {children}
-      </DepartmentLayout>
-    </>
+    <div className="relative min-h-screen">
+      <div className="relative z-10">
+        <ActiveDepartmentSetter department="engineering" />
+        <DepartmentLayout department={dept} tabs={tabs}>
+          {children}
+        </DepartmentLayout>
+      </div>
+    </div>
   );
 }

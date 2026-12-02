@@ -1,6 +1,7 @@
 import { DEPARTMENTS, getDepartmentTabs } from '@repo/departments/data-access';
 import { DepartmentLayout } from '@repo/ui/DepartmentLayout';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 
 const mockUsePathname = jest.fn(() => '/control-room');
 const mockUseSearchParams = jest.fn(() => new URLSearchParams());
@@ -189,13 +190,14 @@ describe('DepartmentLayout — Control Room Department & Auto-hide Sidebar', () 
     );
 
     const aside = container.querySelector('aside')!;
-    const main = container.querySelector('main')!;
+    const workspace = screen.getByRole('region', { name: 'Department workspace' });
     const pinBtn = screen.getByRole('button', { name: /Pin sidebar/i });
 
     // Initial unpinned state: base padding p-lg with pl-12 rail clearance
-    expect(main.className).toContain('p-lg');
-    expect(main.className).toContain('pl-12');
-    expect(main.className).not.toContain('pl-64');
+    expect(container.querySelector('main')).toBeNull();
+    expect(workspace.className).toContain('p-lg');
+    expect(workspace.className).toContain('pl-12');
+    expect(workspace.className).not.toContain('pl-64');
 
     // Click pin button
     act(() => {
@@ -204,9 +206,9 @@ describe('DepartmentLayout — Control Room Department & Auto-hide Sidebar', () 
 
     // Pinned state: base padding p-lg with pl-64 expanded sidebar clearance
     expect(aside.className).toContain('translate-x-0');
-    expect(main.className).toContain('p-lg');
-    expect(main.className).toContain('pl-64');
-    expect(main.className).not.toContain('pl-12');
+    expect(workspace.className).toContain('p-lg');
+    expect(workspace.className).toContain('pl-64');
+    expect(workspace.className).not.toContain('pl-12');
 
     // Mouse leaves
     act(() => {
@@ -216,7 +218,7 @@ describe('DepartmentLayout — Control Room Department & Auto-hide Sidebar', () 
 
     // Stays open and pinned
     expect(aside.className).toContain('translate-x-0');
-    expect(main.className).toContain('pl-64');
+    expect(workspace.className).toContain('pl-64');
   });
 
   it('highlights Dashboard or PDF Report sub-tab under Reports and toggles sub-tabs via the small arrow button', () => {
@@ -286,7 +288,7 @@ describe('DepartmentLayout — Control Room Department & Auto-hide Sidebar', () 
     );
 
     const aside = container.querySelector('aside')!;
-    const main = container.querySelector('main')!;
+    const workspace = screen.getByRole('region', { name: 'Department workspace' });
     const commandHeader = screen.getByTestId('sidebar-command-header');
 
     expect(aside.className).toContain('fixed');
@@ -294,7 +296,7 @@ describe('DepartmentLayout — Control Room Department & Auto-hide Sidebar', () 
     expect(aside.className).toContain('bottom-12');
     expect(aside.className).toContain('left-0');
     expect(aside.className).toContain('translate-x-0');
-    expect(main.className).toContain('pl-64');
+    expect(workspace.className).toContain('pl-64');
     expect(commandHeader).toHaveTextContent('Active Command');
     expect(commandHeader).toHaveTextContent('Control Room');
     expect(commandHeader.className).not.toContain('gold-steel-border');
@@ -430,5 +432,21 @@ describe('DepartmentLayout — Control Room Department & Auto-hide Sidebar', () 
     fireEvent.error(video);
     expect(screen.queryByTestId('engineering-sidebar-video')).not.toBeInTheDocument();
     expect(screen.getByTestId('engineering-sidebar-fallback-svg')).toBeInTheDocument();
+  });
+
+  it('never emits SSR opacity:0 on workspace content or a nested <main> landmark', () => {
+    const engineeringDept = DEPARTMENTS.find((d) => d.name === 'engineering')!;
+    const engineeringTabs = getDepartmentTabs('engineering');
+    const ssrHtml = renderToString(
+      <DepartmentLayout department={engineeringDept} tabs={engineeringTabs}>
+        <div data-testid="ssr-visible-child">SSR Visible Engineering Content</div>
+      </DepartmentLayout>
+    );
+
+    expect(ssrHtml).toContain('role="region"');
+    expect(ssrHtml).toContain('aria-label="Department workspace"');
+    expect(ssrHtml).not.toContain('<main');
+    expect(ssrHtml).not.toMatch(/style="[^"]*opacity:\s*0\b/);
+    expect(ssrHtml).toContain('SSR Visible Engineering Content');
   });
 });

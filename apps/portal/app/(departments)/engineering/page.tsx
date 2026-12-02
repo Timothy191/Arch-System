@@ -5,8 +5,9 @@ import { Divider } from '@repo/ui/Divider';
 import { EngineeringTireTreadIcon, EngineeringWorkshopBayIcon } from '@repo/ui/engineering-icons';
 import { GlassCard } from '@repo/ui/GlassCard';
 import { GoldenPanel } from '@repo/ui/GoldenPanel';
-import { ArrowRight, ClipboardList, Cpu, Wrench } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardList, Cpu, Wrench } from 'lucide-react';
 import Link from 'next/link';
+import { connection } from 'next/server';
 import { withCache } from '@/lib/cache-utils';
 import { cacheLife, cacheTag, tagDepartment } from '@/lib/server-cache';
 import { getDepartmentContext } from '~/lib/dept-context';
@@ -23,53 +24,79 @@ import {
 } from './engineering-hub-metrics';
 
 const MS_PER_DAY = 86_400_000;
+const CACHE_BUCKET_MS = 5 * 60_000;
 const HISTORY_WINDOW_DAYS = 30;
 const QUICK_LINK_CLASS =
   'inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-1.5 font-medium text-[var(--text-heading)] text-xs transition-all hover:border-[var(--border-emphasis)] hover:bg-[var(--bg-tertiary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]/50 active:scale-[0.98]';
 
-async function safeQueryCount(fn: () => PromiseLike<{ count?: number | null }>): Promise<number> {
+interface QueryOutcome<T> {
+  readonly value: T;
+  readonly failed: boolean;
+}
+
+interface EngineeringHubPayload {
+  readonly metrics: EngineeringHubMetrics;
+  readonly failedSources: readonly string[];
+}
+
+interface EngineeringHubQueryWindow {
+  readonly deptId: string;
+  readonly referenceDateIso: string;
+  readonly resolvedSinceIso: string;
+  readonly thirtyDaysAgoIso: string;
+}
+
+async function safeQueryCount(
+  fn: () => PromiseLike<{ count?: number | null; error?: unknown }>
+): Promise<QueryOutcome<number>> {
   try {
     const res = await fn();
-    return res?.count ?? 0;
+    if (res?.error) {
+      return { value: 0, failed: true };
+    }
+    return { value: res?.count ?? 0, failed: false };
   } catch {
-    return 0;
+    return { value: 0, failed: true };
   }
 }
 
 async function safeQueryRows<TRow>(
-  fn: () => PromiseLike<{ data?: readonly unknown[] | null }>
-): Promise<TRow[]> {
+  fn: () => PromiseLike<{ data?: readonly unknown[] | null; error?: unknown }>
+): Promise<QueryOutcome<TRow[]>> {
   try {
     const res = await fn();
-    return (res?.data ?? []) as TRow[];
+    if (res?.error) {
+      return { value: [], failed: true };
+    }
+    return { value: (res?.data ?? []) as TRow[], failed: false };
   } catch {
-    return [];
+    return { value: [], failed: true };
   }
 }
 
-async function loadEngineeringHubMetrics(deptId: string): Promise<EngineeringHubMetrics> {
+async function loadEngineeringHubMetrics(
+  window: EngineeringHubQueryWindow
+): Promise<EngineeringHubPayload> {
+  const { deptId, referenceDateIso, resolvedSinceIso, thirtyDaysAgoIso } = window;
   const db = await createReadReplicaClient([]);
-  const nowMs = Date.now();
-  const resolvedSinceIso = new Date(nowMs - MS_PER_DAY).toISOString();
-  const thirtyDaysAgoIso = new Date(nowMs - HISTORY_WINDOW_DAYS * MS_PER_DAY).toISOString();
-  const referenceDateIso = new Date(nowMs).toISOString().slice(0, 10);
+  const breakdownScopeFilter = `department_id.eq.${deptId},shared_with_departments.cs.["engineering"]`;
 
   const [
-    activeBreakdownsCount,
-    resolvedTodayCount,
-    recentActiveRows,
-    breakdownHistoryRows,
-    machineRows,
-    tireRows,
-    tireInspectionRows,
-    machineHoursRows,
-    machineOperationRows,
+    activeBreakdownsRes,
+    resolvedTodayRes,
+    recentActiveRes,
+    breakdownHistoryRes,
+    machineRes,
+    tireRes,
+    tireInspectionRes,
+    machineHoursRes,
+    machineOperationRes,
   ] = await Promise.all([
     safeQueryCount(() =>
       db
         .from('breakdowns')
         .select('*', { count: 'exact', head: true })
-        .eq('department_id', deptId)
+        .or(breakdownScopeFilter)
         .eq('status', 'active')
         .is('deleted_at', null)
     ),
@@ -77,15 +104,16 @@ async function loadEngineeringHubMetrics(deptId: string): Promise<EngineeringHub
       db
         .from('breakdowns')
         .select('*', { count: 'exact', head: true })
-        .eq('department_id', deptId)
+        .or(breakdownScopeFilter)
         .eq('status', 'completed')
+        .is('deleted_at', null)
         .gte('updated_at', resolvedSinceIso)
     ),
     safeQueryRows<RawBreakdownMetricRow>(() =>
       db
         .from('breakdowns')
         .select('id, machine_name, reason, status, created_at')
-        .eq('department_id', deptId)
+        .or(breakdownScopeFilter)
         .eq('status', 'active')
         .is('deleted_at', null)
         .order('created_at', { ascending: false })
@@ -97,7 +125,7 @@ async function loadEngineeringHubMetrics(deptId: string): Promise<EngineeringHub
         .select(
           'id, fleet_id, machine_id, machine_name, machine_type, reason, status, date_in, time_in, date_out, time_out, duration_hours, duration_minutes, delay_hours, shift_type, site_code, created_at, updated_at'
         )
-        .eq('department_id', deptId)
+        .or(breakdownScopeFilter)
         .is('deleted_at', null)
         .gte('created_at', thirtyDaysAgoIso)
         .order('created_at', { ascending: false })
@@ -146,24 +174,46 @@ async function loadEngineeringHubMetrics(deptId: string): Promise<EngineeringHub
     ),
   ]);
 
-  return buildEngineeringHubMetrics({
-    activeBreakdownsCount,
-    resolvedTodayCount,
-    recentActiveRows,
-    breakdownHistoryRows,
-    machineRows,
-    tireRows,
-    tireInspectionRows,
-    machineHoursRows,
-    machineOperationRows,
-    referenceDateIso,
-  });
+  const failedSources: string[] = [];
+  if (
+    activeBreakdownsRes.failed ||
+    resolvedTodayRes.failed ||
+    recentActiveRes.failed ||
+    breakdownHistoryRes.failed
+  ) {
+    failedSources.push('breakdowns');
+  }
+  if (machineRes.failed) failedSources.push('machines');
+  if (tireRes.failed) failedSources.push('tires');
+  if (tireInspectionRes.failed) failedSources.push('tire inspections');
+  if (machineHoursRes.failed || machineOperationRes.failed) {
+    failedSources.push('machine hours');
+  }
+
+  return {
+    metrics: buildEngineeringHubMetrics({
+      activeBreakdownsCount: activeBreakdownsRes.value,
+      resolvedTodayCount: resolvedTodayRes.value,
+      recentActiveRows: recentActiveRes.value,
+      breakdownHistoryRows: breakdownHistoryRes.value,
+      machineRows: machineRes.value,
+      tireRows: tireRes.value,
+      tireInspectionRows: tireInspectionRes.value,
+      machineHoursRows: machineHoursRes.value,
+      machineOperationRows: machineOperationRes.value,
+      referenceDateIso,
+    }),
+    failedSources,
+  };
 }
 
 /**
  * Next.js 16 Cache Components with 'use cache' directive.
+ * Request-time clock reads stay outside `'use cache'` in the RSC page.
  */
-async function getEngineeringHubData(deptId: string): Promise<EngineeringHubMetrics> {
+async function getEngineeringHubData(
+  window: EngineeringHubQueryWindow
+): Promise<EngineeringHubPayload> {
   'use cache';
 
   const hubTag = tagDepartment('engineering', 'hub-metrics');
@@ -175,20 +225,48 @@ async function getEngineeringHubData(deptId: string): Promise<EngineeringHubMetr
   cacheTag('table:machines');
   cacheTag('table:tires');
   cacheTag('table:tire_inspections');
+  cacheTag('table:machine_hours');
+  cacheTag('table:machine_operations');
 
-  return withCache(() => loadEngineeringHubMetrics(deptId), {
+  return withCache(() => loadEngineeringHubMetrics(window), {
     category: CacheCategory.METRICS,
-    keyParts: ['engineering', 'hub-v3', deptId],
-    tags: [hubTag, 'table:breakdowns', 'table:machines', 'table:tires', 'table:tire_inspections'],
+    keyParts: ['engineering', 'hub-v4', window.deptId, window.referenceDateIso],
+    tags: [
+      hubTag,
+      'table:breakdowns',
+      'table:machines',
+      'table:tires',
+      'table:tire_inspections',
+      'table:machine_hours',
+      'table:machine_operations',
+    ],
   });
 }
 
 export default async function EngineeringDashboardPage() {
+  await connection();
   const { deptId } = await getDepartmentContext({
     department: 'engineering',
   });
 
-  const metrics = await getEngineeringHubData(deptId);
+  const nowMs = Date.now();
+  const bucketMs = Math.floor(nowMs / CACHE_BUCKET_MS) * CACHE_BUCKET_MS;
+  const referenceDateIso = new Date(nowMs).toISOString().slice(0, 10);
+  const resolvedSinceIso = new Date(bucketMs - MS_PER_DAY).toISOString();
+  const thirtyDaysAgoIso = new Date(bucketMs - HISTORY_WINDOW_DAYS * MS_PER_DAY).toISOString();
+  const displayDateLabel = new Date(nowMs).toLocaleDateString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+
+  const { metrics, failedSources } = await getEngineeringHubData({
+    deptId,
+    referenceDateIso,
+    resolvedSinceIso,
+    thirtyDaysAgoIso,
+  });
   const { activeBreakdowns, resolvedToday, recentBreakdowns } = metrics;
 
   return (
@@ -217,17 +295,27 @@ export default async function EngineeringDashboardPage() {
               />
               Tire Management
             </Link>
-            <p className="ml-1 text-[var(--text-muted)] text-xs">
-              {new Date().toLocaleDateString('en-US', {
-                weekday: 'long',
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric',
-              })}
-            </p>
+            <p className="ml-1 text-[var(--text-muted)] text-xs">{displayDateLabel}</p>
           </div>
         }
       />
+
+      {failedSources.length > 0 && (
+        <div
+          role="alert"
+          data-testid="engineering-hub-query-error"
+          className="flex items-start gap-2.5 rounded-xl border border-accent-amber/30 bg-accent-amber/10 px-4 py-3 text-[var(--text-heading)] text-xs"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent-amber" aria-hidden="true" />
+          <div>
+            <p className="font-semibold">Some engineering telemetry queries failed to load</p>
+            <p className="mt-0.5 text-[var(--text-secondary)]">
+              Unable to load live data for: {failedSources.join(', ')}. Displayed counts may be
+              incomplete.
+            </p>
+          </div>
+        </div>
+      )}
 
       <Divider variant="dotted" label="FLEET HEALTH & TELEMETRY" />
 
@@ -284,7 +372,7 @@ export default async function EngineeringDashboardPage() {
                           b.priority === 'critical'
                             ? 'bg-accent-red/10 text-accent-red'
                             : b.priority === 'high'
-                              ? 'bg-arch-accent-blue/10 text-arch-accent-blue'
+                              ? 'bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]'
                               : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)]'
                         }`}
                       >

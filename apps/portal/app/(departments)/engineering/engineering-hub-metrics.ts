@@ -392,6 +392,7 @@ function buildTireTelemetry(options: {
   let monitorCount = 0;
   let criticalBandCount = 0;
   let sparesOrPendingCount = 0;
+  let scrappedCount = 0;
 
   const installedByMachineId = new Map<string, number>();
   const alerts: TireAlertRow[] = [];
@@ -402,11 +403,17 @@ function buildTireTelemetry(options: {
       latestInspection?.tread_depth_mm != null ? Number(latestInspection.tread_depth_mm) : null;
     const psi =
       latestInspection?.pressure_psi != null ? Number(latestInspection.pressure_psi) : null;
-    const conditionStatus = latestInspection?.condition_status ?? 'pending';
+    const isScrapped = tire.status === 'scrapped';
+    const conditionStatus = isScrapped
+      ? 'scrapped'
+      : (latestInspection?.condition_status ?? 'uninspected');
     const isCritical =
-      conditionStatus === 'critical' || (treadMm !== null && treadMm < CRITICAL_TREAD_MM);
+      !isScrapped &&
+      (conditionStatus === 'critical' || (treadMm !== null && treadMm < CRITICAL_TREAD_MM));
 
-    if (tire.status === 'installed') {
+    if (isScrapped) {
+      scrappedCount += 1;
+    } else if (tire.status === 'installed') {
       installedTires += 1;
       if (tire.machine_id) {
         installedByMachineId.set(
@@ -417,9 +424,12 @@ function buildTireTelemetry(options: {
       if (isCritical) {
         criticalTires += 1;
         criticalBandCount += 1;
-      } else if (treadMm !== null && treadMm < MONITOR_TREAD_MM) {
+      } else if (
+        conditionStatus === 'warning' ||
+        (treadMm !== null && treadMm < MONITOR_TREAD_MM)
+      ) {
         monitorCount += 1;
-      } else if (treadMm !== null) {
+      } else if (latestInspection && (treadMm !== null || conditionStatus === 'good')) {
         healthyCount += 1;
       } else {
         sparesOrPendingCount += 1;
@@ -454,9 +464,14 @@ function buildTireTelemetry(options: {
     { label: 'Monitor (15–24mm)', count: monitorCount, colorVar: 'var(--accent-amber)' },
     { label: 'Critical (<15mm / Alert)', count: criticalBandCount, colorVar: 'var(--accent-red)' },
     {
-      label: 'Spares / Pending',
+      label: 'Spares / Uninspected',
       count: sparesOrPendingCount,
       colorVar: 'var(--accent-blue)',
+    },
+    {
+      label: 'Scrapped',
+      count: scrappedCount,
+      colorVar: 'var(--text-muted)',
     },
   ].filter((bucket) => bucket.count > 0);
 
@@ -484,11 +499,13 @@ function buildTireTelemetry(options: {
  */
 export function buildEngineeringHubMetrics(input: BuildEngineeringHubInput): EngineeringHubMetrics {
   const machineNameById = new Map<string, string>();
+  const machineById = new Map<string, RawMachineMetricRow>();
   const machineIdByNormalizedName = new Map<string, string>();
   let activeMachines = 0;
 
   for (const machine of input.machineRows) {
     machineNameById.set(machine.id, machine.name);
+    machineById.set(machine.id, machine);
     machineIdByNormalizedName.set(machine.name.trim().toLowerCase(), machine.id);
     if (machine.active) {
       activeMachines += 1;
@@ -496,8 +513,6 @@ export function buildEngineeringHubMetrics(input: BuildEngineeringHubInput): Eng
   }
 
   const totalMachines = input.machineRows.length;
-  const availabilityPct =
-    totalMachines > 0 ? Math.round((activeMachines / totalMachines) * PERCENT_SCALE) : 0;
 
   const hoursLookup = buildMachineHoursLookup({
     machineHoursRows: input.machineHoursRows,
@@ -514,6 +529,8 @@ export function buildEngineeringHubMetrics(input: BuildEngineeringHubInput): Eng
     string,
     { total: number; active: number; downtimeHours: number }
   >();
+  const activeDownMachineIds = new Set<string>();
+  const unmatchedActiveDownKeys = new Set<string>();
   let completedDurationSum = 0;
   let completedWithDurationCount = 0;
 
@@ -536,9 +553,18 @@ export function buildEngineeringHubMetrics(input: BuildEngineeringHubInput): Eng
         downtimeHours: 0,
       };
       current.total += 1;
-      if (row.status === 'active') current.active += 1;
+      if (row.status === 'active') {
+        current.active += 1;
+        if (machineById.get(matchedMachineId)?.active) {
+          activeDownMachineIds.add(matchedMachineId);
+        }
+      }
       current.downtimeHours = roundOneDecimal(current.downtimeHours + durationHours);
       breakdownsByMachineId.set(matchedMachineId, current);
+    } else if (row.status === 'active') {
+      const fallbackKey =
+        row.fleet_id?.trim().toLowerCase() || row.machine_name?.trim().toLowerCase() || row.id;
+      unmatchedActiveDownKeys.add(fallbackKey);
     }
 
     return {
@@ -555,6 +581,14 @@ export function buildEngineeringHubMetrics(input: BuildEngineeringHubInput): Eng
       reason: row.reason,
     };
   });
+
+  const downActiveMachines = Math.min(
+    activeMachines,
+    activeDownMachineIds.size + unmatchedActiveDownKeys.size
+  );
+  const operationalMachines = Math.max(0, activeMachines - downActiveMachines);
+  const availabilityPct =
+    totalMachines > 0 ? Math.round((operationalMachines / totalMachines) * PERCENT_SCALE) : 0;
 
   const machineSummaries: MachineMaintenanceSummaryRow[] = input.machineRows
     .map((machine) => {
