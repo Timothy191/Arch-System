@@ -244,6 +244,7 @@ export class QualityGate {
     const violations: QualityCheckViolation[] = [];
     const isUIFile =
       filePath?.includes('/packages/ui/') ||
+      filePath?.startsWith('packages/ui/') ||
       (filePath?.includes('/libs/features/') && filePath?.includes('/ui/'));
     const isSQLFile = filePath?.endsWith('.sql');
 
@@ -251,11 +252,13 @@ export class QualityGate {
 
     try {
       if (
+        isUIFile &&
         filePath &&
         (filePath.endsWith('.ts') ||
           filePath.endsWith('.tsx') ||
-          filePath.endsWith('') ||
-          filePath.endsWith('.jsx'))
+          filePath.endsWith('.js') ||
+          filePath.endsWith('.jsx')) &&
+        (content.includes('@repo/database') || content.includes('@repo/supabase'))
       ) {
         const ast = babel.parseSync(content, {
           filename: filePath,
