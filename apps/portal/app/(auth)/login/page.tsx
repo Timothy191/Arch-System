@@ -261,6 +261,15 @@ export default async function LoginPage({ searchParams }: LoginPageProps = {}) {
                   <Logo variant="gold" className="h-3.5 w-3.5 shrink-0" />
                 </div>
               </footer>
+              <div
+                data-testid="login-ownership-notice"
+                className="mt-4 flex w-full items-center justify-center gap-2"
+              >
+                <span className="font-medium text-[10px] text-zinc-500 leading-[14px]">
+                  © 2025 Timothy Angelo O'Neil — All rights reserved. All patent rights reserved
+                  exclusively to Timothy Angelo O'Neil.
+                </span>
+              </div>
             </section>
           </div>
         )}
