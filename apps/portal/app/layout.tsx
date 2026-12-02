@@ -269,6 +269,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
                       </span>
                     </div>
 
+                    <span className="inline-flex items-center gap-1 text-[8px] text-[var(--text-secondary)]">
+                      © 2025 Timothy Angelo O'Neil — All rights reserved. All patent rights reserved
+                      exclusively to Timothy Angelo O'Neil.
+                    </span>
                     <div className="min-w-0 flex-1 overflow-hidden">
                       <DepartmentReviews />
                     </div>
