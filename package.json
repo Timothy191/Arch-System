@@ -284,7 +284,7 @@
     "shutdown": "bash scripts/shutdown.sh",
     "start": "pnpm --filter portal start",
     "sync-assets": "node scripts/sync-assets-smart.cjs",
-    "test": "turbo run test",
+    "test": "turbo run test --concurrency=4",
     "test:departments": "node tools/scripts/test-departments.mjs",
     "test:dept": "node tools/scripts/test-departments.mjs",
     "test:dept:admin": "node tools/scripts/test-departments.mjs --dept=admin",
