@@ -36,14 +36,14 @@ describe('GoogleWorkspacePanel', () => {
   });
 
   describe('Given the Schedule tab with a published site calendar', () => {
-    it('When rendered, Then the frameable embed is shown instead of the explainer', () => {
+    it('When rendered, Then the frameable embed is shown instead of the explainer', async () => {
       const embedUrl = getSiteCalendarEmbedUrl(TEST_SITE_CALENDAR_SRC);
       render(
         <GoogleWorkspacePanel service="calendar" actions={SCHEDULE_ACTIONS} embedUrl={embedUrl} />
       );
 
       const embedFrame = screen.getByTitle('Published site calendar');
-      expect(embedFrame).toHaveAttribute(
+      await expect(embedFrame).toHaveAttribute(
         'src',
         expect.stringContaining('calendar.google.com/calendar/embed')
       );

@@ -9,14 +9,14 @@ interface SelectProps extends React.ComponentPropsWithoutRef<typeof SelectPrimit
 
 const SELECT_TRIGGER_STYLES = cn(
   'gold-steel-border gold-steel-border-slim flex h-10 w-full items-center justify-between',
-  'rounded-md border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground',
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+  'border-input bg-background placeholder:text-muted-foreground rounded-md border px-3 py-2 text-sm',
+  'focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none',
   'disabled:cursor-not-allowed disabled:opacity-50'
 );
 
 const SELECT_CONTENT_STYLES = cn(
   'select-content gold-steel-border gold-steel-border-slim z-50 min-w-[8rem] overflow-hidden',
-  'rounded-md border bg-popover p-1 text-sm shadow-lg',
+  'bg-popover rounded-md border p-1 text-sm shadow-lg',
   'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=open]:animate-in',
   'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
   'data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2',
@@ -24,8 +24,8 @@ const SELECT_CONTENT_STYLES = cn(
 );
 
 const SELECT_ITEM_STYLES = cn(
-  'relative flex w-full cursor-pointer select-none items-center rounded-md px-2.5 py-1.5',
-  'font-medium text-[var(--text-heading)] text-xs outline-none hover:bg-black/[0.04] focus:bg-black/[0.04]',
+  'relative flex w-full cursor-pointer items-center rounded-md px-2.5 py-1.5 select-none',
+  'text-xs font-medium text-[var(--text-heading)] outline-none hover:bg-black/[0.04] focus:bg-black/[0.04]',
   'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
   'data-[state=checked]:font-semibold data-[state=checked]:text-[var(--accent-blue)]'
 );

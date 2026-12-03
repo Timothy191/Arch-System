@@ -141,7 +141,7 @@ for (const t of paths) {
     console.log(`!! goto ${t}: ${e.message.split('\n')[0]}`);
   }
   const title = await page.title().catch(() => '?');
-  const bodyText = (await page.innerText('body').catch(() => ''))
+  const bodyText = (await page.textContent('body').catch(() => ''))
     .trim()
     .slice(0, 220)
     .replace(/\s+/g, ' ');

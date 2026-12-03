@@ -51,15 +51,15 @@ export interface HeroCardContentProps {
 
 const HERO_CTA_BASE_CLASS = cn(
   'gold-steel-border gold-steel-border-slim inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs',
-  'transition-all duration-200 hover:-translate-y-0.5 hover:shadow-diffusion-sm',
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold focus-visible:ring-offset-1',
+  'hover:shadow-diffusion-sm transition-all duration-200 hover:-translate-y-0.5',
+  'focus-visible:ring-accent-gold focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:outline-none',
   'active:translate-y-0 active:scale-95'
 );
 
 const HERO_LEFT_COLUMN_CLASS = cn(
   'liquid-glass-light relative z-20 order-2 flex min-h-0 w-full flex-1 flex-col justify-between gap-2.5',
-  'rounded-b-2xl border border-white/20 p-4 shadow-window sm:p-5',
-  'md:order-1 md:h-full md:w-[45%] md:rounded-r-none md:rounded-l-2xl lg:w-[42%] lg:p-6'
+  'shadow-window rounded-b-2xl border border-white/20 p-4 sm:p-5',
+  'md:order-1 md:h-full md:w-[45%] md:rounded-l-2xl md:rounded-r-none lg:w-[42%] lg:p-6'
 );
 
 const HERO_MEDIA_COLUMN_CLASS = cn(

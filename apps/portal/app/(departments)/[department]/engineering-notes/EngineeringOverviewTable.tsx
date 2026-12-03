@@ -407,7 +407,7 @@ export function EngineeringOverviewTable({
 
     setRows((prev) =>
       prev.map((r) => {
-        const nextStartSmr = r.stopSmr >= r.startSmr ? r.stopSmr : r.startSmr;
+        const nextStartSmr = Math.max(r.stopSmr, r.startSmr);
         if (r.endsOnBreakdown || r.carryOverBreakdown) {
           const rawReason = r.carryOverBreakdown?.reason
             ? r.carryOverBreakdown.reason

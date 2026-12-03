@@ -133,7 +133,7 @@ export function DotsMenuItem({
   };
 
   const sharedClasses = cn(
-    'flex w-full cursor-pointer select-none items-center rounded-md px-2.5 py-1.5 text-xs outline-none transition-colors',
+    'flex w-full cursor-pointer items-center rounded-md px-2.5 py-1.5 text-xs transition-colors outline-none select-none',
     destructive
       ? 'text-red-600 hover:bg-red-50'
       : 'text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900',

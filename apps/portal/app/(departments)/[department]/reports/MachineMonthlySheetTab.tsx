@@ -167,7 +167,7 @@ export function MachineMonthlySheetTab({
   const activeMachineIndex = useMemo(() => {
     if (!activeMachine) return 0;
     const idx = filteredMachines.findIndex((mach) => mach.id === activeMachine.id);
-    return idx >= 0 ? idx : 0;
+    return Math.max(idx, 0);
   }, [filteredMachines, activeMachine]);
 
   const dayRows = useMemo(() => {

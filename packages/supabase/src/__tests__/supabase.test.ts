@@ -19,6 +19,14 @@ jest.mock('@repo/logger', () => ({
   },
 }));
 
+// Kysely 0.29 is ESM-only ("type": "module"), which Jest's CommonJS test runtime
+// cannot parse. These tests only exercise the pure URL/pool helpers, so stub the
+// runtime exports and keep the type-level surface intact.
+jest.mock('kysely', () => ({
+  Kysely: class Kysely {},
+  PostgresDialect: class PostgresDialect {},
+}));
+
 import { createBrowserSupabaseClient } from '../client';
 import type { Database } from '../database.types';
 import { type KyselyDatabase, resolveKyselyPoolOptions, resolvePooledDatabaseUrl } from '../kysely';

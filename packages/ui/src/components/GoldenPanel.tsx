@@ -7,15 +7,15 @@ import { cn } from '../lib/utils';
 import { Logo } from './Logo';
 
 const goldenPanelVariants = cva(
-  'liquid-glass-light gold-steel-border gold-steel-border-slim relative isolate overflow-hidden rounded-card border border-white/30 backdrop-blur-md transition-[transform,box-shadow] duration-200 ease-out motion-reduce:transform-none motion-reduce:transition-none',
+  'liquid-glass-light gold-steel-border gold-steel-border-slim rounded-card relative isolate overflow-hidden border border-white/30 backdrop-blur-md transition-[transform,box-shadow] duration-200 ease-out motion-reduce:transform-none motion-reduce:transition-none',
   {
     variants: {
       variant: {
-        default: 'bg-white/60 shadow-diffusion-sm',
-        elevated: 'bg-white/60 shadow-glass-depth',
+        default: 'shadow-diffusion-sm bg-white/60',
+        elevated: 'shadow-glass-depth bg-white/60',
         interactive:
-          'bg-white/60 shadow-diffusion-sm hover:-translate-y-0.5 hover:shadow-card-hover',
-        subtle: 'bg-white/60 shadow-card',
+          'shadow-diffusion-sm hover:shadow-card-hover bg-white/60 hover:-translate-y-0.5',
+        subtle: 'shadow-card bg-white/60',
       },
     },
     defaultVariants: {

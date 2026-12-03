@@ -26,8 +26,8 @@ interface ModuleSearchInputProps {
 
 const FILTER_GROUP_CLASS = cn(
   'gold-steel-border gold-steel-border-slim chip-elevated-3d shining',
-  'flex min-h-11 items-center gap-1.5 rounded-full border border-arch-border-subtle',
-  'bg-arch-surface-secondary/90 p-1.5 font-medium text-[13px]'
+  'border-arch-border-subtle flex min-h-11 items-center gap-1.5 rounded-full border',
+  'bg-arch-surface-secondary/90 p-1.5 text-[13px] font-medium'
 );
 
 const FILTER_TAB_BASE_CLASS =

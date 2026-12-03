@@ -1,5 +1,5 @@
 {
-  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreDependencies": [
     "secretlint",
     "@modelcontextprotocol/sdk",
@@ -25,7 +25,10 @@
     "vite-tsconfig-paths",
     "squawk-cli",
     "gpt-tokenizer",
-    "^@repo/.*"
+    "^@repo/.*",
+    "lint-staged",
+    "jsdom",
+    "@formkit/auto-animate/react"
   ],
   "ignoreBinaries": [
     "jest",
@@ -42,7 +45,13 @@
     "open",
     "redis-cli",
     "tsx",
-    "chokidar"
+    "chokidar",
+    "lp",
+    "dust",
+    "pre-commit",
+    "uipro",
+    "pg_isready",
+    "vercel"
   ],
   "ignore": [
     "**/jest*.config.*",
@@ -116,7 +125,9 @@
         "@repo/typescript-config",
         "@tailwindcss/typography",
         "tailwindcss-animate",
-        "server-only"
+        "server-only",
+        "@formkit/auto-animate/react",
+        "jsdom"
       ],
       "ignore": [
         "lib/observability/metrics.ts",
@@ -136,7 +147,8 @@
         "app/(departments)/[department]/reports/actions.ts",
         "app/(departments)/access-control/actions/badges.ts",
         "app/(departments)/access-control/actions/gates.ts",
-        "features/hub/components/OperationsCopilot.tsx"
+        "features/hub/components/OperationsCopilot.tsx",
+        "setupTests.ts"
       ]
     },
     "packages/theme": {

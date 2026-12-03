@@ -25,14 +25,14 @@ const ARCH_GRAPH_NODE_PATH =
 
 const CONTROL_BTN_CLASS = cn(
   'inline-flex h-5 w-5 items-center justify-center rounded border border-black/[0.08] bg-white/80',
-  'text-[var(--text-secondary)] transition-colors hover:border-accent-gold/50 hover:bg-white hover:text-[var(--text-heading)]',
-  'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-gold disabled:pointer-events-none disabled:opacity-40'
+  'hover:border-accent-gold/50 text-[var(--text-secondary)] transition-colors hover:bg-white hover:text-[var(--text-heading)]',
+  'focus-visible:ring-accent-gold focus-visible:ring-1 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40'
 );
 
 const GRAPH_WRAPPER_CLASS = cn(
-  'gold-steel-border gold-steel-border-slim relative overflow-hidden rounded-xl border border-accent-amber/40',
+  'gold-steel-border gold-steel-border-slim border-accent-amber/40 relative overflow-hidden rounded-xl border',
   'bg-white/95 px-3 py-2 shadow-2xs backdrop-blur-md transition-shadow duration-300',
-  'hover:shadow-diffusion-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/50'
+  'hover:shadow-diffusion-sm focus-visible:ring-accent-gold/50 focus-visible:ring-2 focus-visible:outline-none'
 );
 
 export interface HeroTelemetryGraphProps {

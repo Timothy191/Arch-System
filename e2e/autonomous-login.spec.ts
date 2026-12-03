@@ -39,7 +39,7 @@ test('Autonomous login and hub verification', async ({ page }) => {
   console.log('Verifying hub functionality...');
 
   // Log the body content briefly
-  const bodyText = await page.evaluate(() => document.body.innerText.substring(0, 500));
+  const bodyText = await page.evaluate(() => document.body.textContent.substring(0, 500));
   console.log('Body text on landing:', bodyText);
 
   // Take a screenshot to prove success

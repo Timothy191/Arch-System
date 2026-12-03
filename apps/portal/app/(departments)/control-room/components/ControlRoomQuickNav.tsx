@@ -96,9 +96,9 @@ const QUICK_NAV_TRIGGER_CLASS = cn(
   'liquid-glass-light gold-steel-border gold-steel-border-slim relative overflow-hidden',
   'inline-flex items-center gap-2 rounded-lg border border-[var(--border-subtle)]',
   'bg-gradient-to-r from-white via-[oklch(0.97_0.02_240)] to-[oklch(0.96_0.03_85)] px-3 py-1.5',
-  'font-medium text-[var(--text-heading)] text-xs shadow-diffusion-sm shadow-window transition-all duration-200 sm:text-sm',
+  'shadow-diffusion-sm shadow-window text-xs font-medium text-[var(--text-heading)] transition-all duration-200 sm:text-sm',
   'hover:-translate-y-0.5 hover:border-[var(--accent-blue)]/50 hover:shadow-md',
-  'focus:outline-none focus:ring-2 focus:ring-[var(--accent-blue)]/30 active:translate-y-0 active:scale-[0.98]'
+  'focus:ring-2 focus:ring-[var(--accent-blue)]/30 focus:outline-none active:translate-y-0 active:scale-[0.98]'
 );
 
 const QUICK_NAV_SHINE_CLASS =

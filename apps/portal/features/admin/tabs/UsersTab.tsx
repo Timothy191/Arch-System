@@ -210,11 +210,11 @@ export function UsersTab() {
             placeholder="Search employees by name, Coy No, ID, job title, or QR..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full border-[var(--border-default)] bg-[var(--bg-secondary)] pl-10"
+            className="gold-steel-border gold-steel-border-slim w-full border-[var(--border-default)] bg-[var(--bg-secondary)] pl-10"
           />
         </div>
         <Button
-          className="shrink-0 bg-[var(--accent-emerald)] text-[var(--bg-void)] hover:bg-[var(--accent-green)]"
+          className="gold-steel-border gold-steel-border-slim shrink-0 bg-[var(--accent-emerald)] text-[var(--bg-void)] hover:bg-[var(--accent-green)]"
           onClick={() => {
             setEditingEmployee(null);
             setShowEditDialog(true);

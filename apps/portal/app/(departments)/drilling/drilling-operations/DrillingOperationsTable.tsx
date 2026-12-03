@@ -341,7 +341,7 @@ export function DrillingOperationsTable({
   const activeMachineIndex = useMemo(() => {
     if (!activeMachine || filteredDrills.length === 0) return 0;
     const idx = filteredDrills.findIndex((drill) => drill.id === activeMachine.id);
-    return idx >= 0 ? idx : 0;
+    return Math.max(idx, 0);
   }, [activeMachine, filteredDrills]);
 
   const calendarDays = useMemo(() => {

@@ -29,7 +29,7 @@ interface MockSyntaxNodeConfig {
 
 function createMockNode(config: MockSyntaxNodeConfig, sourceContent: string): Parser.SyntaxNode {
   const matchedOffset = config.text ? sourceContent.indexOf(config.text) : 0;
-  const startByte = config.startByte ?? (matchedOffset >= 0 ? matchedOffset : 0);
+  const startByte = config.startByte ?? Math.max(matchedOffset, 0);
   const endByte =
     config.endByte ?? (config.text ? startByte + config.text.length : sourceContent.length);
   const children = config.children ?? [];

@@ -55,19 +55,19 @@ const CONTROL_ROOM_ACTIONS: readonly ActionItem[] = [
 const ACTION_TRIGGER_CLASS = cn(
   'liquid-glass-light gold-steel-border gold-steel-border-slim inline-flex items-center gap-2',
   'rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)]/90 px-3.5 py-2',
-  'font-medium text-[var(--text-heading)] text-xs shadow-sm transition-all duration-200 sm:text-sm',
+  'text-xs font-medium text-[var(--text-heading)] shadow-sm transition-all duration-200 sm:text-sm',
   'hover:scale-[1.02] hover:border-[var(--accent-blue)]/50 hover:bg-[var(--bg-tertiary)]',
-  'focus:outline-none focus:ring-2 focus:ring-[var(--accent-blue)]/30 active:scale-[0.98]'
+  'focus:ring-2 focus:ring-[var(--accent-blue)]/30 focus:outline-none active:scale-[0.98]'
 );
 
 const ACTION_CONTENT_CLASS = cn(
   'liquid-glass-light gold-steel-border gold-steel-border-slim fade-in-0 zoom-in-95 z-50',
-  'w-72 animate-in rounded-xl border border-white/20 bg-[var(--vibrancy-surface)]',
-  'p-1.5 shadow-window backdrop-blur-xl sm:w-80'
+  'animate-in w-72 rounded-xl border border-white/20 bg-[var(--vibrancy-surface)]',
+  'shadow-window p-1.5 backdrop-blur-xl sm:w-80'
 );
 
 const ACTION_ITEM_CLASS = cn(
-  'group cursor-pointer select-none rounded-lg px-2.5 py-2 outline-none',
+  'group cursor-pointer rounded-lg px-2.5 py-2 outline-none select-none',
   'transition-colors duration-150 hover:bg-black/[0.04]'
 );
 

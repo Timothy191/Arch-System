@@ -328,7 +328,7 @@ describe('/[department]/machines Page & Telemetry Panels', () => {
     );
 
     const bd43Frame = screen.getByTestId('machine-image-frame-m-bd43');
-    expect(bd43Frame).toHaveClass('aspect-square', 'gold-steel-border');
+    await expect(bd43Frame).toHaveClass('aspect-square', 'gold-steel-border');
     expect(within(bd43Frame).getByRole('img')).toHaveAttribute(
       'src',
       expect.stringContaining('/images/fleet/')

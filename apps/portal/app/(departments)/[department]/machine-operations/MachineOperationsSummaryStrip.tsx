@@ -32,12 +32,12 @@ const FOCUS_RING_CLASS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-blue)]';
 
 const FILTER_BUTTON_CLASS = cn(
-  'flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 font-medium text-xs transition-all motion-reduce:transition-none',
+  'flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-all motion-reduce:transition-none',
   FOCUS_RING_CLASS
 );
 
 const SEARCH_INPUT_CLASS = cn(
-  'gold-steel-border gold-steel-border-slim h-9 w-full rounded-full border border-[var(--accent-gold)]/60 bg-[var(--bg-secondary)] py-1.5 pr-4 pl-9 font-medium text-[var(--text-heading)] text-xs shadow-xs ring-1 ring-[var(--accent-gold)]/30 transition-[box-shadow,border-color] duration-200 motion-reduce:transition-none',
+  'gold-steel-border gold-steel-border-slim h-9 w-full rounded-full border border-[var(--accent-gold)]/60 bg-[var(--bg-secondary)] py-1.5 pr-4 pl-9 text-xs font-medium text-[var(--text-heading)] shadow-xs ring-1 ring-[var(--accent-gold)]/30 transition-[box-shadow,border-color] duration-200 motion-reduce:transition-none',
   FOCUS_RING_CLASS
 );
 

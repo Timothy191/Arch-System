@@ -5,20 +5,20 @@ import { Loader2 } from 'lucide-react';
 import * as React from 'react';
 
 const buttonVariants = cva(
-  'inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-md font-medium text-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
+  'focus-visible:ring-ring inline-flex shrink-0 items-center justify-center rounded-md text-sm font-medium whitespace-nowrap transition-all select-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
         default:
-          'border border-transparent bg-primary text-primary-foreground shadow-xs [background-color:color-mix(in_srgb,hsl(var(--primary))_80%,black)] hover:[background-color:color-mix(in_srgb,hsl(var(--primary))_72%,black)]',
+          'bg-primary text-primary-foreground border border-transparent [background-color:color-mix(in_srgb,hsl(var(--primary))_80%,black)] shadow-xs hover:[background-color:color-mix(in_srgb,hsl(var(--primary))_72%,black)]',
         destructive:
-          'border border-transparent bg-destructive text-destructive-foreground shadow-xs [background-color:color-mix(in_srgb,hsl(var(--destructive))_80%,black)] hover:[background-color:color-mix(in_srgb,hsl(var(--destructive))_72%,black)]',
+          'bg-destructive text-destructive-foreground border border-transparent [background-color:color-mix(in_srgb,hsl(var(--destructive))_80%,black)] shadow-xs hover:[background-color:color-mix(in_srgb,hsl(var(--destructive))_72%,black)]',
         outline:
-          'border border-input bg-background shadow-2xs hover:bg-accent hover:text-accent-foreground',
+          'border-input bg-background hover:bg-accent hover:text-accent-foreground border shadow-2xs',
         secondary:
-          'border border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80',
-        ghost: 'border border-transparent hover:bg-accent hover:text-accent-foreground',
-        link: 'border border-transparent bg-transparent text-primary underline-offset-4 hover:underline',
+          'bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-transparent',
+        ghost: 'hover:bg-accent hover:text-accent-foreground border border-transparent',
+        link: 'text-primary border border-transparent bg-transparent underline-offset-4 hover:underline',
         glass:
           'border border-white/40 bg-white/70 text-neutral-900 shadow-xs backdrop-blur-md hover:bg-white/85 active:scale-[0.98]',
       },

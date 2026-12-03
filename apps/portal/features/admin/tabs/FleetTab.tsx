@@ -14,6 +14,7 @@ import {
 } from '@repo/ui/components/ui/dialog';
 import { Input } from '@repo/ui/components/ui/input';
 import { GlassCard } from '@repo/ui/GlassCard';
+import { ArchLogoBadge } from '@repo/ui/Logo';
 import { Download, Edit2, Plus, Power, Search, Sparkles, Trash2, X } from 'lucide-react';
 import Image from 'next/image';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -55,7 +56,7 @@ type StatusFilter = 'all' | 'active' | 'inactive';
 type FleetSortOption = 'id-asc' | 'name-asc' | 'smr-desc' | 'manufacturer-asc';
 
 const FILTER_SELECT_CLASS =
-  'rounded-md border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-2 text-[var(--text-heading)] text-sm focus:border-accent-gold focus:outline-none';
+  'gold-steel-border gold-steel-border-slim rounded-md border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-2 text-[var(--text-heading)] text-sm focus:border-accent-gold focus:outline-none';
 const TABLE_HEADER_CELL_CLASS =
   'px-4 py-3 font-medium text-[var(--text-muted)] text-xs uppercase tracking-wider';
 const FORM_LABEL_CLASS = 'mb-2 block font-medium text-[var(--text-body)] text-sm';
@@ -379,45 +380,51 @@ export function FleetTab() {
 
   return (
     <div className="space-y-6">
-      {/* Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-semibold text-[var(--text-heading)] text-lg">Fleet Registry</h2>
-          <p className="text-[var(--text-muted)] text-xs">
-            Production machinery, separated Machine ID &amp; model names, Starting SMR baselines
-            &amp; verified equipment photos.
-          </p>
+      {/* Header Panel */}
+      <GlassCard className="gold-steel-border gold-steel-border-slim p-5">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div className="flex items-start gap-3.5">
+            <ArchLogoBadge size="md" />
+            <div>
+              <h2 className="font-semibold text-[var(--text-heading)] text-lg">Fleet Registry</h2>
+              <p className="mt-0.5 text-[var(--text-muted)] text-xs">
+                Production machinery, separated Machine ID &amp; model names, Starting SMR baselines
+                &amp; verified equipment photos.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={generatingSmr || loading}
+              onClick={handleGenerateStartingSmr}
+              data-testid="generate-starting-smr-button"
+              className="gold-steel-border gold-steel-border-slim border-accent-gold/50 text-[var(--text-heading)] hover:bg-accent-gold/10"
+            >
+              <Sparkles className="mr-1.5 h-4 w-4 text-accent-gold" aria-hidden="true" />
+              {generatingSmr ? 'Syncing SMR…' : 'Sync Starting SMR'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={filtered.length === 0}
+              onClick={handleExportCsv}
+              className="gold-steel-border gold-steel-border-slim"
+            >
+              <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Export CSV
+            </Button>
+            <Button
+              onClick={handleAdd}
+              className="gold-steel-border gold-steel-border-slim bg-[var(--accent-emerald)] text-[var(--bg-void)] hover:bg-[var(--accent-green)]"
+            >
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Add Machine
+            </Button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={generatingSmr || loading}
-            onClick={handleGenerateStartingSmr}
-            data-testid="generate-starting-smr-button"
-            className="border-accent-gold/50 text-[var(--text-heading)] hover:bg-accent-gold/10"
-          >
-            <Sparkles className="mr-1.5 h-4 w-4 text-accent-gold" aria-hidden="true" />
-            {generatingSmr ? 'Syncing SMR…' : 'Sync Starting SMR'}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={filtered.length === 0}
-            onClick={handleExportCsv}
-          >
-            <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            Export CSV
-          </Button>
-          <Button
-            onClick={handleAdd}
-            className="bg-[var(--accent-emerald)] text-[var(--bg-void)] hover:bg-[var(--accent-green)]"
-          >
-            <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            Add Machine
-          </Button>
-        </div>
-      </div>
+      </GlassCard>
 
       {/* Interactive Fleet KPIs & Visual Analytics */}
       <FleetAnalyticsPanel
@@ -439,14 +446,14 @@ export function FleetTab() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search Machine ID, Machine Name, manufacturer, or type…"
-              className="w-full border-[var(--border-default)] bg-[var(--bg-secondary)] pl-9"
+              className="gold-steel-border gold-steel-border-slim w-full border-[var(--border-default)] bg-[var(--bg-secondary)] pl-9"
             />
           </div>
 
           <div
             role="group"
             aria-label="Filter by status"
-            className="inline-flex rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] p-0.5 text-xs"
+            className="gold-steel-border gold-steel-border-slim inline-flex rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] p-0.5 text-xs"
           >
             {(['all', 'active', 'inactive'] as const).map((statusOption) => (
               <button

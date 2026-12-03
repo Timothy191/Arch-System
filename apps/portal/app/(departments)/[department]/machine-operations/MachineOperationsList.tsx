@@ -27,7 +27,7 @@ const LIST_SURFACE_CLASS =
 
 const LIST_CARD_CLASS = cn(
   LIST_SURFACE_CLASS,
-  'p-5 transition-[box-shadow,border-color] duration-200 ease-out hover:shadow-diffusion-md motion-reduce:transition-none'
+  'hover:shadow-diffusion-md p-5 transition-[box-shadow,border-color] duration-200 ease-out motion-reduce:transition-none'
 );
 
 const LIST_TITLE_CLASS = 'font-semibold text-sm text-[var(--text-heading)]';

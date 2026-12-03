@@ -16,25 +16,25 @@ export const SECTION_HEADER_CLASS =
 
 /** Golden-bordered section container with hover glow. */
 export const SECTION_BOX_CLASS = cn(
-  'gold-steel-border gold-steel-border-slim space-y-2.5 rounded-xl border border-accent-gold/55 p-3',
+  'gold-steel-border gold-steel-border-slim border-accent-gold/55 space-y-2.5 rounded-xl border p-3',
   'bg-[var(--bg-secondary)]/60 shadow-2xs transition-shadow duration-200',
   'hover:shadow-diffusion-sm motion-reduce:transition-none'
 );
 
 /** Golden select / input / textarea with animated focus-ring glow. */
 export const GOLD_FIELD_CLASS = cn(
-  'w-full rounded-lg border border-accent-gold/55 bg-white px-2.5 py-1.5 shadow-2xs',
-  'font-semibold text-[var(--text-heading)] text-xs',
+  'border-accent-gold/55 w-full rounded-lg border bg-white px-2.5 py-1.5 shadow-2xs',
+  'text-xs font-semibold text-[var(--text-heading)]',
   'transition-[border-color,box-shadow] duration-200 motion-reduce:transition-none',
   'hover:border-accent-gold focus:border-accent-gold focus:outline-none',
-  'focus:shadow-diffusion-sm focus:ring-2 focus:ring-accent-gold/35'
+  'focus:shadow-diffusion-sm focus:ring-accent-gold/35 focus:ring-2'
 );
 
 /** Excavator card: gold border, layered 3D shadow, hover lift (reduced-motion safe). */
 export const EXCAVATOR_CARD_CLASS = cn(
   'gold-steel-border gold-steel-border-slim relative flex flex-col gap-3 rounded-xl border p-4',
-  'border-accent-gold/60 bg-gradient-to-b from-white to-[var(--bg-secondary)] shadow-card',
-  'transition-[transform,box-shadow] duration-300 hover:-translate-y-0.5 hover:shadow-card-hover',
+  'border-accent-gold/60 shadow-card bg-gradient-to-b from-white to-[var(--bg-secondary)]',
+  'hover:shadow-card-hover transition-[transform,box-shadow] duration-300 hover:-translate-y-0.5',
   'motion-reduce:transform-none motion-reduce:transition-none'
 );
 
@@ -49,8 +49,8 @@ export const MATERIAL_SEGMENT_SHELL_CLASS = cn(
 );
 
 export const MATERIAL_SEGMENT_BUTTON_CLASS = cn(
-  'relative cursor-pointer rounded-full px-2.5 py-1 font-semibold text-xs',
-  'transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2',
+  'relative cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold',
+  'transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none',
   'focus-visible:ring-accent-gold/50 motion-reduce:transition-none'
 );
 

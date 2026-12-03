@@ -40,7 +40,7 @@ DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayNam
 
 const DROPDOWN_SUB_CONTENT_STYLES = cn(
   'z-50 min-w-[8rem] origin-[--radix-dropdown-menu-content-transform-origin] overflow-hidden rounded-md',
-  'border bg-popover p-1 text-popover-foreground shadow-diffusion-md',
+  'bg-popover text-popover-foreground shadow-diffusion-md border p-1',
   'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=open]:animate-in',
   'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
   'data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2',
@@ -48,9 +48,9 @@ const DROPDOWN_SUB_CONTENT_STYLES = cn(
 );
 
 const DROPDOWN_CONTENT_STYLES = cn(
-  'gold-steel-border gold-steel-border-slim z-50 min-w-[8rem] overflow-y-auto overflow-x-hidden rounded-md',
+  'gold-steel-border gold-steel-border-slim z-50 min-w-[8rem] overflow-x-hidden overflow-y-auto rounded-md',
   'max-h-[var(--radix-dropdown-menu-content-available-height)] origin-[--radix-dropdown-menu-content-transform-origin]',
-  'border bg-popover p-1 text-popover-foreground shadow-window',
+  'bg-popover text-popover-foreground shadow-window border p-1',
   'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=open]:animate-in',
   'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
   'data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2',

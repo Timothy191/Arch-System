@@ -230,7 +230,7 @@ export function buildMachineMonth30DayRows(params: {
   return calendarDays.map((dayEntry) => {
     const existing = existingByDate.get(dayEntry.date);
     if (existing) {
-      runningSmr = existing.stopSmr >= existing.startSmr ? existing.stopSmr : existing.startSmr;
+      runningSmr = Math.max(existing.stopSmr, existing.startSmr);
       return {
         ...existing,
         delays: { ...existing.delays },

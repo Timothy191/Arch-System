@@ -149,8 +149,8 @@ const REGULAR_DIVIDER_CLASS =
 
 const QUICK_ADD_BTN_CLASS = cn(
   'gold-steel-border gold-steel-border-slim inline-flex h-[31px] w-[31px] shrink-0 cursor-pointer',
-  'items-center justify-center rounded-lg border border-accent-gold/55 bg-[var(--bg-primary)]',
-  'text-[var(--text-heading)] shadow-2xs transition-colors hover:bg-accent-gold/15'
+  'border-accent-gold/55 items-center justify-center rounded-lg border bg-[var(--bg-primary)]',
+  'hover:bg-accent-gold/15 text-[var(--text-heading)] shadow-2xs transition-colors'
 );
 
 function resolveNextSubCategory(

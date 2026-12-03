@@ -52,7 +52,9 @@ import {
 } from './departments-utils';
 
 const HEADER_KPI_CARD_CLASS =
-  'rounded-xl border border-accent-gold/25 bg-[var(--bg-secondary)] px-4 py-3';
+  'gold-steel-border gold-steel-border-slim rounded-xl border border-accent-gold/25 bg-[var(--bg-secondary)] px-4 py-3';
+const KPI_ICON_CHIP_CLASS =
+  'gold-steel-border gold-steel-border-slim bg-accent-gold/10 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg';
 const DETAIL_METRIC_CARD_CLASS =
   'rounded-xl border border-[var(--border-default)] bg-[var(--bg-primary)]/85 px-3.5 py-2.5 shadow-2xs';
 const QUICK_LINK_PILL_CLASS =
@@ -494,11 +496,11 @@ export function DepartmentsTab() {
               placeholder="Add department..."
               value={newDepartmentName}
               onChange={(e) => setNewDepartmentName(e.target.value)}
-              className="w-full border-[var(--border-default)] bg-[var(--bg-secondary)] lg:w-64"
+              className="gold-steel-border gold-steel-border-slim w-full border-[var(--border-default)] bg-[var(--bg-secondary)] lg:w-64"
             />
             <Button
               type="submit"
-              className="shrink-0 bg-[var(--accent-emerald)] text-[var(--bg-void)] hover:bg-[var(--accent-green)]"
+              className="gold-steel-border gold-steel-border-slim shrink-0 bg-[var(--accent-emerald)] text-[var(--bg-void)] hover:bg-[var(--accent-green)]"
             >
               <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
               Add Department
@@ -513,7 +515,9 @@ export function DepartmentsTab() {
               <span className="font-medium text-[var(--text-muted)] text-xs">
                 Active Departments
               </span>
-              <Layers className="h-4 w-4 text-accent-gold" aria-hidden="true" />
+              <span className={KPI_ICON_CHIP_CLASS}>
+                <Layers className="h-3.5 w-3.5 text-accent-gold" aria-hidden="true" />
+              </span>
             </div>
             <div className="mt-1 flex items-baseline justify-between gap-2">
               <span className="font-semibold text-2xl text-[var(--text-heading)] tabular-nums">
@@ -530,7 +534,9 @@ export function DepartmentsTab() {
               <span className="font-medium text-[var(--text-muted)] text-xs">
                 Active Sites &amp; Blocks
               </span>
-              <MapPin className="h-4 w-4 text-accent-gold" aria-hidden="true" />
+              <span className={KPI_ICON_CHIP_CLASS}>
+                <MapPin className="h-3.5 w-3.5 text-accent-gold" aria-hidden="true" />
+              </span>
             </div>
             <div className="mt-1 flex items-baseline justify-between gap-2">
               <span className="font-semibold text-2xl text-[var(--text-heading)] tabular-nums">
@@ -547,7 +553,9 @@ export function DepartmentsTab() {
               <span className="font-medium text-[var(--text-muted)] text-xs">
                 Workforce Coverage
               </span>
-              <Users className="h-4 w-4 text-accent-gold" aria-hidden="true" />
+              <span className={KPI_ICON_CHIP_CLASS}>
+                <Users className="h-3.5 w-3.5 text-accent-gold" aria-hidden="true" />
+              </span>
             </div>
             <div className="mt-1 flex items-baseline justify-between gap-2">
               <span className="font-semibold text-2xl text-[var(--text-heading)] tabular-nums">
@@ -564,7 +572,9 @@ export function DepartmentsTab() {
               <span className="font-medium text-[var(--text-muted)] text-xs">
                 Fleet &amp; Breakdowns
               </span>
-              <Truck className="h-4 w-4 text-accent-gold" aria-hidden="true" />
+              <span className={KPI_ICON_CHIP_CLASS}>
+                <Truck className="h-3.5 w-3.5 text-accent-gold" aria-hidden="true" />
+              </span>
             </div>
             <div className="mt-1 flex items-baseline justify-between gap-2">
               <span className="font-semibold text-2xl text-[var(--text-heading)] tabular-nums">
@@ -584,10 +594,10 @@ export function DepartmentsTab() {
         </div>
 
         {/* Search & Bulk Expand Controls */}
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="mt-2 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1 sm:max-w-sm">
             <Search
-              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+              className="pointer-events-none absolute top-1/2 left-3 z-10 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
               aria-hidden="true"
             />
             <Input
@@ -595,7 +605,7 @@ export function DepartmentsTab() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search departments, slugs, or site codes..."
               aria-label="Search departments"
-              className="border-[var(--border-default)] bg-[var(--bg-secondary)] pl-9"
+              className="gold-steel-border gold-steel-border-slim border-[var(--border-default)] bg-[var(--bg-secondary)] pl-9"
             />
           </div>
 
@@ -606,7 +616,7 @@ export function DepartmentsTab() {
               size="sm"
               onClick={toggleExpandAll}
               disabled={filteredDepartments.length === 0}
-              className="shrink-0 border-accent-gold/45 text-xs hover:bg-accent-gold/10"
+              className="gold-steel-border gold-steel-border-slim shrink-0 border-accent-gold/45 text-xs hover:bg-accent-gold/10"
             >
               {areAllFilteredExpanded ? 'Collapse All' : 'Expand All'}
             </Button>

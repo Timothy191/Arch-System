@@ -14,7 +14,7 @@ export type MachineOperationalStatus =
   | 'critical';
 
 const statusBadgeVariants = cva(
-  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-medium text-xs transition-all duration-150',
+  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-all duration-150',
   {
     variants: {
       status: {

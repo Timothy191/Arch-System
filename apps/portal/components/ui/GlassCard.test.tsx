@@ -28,7 +28,7 @@ describe('GlassCard', () => {
     );
 
     rerender(
-      <GlassCard className="!bg-none !bg-white border border-accent-gold/70 p-6">
+      <GlassCard className="!bg-white !bg-none border border-accent-gold/70 p-6">
         Explicit White Panel
       </GlassCard>
     );

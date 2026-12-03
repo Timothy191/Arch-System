@@ -54,10 +54,10 @@ interface HeroSlideProps {
 }
 
 const HERO_SLIDE_SURFACE_CLASS = cn(
-  'relative h-full w-full select-none overflow-hidden rounded-2xl',
-  'liquid-glass-light gold-steel-border gold-steel-border-slim border border-white/40 bg-white/60 shadow-window backdrop-blur-xl',
+  'relative h-full w-full overflow-hidden rounded-2xl select-none',
+  'liquid-glass-light gold-steel-border gold-steel-border-slim shadow-window border border-white/40 bg-white/60 backdrop-blur-xl',
   'transform-gpu transition-[box-shadow,transform] duration-500 ease-out',
-  'focus-within:ring-2 focus-within:ring-accent-gold/50'
+  'focus-within:ring-accent-gold/50 focus-within:ring-2'
 );
 
 const HeroSlide = memo(function HeroSlide({

@@ -1,0 +1,8 @@
+{
+  "projectId": "proj_Ff-iiLtbih77HL_Q",
+  "context": "default",
+  "apiUrl": "http://localhost:4100/api",
+  "defaults": {
+    "environment": "production"
+  }
+}

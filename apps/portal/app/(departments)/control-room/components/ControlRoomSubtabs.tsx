@@ -88,15 +88,15 @@ const DEFAULT_PAGE: SubtabConfig = {
 const SUBTAB_TRIGGER_CLASS = cn(
   'liquid-glass-light gold-steel-border gold-steel-border-slim inline-flex items-center gap-2.5',
   'rounded-lg border border-white/40 bg-[var(--accent-blue)]/15 px-3.5 py-1.5',
-  'font-semibold text-[var(--text-heading)] text-xs shadow-diffusion-sm shadow-window',
+  'shadow-diffusion-sm shadow-window text-xs font-semibold text-[var(--text-heading)]',
   'backdrop-blur-md transition-all duration-200 hover:scale-[1.01] hover:bg-[var(--accent-blue)]/20',
-  'focus:outline-none focus:ring-2 focus:ring-[var(--accent-blue)]/30 active:scale-95'
+  'focus:ring-2 focus:ring-[var(--accent-blue)]/30 focus:outline-none active:scale-95'
 );
 
 const SUBTAB_CONTENT_CLASS = cn(
   'liquid-glass-light gold-steel-border gold-steel-border-slim fade-in-0 zoom-in-95 z-50',
-  'w-72 animate-in rounded-xl border border-white/20 bg-[var(--vibrancy-surface)]',
-  'p-1.5 shadow-window backdrop-blur-xl sm:w-80'
+  'animate-in w-72 rounded-xl border border-white/20 bg-[var(--vibrancy-surface)]',
+  'shadow-window p-1.5 backdrop-blur-xl sm:w-80'
 );
 
 export function ControlRoomSubtabs({

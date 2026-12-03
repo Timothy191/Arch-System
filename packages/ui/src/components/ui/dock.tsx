@@ -22,7 +22,7 @@ const DEFAULT_DISTANCE = 140;
 const DEFAULT_DISABLEMAGNIFICATION = false;
 
 const dockVariants = cva(
-  'mx-auto flex h-[58px] w-max items-center justify-center gap-2 rounded-xl border border-black/[0.08] bg-white/60 p-2 shadow-diffusion-lg backdrop-blur-2xl' +
+  'shadow-diffusion-lg mx-auto flex h-[58px] w-max items-center justify-center gap-2 rounded-xl border border-black/[0.08] bg-white/60 p-2 backdrop-blur-2xl' +
     '[border-top:1px_solid_rgba(255,255,255,0.9)]'
 );
 

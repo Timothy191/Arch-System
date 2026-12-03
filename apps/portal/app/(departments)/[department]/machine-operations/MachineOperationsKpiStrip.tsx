@@ -20,7 +20,7 @@ const KPI_SURFACE_CLASS =
 
 const KPI_CARD_CLASS = cn(
   KPI_SURFACE_CLASS,
-  'flex flex-col justify-between p-4 transition-[box-shadow,border-color] duration-200 ease-out hover:shadow-diffusion-md motion-reduce:transition-none'
+  'hover:shadow-diffusion-md flex flex-col justify-between p-4 transition-[box-shadow,border-color] duration-200 ease-out motion-reduce:transition-none'
 );
 
 const KPI_HEADER_LABEL_CLASS =

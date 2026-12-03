@@ -82,7 +82,7 @@ export const BreadcrumbItem = React.forwardRef<HTMLElement, BreadcrumbItemProps>
     let contentClasses = '';
     if (type === 'menu') {
       contentClasses = cn(
-        'inline-flex select-none items-center justify-center rounded-md border px-2.5 py-1 font-medium text-xs transition-colors',
+        'inline-flex items-center justify-center rounded-md border px-2.5 py-1 text-xs font-medium transition-colors select-none',
         active
           ? 'border-transparent bg-neutral-900 font-semibold text-white shadow-xs'
           : 'border-neutral-200/80 bg-neutral-100 text-neutral-600 hover:bg-neutral-200/70 hover:text-neutral-900',
