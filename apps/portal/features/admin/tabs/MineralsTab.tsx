@@ -335,13 +335,13 @@ export function MineralsTab() {
                 placeholder="e.g. Dyke, Overburden, Topsoil..."
                 value={newWasteMineral}
                 onChange={(e) => setNewWasteMineral(e.target.value)}
-                className="border-[var(--border-default)] bg-[var(--bg-primary)] text-xs"
+                className="gold-steel-border gold-steel-border-slim border-[var(--border-default)] bg-[var(--bg-primary)] text-xs"
               />
               <Button
                 type="submit"
                 size="sm"
                 disabled={saving || !newWasteMineral.trim()}
-                className="shrink-0 bg-[var(--accent-blue)] text-white hover:bg-[var(--accent-blue)]/90"
+                className="gold-steel-border gold-steel-border-slim shrink-0 bg-[var(--accent-blue)] text-white hover:bg-[var(--accent-blue)]/90"
               >
                 <Plus className="mr-1 h-3.5 w-3.5" />
                 Add
@@ -370,13 +370,13 @@ export function MineralsTab() {
                 placeholder="e.g. 2#Lower, 4#Upper, Seam 1..."
                 value={newCoalMineral}
                 onChange={(e) => setNewCoalMineral(e.target.value)}
-                className="border-[var(--border-default)] bg-[var(--bg-primary)] text-xs"
+                className="gold-steel-border gold-steel-border-slim border-[var(--border-default)] bg-[var(--bg-primary)] text-xs"
               />
               <Button
                 type="submit"
                 size="sm"
                 disabled={saving || !newCoalMineral.trim()}
-                className="shrink-0 bg-[var(--accent-emerald)] text-[var(--bg-void)] hover:bg-[var(--accent-green)]"
+                className="gold-steel-border gold-steel-border-slim shrink-0 bg-[var(--accent-emerald)] text-[var(--bg-void)] hover:bg-[var(--accent-green)]"
               >
                 <Plus className="mr-1 h-3.5 w-3.5" />
                 Add

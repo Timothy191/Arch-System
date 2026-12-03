@@ -322,19 +322,19 @@ export function SitesTab() {
                 value={newSiteName}
                 onChange={(e) => setNewSiteName(e.target.value)}
                 wrapperClassName="w-full"
-                className="h-9 w-full border-[var(--border-default)] bg-[var(--bg-secondary)] text-xs"
+                className="gold-steel-border gold-steel-border-slim h-9 w-full border-[var(--border-default)] bg-[var(--bg-secondary)] text-xs"
               />
               <Input
                 placeholder="Code (e.g. PIT-NP)"
                 value={newSiteCode}
                 onChange={(e) => setNewSiteCode(e.target.value)}
                 wrapperClassName="w-full"
-                className="h-9 w-full border-[var(--border-default)] bg-[var(--bg-secondary)] font-mono text-xs"
+                className="gold-steel-border gold-steel-border-slim h-9 w-full border-[var(--border-default)] bg-[var(--bg-secondary)] font-mono text-xs"
               />
               <Button
                 type="submit"
                 disabled={saving || !newSiteName.trim()}
-                className="h-9 shrink-0 bg-[var(--accent-emerald)] px-4 font-semibold text-[var(--bg-void)] text-xs hover:bg-[var(--accent-green)]"
+                className="gold-steel-border gold-steel-border-slim h-9 shrink-0 bg-[var(--accent-emerald)] px-4 font-semibold text-[var(--bg-void)] text-xs hover:bg-[var(--accent-green)]"
               >
                 <Plus className="mr-1.5 h-4 w-4" />
                 Add Site
@@ -447,7 +447,7 @@ export function SitesTab() {
                 aria-label="Select site for block"
                 value={newBlockSiteId}
                 onChange={(e) => setNewBlockSiteId(e.target.value)}
-                className="h-9 w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-secondary)] px-2.5 text-[var(--text-heading)] text-xs focus:outline-none focus:ring-1 focus:ring-[var(--accent-blue)]"
+                className="gold-steel-border gold-steel-border-slim h-9 w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-secondary)] px-2.5 text-[var(--text-heading)] text-xs focus:outline-none focus:ring-1 focus:ring-[var(--accent-blue)]"
               >
                 <option value="">Unassigned Site</option>
                 {dbSites.map((s) => (
@@ -461,19 +461,19 @@ export function SitesTab() {
                 value={newBlockName}
                 onChange={(e) => setNewBlockName(e.target.value)}
                 wrapperClassName="w-full"
-                className="h-9 w-full border-[var(--border-default)] bg-[var(--bg-secondary)] text-xs"
+                className="gold-steel-border gold-steel-border-slim h-9 w-full border-[var(--border-default)] bg-[var(--bg-secondary)] text-xs"
               />
               <Input
                 placeholder="Code (e.g. BLK-NP-B)"
                 value={newBlockCode}
                 onChange={(e) => setNewBlockCode(e.target.value)}
                 wrapperClassName="w-full"
-                className="h-9 w-full border-[var(--border-default)] bg-[var(--bg-secondary)] font-mono text-xs"
+                className="gold-steel-border gold-steel-border-slim h-9 w-full border-[var(--border-default)] bg-[var(--bg-secondary)] font-mono text-xs"
               />
               <Button
                 type="submit"
                 disabled={saving || !newBlockName.trim()}
-                className="h-9 shrink-0 bg-[var(--accent-blue)] px-4 font-semibold text-white text-xs hover:bg-[var(--accent-blue)]/90"
+                className="gold-steel-border gold-steel-border-slim h-9 shrink-0 bg-[var(--accent-blue)] px-4 font-semibold text-white text-xs hover:bg-[var(--accent-blue)]/90"
               >
                 <Plus className="mr-1.5 h-4 w-4" />
                 Add Block
@@ -580,7 +580,7 @@ export function SitesTab() {
                 required
                 value={editSiteName}
                 onChange={(e) => setEditSiteName(e.target.value)}
-                className="border-[var(--border-default)] bg-[var(--bg-secondary)]"
+                className="gold-steel-border gold-steel-border-slim border-[var(--border-default)] bg-[var(--bg-secondary)]"
               />
             </div>
             <div>
@@ -595,7 +595,7 @@ export function SitesTab() {
                 required
                 value={editSiteCode}
                 onChange={(e) => setEditSiteCode(e.target.value)}
-                className="border-[var(--border-default)] bg-[var(--bg-secondary)] font-mono"
+                className="gold-steel-border gold-steel-border-slim border-[var(--border-default)] bg-[var(--bg-secondary)] font-mono"
               />
             </div>
             <DialogFooter>
@@ -605,7 +605,7 @@ export function SitesTab() {
               <Button
                 type="submit"
                 disabled={saving || !editSiteName.trim() || !editSiteCode.trim()}
-                className="bg-[var(--accent-emerald)] text-[var(--bg-void)] hover:bg-[var(--accent-green)]"
+                className="gold-steel-border gold-steel-border-slim bg-[var(--accent-emerald)] text-[var(--bg-void)] hover:bg-[var(--accent-green)]"
               >
                 {saving ? 'Saving...' : 'Save Site'}
               </Button>
@@ -635,7 +635,7 @@ export function SitesTab() {
                 id="edit-block-site"
                 value={editBlockSiteId}
                 onChange={(e) => setEditBlockSiteId(e.target.value)}
-                className="h-9 w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-secondary)] px-2.5 text-[var(--text-heading)] text-xs"
+                className="gold-steel-border gold-steel-border-slim h-9 w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-secondary)] px-2.5 text-[var(--text-heading)] text-xs"
               >
                 <option value="">Unassigned Site</option>
                 {dbSites.map((s) => (
@@ -657,7 +657,7 @@ export function SitesTab() {
                 required
                 value={editBlockName}
                 onChange={(e) => setEditBlockName(e.target.value)}
-                className="border-[var(--border-default)] bg-[var(--bg-secondary)]"
+                className="gold-steel-border gold-steel-border-slim border-[var(--border-default)] bg-[var(--bg-secondary)]"
               />
             </div>
             <div>
@@ -672,7 +672,7 @@ export function SitesTab() {
                 required
                 value={editBlockCode}
                 onChange={(e) => setEditBlockCode(e.target.value)}
-                className="border-[var(--border-default)] bg-[var(--bg-secondary)] font-mono"
+                className="gold-steel-border gold-steel-border-slim border-[var(--border-default)] bg-[var(--bg-secondary)] font-mono"
               />
             </div>
             <DialogFooter>
@@ -682,7 +682,7 @@ export function SitesTab() {
               <Button
                 type="submit"
                 disabled={saving || !editBlockName.trim() || !editBlockCode.trim()}
-                className="bg-[var(--accent-blue)] text-white hover:bg-[var(--accent-blue)]/90"
+                className="gold-steel-border gold-steel-border-slim bg-[var(--accent-blue)] text-white hover:bg-[var(--accent-blue)]/90"
               >
                 {saving ? 'Saving...' : 'Save Block'}
               </Button>

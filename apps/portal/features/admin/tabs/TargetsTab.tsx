@@ -235,7 +235,7 @@ export function TargetsTab() {
               size="sm"
               onClick={handleDiscard}
               disabled={loading || saving}
-              className="border-[var(--border-default)] text-[var(--text-heading)] text-xs"
+              className="gold-steel-border gold-steel-border-slim border-[var(--border-default)] text-[var(--text-heading)] text-xs"
             >
               Discard Changes
             </Button>
@@ -246,7 +246,7 @@ export function TargetsTab() {
             size="sm"
             onClick={handleAutoScaleFromShift}
             disabled={loading || saving}
-            className="border-[var(--border-default)] text-[var(--text-heading)] text-xs"
+            className="gold-steel-border gold-steel-border-slim border-[var(--border-default)] text-[var(--text-heading)] text-xs"
           >
             <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
             Auto-Scale from Shift
@@ -315,7 +315,7 @@ export function TargetsTab() {
                         min={MIN_TARGET_VALUE}
                         value={windowValues[field.key]}
                         onChange={(e) => handleFieldChange(horizon.key, field.key, e.target.value)}
-                        className="border-[var(--border-default)] bg-[var(--bg-primary)] font-bold font-mono text-[var(--text-heading)] text-xs"
+                        className="gold-steel-border gold-steel-border-slim border-[var(--border-default)] bg-[var(--bg-primary)] font-bold font-mono text-[var(--text-heading)] text-xs"
                       />
                       <p className="text-[10px] text-[var(--text-muted)]">{field.helper}</p>
                     </div>
