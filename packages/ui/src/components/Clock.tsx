@@ -133,5 +133,3 @@ export function Clock({
     </span>
   );
 }
-
-export default Clock;

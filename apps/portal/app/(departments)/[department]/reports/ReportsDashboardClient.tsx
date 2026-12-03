@@ -31,14 +31,12 @@ import {
 } from './reports-analytics-helpers';
 import type {
   ArchivedMachineMonthSnapshot,
-  EngineeringLogItem,
   FleetMachineItem,
   FleetOperatorItem,
   MachineDailyOverviewRecord,
   MachineOperationLogItem,
   ReportSubtab,
   ReportsDashboardClientProps,
-  ShiftCoverageMissingItem,
   ShiftReportRow,
 } from './reports-types';
 import { ShiftActivityDashboard } from './ShiftActivityDashboard';
@@ -79,14 +77,7 @@ const ShiftPdfReportTab = dynamic(
   { loading: () => <ReportsTabSkeleton /> }
 );
 
-export type {
-  EngineeringLogItem,
-  MachineOperationLogItem,
-  ReportSubtab,
-  ReportsDashboardClientProps,
-  ShiftCoverageMissingItem,
-  ShiftReportRow,
-};
+export type { MachineOperationLogItem, ReportSubtab, ReportsDashboardClientProps, ShiftReportRow };
 
 const EMPTY_QUERY_WARNINGS: string[] = [];
 const EMPTY_FLEET_MACHINES: FleetMachineItem[] = [];

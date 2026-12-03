@@ -92,5 +92,3 @@ export const BorderBox = forwardRef<HTMLDivElement, BorderBoxProps>(
 );
 
 BorderBox.displayName = 'BorderBox';
-
-export default BorderBox;

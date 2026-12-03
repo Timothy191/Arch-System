@@ -1,5 +1,1 @@
-export {
-  type ForecastProductionOptions,
-  forecastProductionSeries,
-  linearForecast,
-} from '@repo/intelligence';
+export { linearForecast } from '@repo/intelligence';

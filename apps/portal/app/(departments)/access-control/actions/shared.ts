@@ -19,8 +19,6 @@ const getCachedAccessControlSession = cache(async () => {
 
 export const ACCESS_CONTROL_WRITE_ROLES = ['admin', 'access_control', 'supervisor'] as const;
 
-export { CANONICAL_MUSTER_STATIONS } from './constants';
-
 export interface AccessControlRoleGuard {
   /** Roles permitted for this operation (checked on every call, read or write). */
   readonly allowedRoles: readonly string[];

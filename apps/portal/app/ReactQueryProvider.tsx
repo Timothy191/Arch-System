@@ -6,9 +6,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 
 import {
   createAsyncQueryCachePersister,
-  getQueryCacheMetrics,
   inspectPersistedCacheHit,
-  purgePersistedQueryCache,
   QUERY_CACHE_BUSTER,
   QUERY_CACHE_MAX_AGE_MS,
   QUERY_CACHE_STORAGE_KEY,
@@ -19,14 +17,7 @@ import {
   subscribeQueryCacheCrossTab,
 } from '@/lib/query-cache';
 
-export {
-  getQueryCacheMetrics,
-  purgePersistedQueryCache,
-  QUERY_CACHE_BUSTER,
-  QUERY_CACHE_MAX_AGE_MS,
-  QUERY_STALE_TIMES,
-  resolveQueryStaleTime,
-};
+export { QUERY_CACHE_BUSTER, QUERY_CACHE_MAX_AGE_MS, QUERY_STALE_TIMES, resolveQueryStaleTime };
 
 const DEFAULT_QUERY_RETRY_COUNT = 2;
 
