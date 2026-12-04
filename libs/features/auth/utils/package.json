@@ -18,5 +18,7 @@
     "@types/jest": "^30.0.0",
     "jest": "^30.2.0",
     "typescript": "catalog:"
-  }
+  },
+  "license": "SEE LICENSE IN ../../../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

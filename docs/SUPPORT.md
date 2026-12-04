@@ -108,5 +108,7 @@ guidelines on how to get started.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](../LICENSE)
-file for details.
+Arch-System is proprietary software. **Copyright (c) 2025 Timothy Angelo O'Neil. All
+rights reserved.** Use is governed by the [End-User License Agreement](../EULA.md) and
+the terms in [LICENSE](../LICENSE); third-party components are attributed in
+[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).

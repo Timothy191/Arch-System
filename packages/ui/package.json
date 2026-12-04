@@ -52,6 +52,7 @@
     "./PrecisionInput": "./src/components/ui/PrecisionInput.tsx",
     "./Divider": "./src/components/Divider.tsx",
     "./Separator": "./src/components/Separator.tsx",
+    "./OwnershipNotice": "./src/components/OwnershipNotice.tsx",
     "./BorderBox": "./src/components/BorderBox.tsx",
     "./Logo": "./src/components/Logo.tsx",
     "./EveLogo": "./src/components/EveLogo.tsx",
@@ -122,5 +123,7 @@
   },
   "sideEffects": [
     "*.css"
-  ]
+  ],
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

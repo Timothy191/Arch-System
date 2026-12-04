@@ -1,8 +1,9 @@
 # Source Code Header Policy — Ownership Declaration
 
-All newly-authored source code files in Arch-System (Plantcor / Arch OS) must carry the
-canonical ownership declaration at the top of the file, immediately after any
-framework-required directive (e.g. `'use client';`).
+Every tracked source code file in Arch-System (Plantcor / Arch OS) must carry the
+canonical ownership declaration in its header. The declaration is inserted at the
+top of the file, immediately after any framework-required directive (e.g.
+`'use client';`) or interpreter shebang (`#!`).
 
 ## Required header
 
@@ -21,12 +22,35 @@ framework-required directive (e.g. `'use client';`).
 
 ## Where it applies
 
-- Every new `.ts`, `.tsx`, `.js`, `.mjs`, `.cjs` source file under `apps/`, `packages/`, `libs/`, `tools/`, `scripts/`.
-- Framework-required directives (`'use client';`) take precedence on line 1; the header follows immediately after.
+- Every `.ts`, `.tsx`, `.js`, `.mjs`, `.cjs` file under `apps/`, `packages/`, `libs/`, `tools/`, and `scripts/`.
+- Framework-required directives (`'use client';`, `'use server';`) and interpreter
+  shebangs take precedence on line 1; the header follows immediately after.
+
+## Generated and protected files
+
+The following are exempt because tooling owns their contents and
+`tools/scripts/protect-paths.sh` blocks hand-edits:
+
+- `packages/supabase/src/database.types.ts`
+- `packages/theme/src/tokens/generated.ts`, `generated-sd.ts`, `variables-generated.css`
+- `packages/contract/src/generated/**`
+- any path matching `*.generated.*`
+- `apps/portal/next-env.d.ts` and `apps/portal/app/.well-known/**`
+
+## Enforcement
+
+```bash
+pnpm audit:headers        # verify every tracked source file carries the header
+pnpm audit:headers --fix  # insert the header where it is missing
+```
+
+The check runs as part of `pnpm audit:compliance`.
 
 ## Persistence
 
-This declaration shall not be removed or obscured from any source file once added. File headers are not user-dismissible UI; they persist in source control as the canonical record of ownership.
+This declaration shall not be removed or obscured from any source file once added.
+File headers are not user-dismissible UI; they persist in source control as the
+canonical record of ownership.
 
 ## Reference
 

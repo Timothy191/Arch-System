@@ -1,5 +1,16 @@
 'use client';
 
+// Copyright (c) 2025 Timothy Angelo O'Neil. All rights reserved.
+// This software is the original work of Timothy Angelo O'Neil. Timothy Angelo O'Neil is
+// the original creator and sole owner of this design and system.
+//
+// All patent rights associated with this work belong exclusively to Timothy Angelo
+// O'Neil, independent of any corporate entity affiliation.
+//
+// THIS SOFTWARE AND ALL ASSOCIATED DOCUMENTATION ARE THE SOLE PROPERTY OF TIMOTHY
+// ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
+// DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
+
 // AGENT-TRACE: global-error.tsx is intentionally self-contained with no @repo/ui
 // imports. It renders outside any layout (Next.js wraps it in a minimal html/body),
 // so it cannot inherit fonts, design tokens, or the layout chunk. Previously it
@@ -98,6 +109,39 @@ export default function GlobalError({
               Try again
             </button>
           </div>
+          <footer
+            role="contentinfo"
+            aria-label="Ownership declaration"
+            data-testid="global-error-ownership-notice"
+            style={{
+              marginTop: '2rem',
+              maxWidth: '40rem',
+              fontSize: '10px',
+              lineHeight: 1.5,
+              color: '#6b7280',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.35rem',
+            }}
+          >
+            <p style={{ margin: 0, fontWeight: 600, color: '#374151' }}>
+              Copyright (c) 2025 Timothy Angelo O'Neil. All rights reserved.
+            </p>
+            <p style={{ margin: 0 }}>
+              This software and associated documentation files are the original work of Timothy
+              Angelo O'Neil. Timothy Angelo O'Neil is the original creator and sole owner of this
+              design and system.
+            </p>
+            <p style={{ margin: 0 }}>
+              All patent rights associated with this work belong exclusively to Timothy Angelo
+              O'Neil, independent of any corporate entity affiliation.
+            </p>
+            <p style={{ margin: 0 }}>
+              THIS SOFTWARE AND ALL ASSOCIATED DOCUMENTATION ARE THE SOLE PROPERTY OF TIMOTHY ANGELO
+              O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC DISPLAY
+              IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
+            </p>
+          </footer>
         </div>
       </body>
     </html>

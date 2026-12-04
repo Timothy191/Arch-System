@@ -1,6 +1,8 @@
 [project]
 name = "arch-eval"
 version = "0.1.0"
+license = { text = "Proprietary" }
+authors = [{ name = "Timothy Angelo O'Neil" }]
 description = "LLM evaluation suite for Arch-Systems portal — AI service quality and code generation compliance"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,8 +23,9 @@ dev = [
 [tool.poetry]
 name = "arch-eval"
 version = "0.1.0"
+license = "Proprietary"
 description = "LLM evaluation suite for Arch-Systems portal — AI service quality and code generation compliance"
-authors = ["Arch-Systems"]
+authors = ["Timothy Angelo O'Neil"]
 readme = "README.md"
 packages = [{include = "tests"}, {include = "metrics"}, {include = "datasets"}]
 

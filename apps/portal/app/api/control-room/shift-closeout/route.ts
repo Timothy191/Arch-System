@@ -1,3 +1,14 @@
+// Copyright (c) 2025 Timothy Angelo O'Neil. All rights reserved.
+// This software is the original work of Timothy Angelo O'Neil. Timothy Angelo O'Neil is
+// the original creator and sole owner of this design and system.
+//
+// All patent rights associated with this work belong exclusively to Timothy Angelo
+// O'Neil, independent of any corporate entity affiliation.
+//
+// THIS SOFTWARE AND ALL ASSOCIATED DOCUMENTATION ARE THE SOLE PROPERTY OF TIMOTHY
+// ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
+// DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
+
 import { shiftCloseoutPayloadSchema } from '@repo/contract';
 import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createServerSupabaseClient } from '@repo/supabase/server';
@@ -133,11 +144,11 @@ export async function POST(req: NextRequest) {
         p_incident_ack_avg: payload.incidentAckAvgSeconds,
         p_uptime_percent: payload.systemUptimePercent,
         p_missed_count: payload.missedIncidentsCount,
-        p_summary: payload.summaryNotes,
+        p_summary: payload.summaryNotes ?? null,
         p_checklist: payload.checklistItems,
         p_completed_count: payload.checklistItems.filter((i) => i.status === 'completed').length,
         p_total_count: payload.checklistItems.length,
-        p_supervisor_signature: payload.supervisorSignature,
+        p_supervisor_signature: payload.supervisorSignature ?? null,
         p_employee_id: employee.id,
       });
 

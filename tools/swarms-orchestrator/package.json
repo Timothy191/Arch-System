@@ -8,5 +8,7 @@
     "fmt": "cargo fmt --all -- --check",
     "lint": "cargo clippy --all-targets --all-features --locked -- -D warnings",
     "test": "cargo test --locked"
-  }
+  },
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

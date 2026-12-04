@@ -322,6 +322,25 @@ Most common cause: a generated file is missing or stale. Run `pnpm policy:gen &&
 
 After editing `packages/theme/tokens.json`, run `pnpm --filter @repo/theme build` and commit **both** the source tokens and the regenerated `packages/theme/src/tokens/generated.ts`. After applying migrations, run `pnpm --filter @repo/database db:types` and commit the regenerated `database.types.ts`.
 
+## Contribution Licensing
+
+Arch-System is proprietary software. **Copyright (c) 2025 Timothy Angelo O'Neil. All
+rights reserved.**
+
+By submitting a pull request, patch, or any other contribution, you agree that:
+
+1. You have the right to submit the contribution and it is your original work, or you
+   have identified and preserved every third-party license and NOTICE obligation.
+2. You assign to Timothy Angelo O'Neil all right, title, and interest in the
+   contribution, including copyright and patent rights, effective on submission.
+3. The contribution becomes part of Arch-System under the [End-User License
+   Agreement](EULA.md) and [LICENSE](LICENSE); no additional license is granted to you.
+4. You will not remove or obscure the ownership declaration or third-party notices.
+
+Do not copy code from repositories whose licenses are incompatible with this project. If
+you cannot make this assignment (for example, your employer owns the work), do not open
+the pull request; contact the maintainer first.
+
 ## Further reading
 
 - **[CLAUDE.md](CLAUDE.md)** — Complete technical guide, commands, and architecture details.

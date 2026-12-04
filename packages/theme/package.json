@@ -36,5 +36,7 @@
     "tokens:watch": "chokidar 'tokens.json' -c 'pnpm build'",
     "type-check": "tsc --noEmit"
   },
-  "type": "module"
+  "type": "module",
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

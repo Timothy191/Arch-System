@@ -1,7 +1,19 @@
+// Copyright (c) 2025 Timothy Angelo O'Neil. All rights reserved.
+// This software is the original work of Timothy Angelo O'Neil. Timothy Angelo O'Neil is
+// the original creator and sole owner of this design and system.
+//
+// All patent rights associated with this work belong exclusively to Timothy Angelo
+// O'Neil, independent of any corporate entity affiliation.
+//
+// THIS SOFTWARE AND ALL ASSOCIATED DOCUMENTATION ARE THE SOLE PROPERTY OF TIMOTHY
+// ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
+// DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
+
 export const instant = false;
 
 import { createServerSupabaseClient, getUserSafely } from '@repo/supabase/server';
 import { Logo } from '@repo/ui/Logo';
+import { OwnershipNotice } from '@repo/ui/OwnershipNotice';
 import { AlertTriangle, Cpu, Loader2, ShieldCheck } from 'lucide-react';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
@@ -264,15 +276,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps = {}) {
                     <Logo variant="gold" className="h-3.5 w-3.5 shrink-0" />
                   </div>
                 </footer>
-                <div
-                  data-testid="login-ownership-notice"
-                  className="mt-4 flex w-full items-center justify-center gap-2"
-                >
-                  <span className="font-medium text-[10px] text-zinc-500 leading-[14px]">
-                    © 2025 Timothy Angelo O'Neil — All rights reserved. All patent rights reserved
-                    exclusively to Timothy Angelo O'Neil.
-                  </span>
-                </div>
+                <OwnershipNotice className="mt-4" testId="login-ownership-notice" variant="login" />
               </section>
             </div>
           </>

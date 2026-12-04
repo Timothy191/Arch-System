@@ -4,7 +4,7 @@
 [![Next.js](https://img.shields.io/badge/Next.js-16.4.6-000000?logo=next.js)](https://nextjs.org)
 [![React](https://img.shields.io/badge/React-19.2.7-61DAFB?logo=react)](https://react.dev)
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL_17-3ECF8E?logo=supabase)](https://supabase.com)
-[![License: MIT](https://img.shields.io/badge/License-MIT-d4af37.svg)](LICENSE)
+[![License: Proprietary](https://img.shields.io/badge/License-Proprietary-d4af37.svg)](LICENSE)
 
 A production, multi-departmental industrial mining operations portal built as a **Turborepo 2.x + pnpm 9.15.9** monorepo. It provides authenticated, role-scoped access to department workspaces for **Control Room**, **Drilling**, **Production**, **Plant & Processing**, **Plant Inventory**, **Engineering**, **Availability & Utilization**, **Access Control**, **Office**, **Executive Hub**, **System Overview**, and **Database Administration**, backed by live SCADA telemetry, shift closeout workflows, and audit-logged PostgreSQL 17 Row-Level Security (RLS).
 
@@ -109,6 +109,26 @@ A preconfigured `.devcontainer/devcontainer.json` (Node 24, Rust 1.85.0, Python 
 - **[docs/ONBOARDING.md](docs/ONBOARDING.md)**: Developer onboarding checklist.
 - **[.github/SECURITY.md](.github/SECURITY.md)** & **[docs/SECURITY.md](docs/SECURITY.md)**: Security policy, Private Vulnerability Reporting, and enforced controls.
 - **[CHANGELOG.md](CHANGELOG.md)**: Release history and production milestones.
+
+## 📄 License & Ownership
+
+**Copyright (c) 2025 Timothy Angelo O'Neil. All rights reserved.**
+
+Arch-System (Plantcor / Arch OS) — including its design, system architecture, source
+code, user interface, database migrations, and associated documentation — is the
+original work of Timothy Angelo O'Neil. Timothy Angelo O'Neil is the original creator
+and sole owner of this design and system.
+
+All patent rights associated with this work belong exclusively to Timothy Angelo
+O'Neil, independent of any corporate entity affiliation. This software and all
+associated documentation are the sole property of Timothy Angelo O'Neil. Unauthorized
+use, reproduction, modification, distribution, or public display is strictly prohibited
+and may result in legal action.
+
+Use is governed by the [End-User License Agreement](EULA.md) and the terms in
+[LICENSE](LICENSE). Third-party open-source components remain the property of their
+respective copyright holders and are listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ---
 

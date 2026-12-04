@@ -30,5 +30,7 @@
     "lint:ci": "biome ci .",
     "type-check": "tsc --noEmit",
     "test": "jest --passWithNoTests"
-  }
+  },
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

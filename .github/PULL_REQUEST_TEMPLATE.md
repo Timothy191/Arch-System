@@ -15,6 +15,12 @@ Describe the operational or engineering change and why it is needed.
 - [ ] **Database & RLS**: Any `public` table changes include zero-padded migrations in `packages/database/migrations/` with `(SELECT auth.uid())` + `public.employees` RLS policies and synced `@repo/contract` schemas
 - [ ] **Traceability**: Workspace changes recorded in root `AGENT_TRACER.md` only (never per-package tracer files)
 
+## Licensing
+
+- [ ] I have read and agree to the contribution licensing terms in [CONTRIBUTING.md](CONTRIBUTING.md) (copyright assignment to Timothy Angelo O'Neil)
+- [ ] New source files carry the canonical ownership header and `pnpm audit:headers` passes
+- [ ] New third-party dependencies are permissive and `pnpm licenses:generate` output is committed (`pnpm licenses:check` passes)
+
 ## Verification (`28/28` Gates)
 
 - [ ] `pnpm install --frozen-lockfile`

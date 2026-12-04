@@ -17,5 +17,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "typescript": "catalog:"
-  }
+  },
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

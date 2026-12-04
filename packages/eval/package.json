@@ -6,5 +6,7 @@
   "scripts": {
     "test": "sh -c 'if command -v poetry >/dev/null 2>&1; then exec poetry run pytest tests/ -v; elif command -v uv >/dev/null 2>&1; then exec uv run --project . pytest tests/ -v; else echo \"Neither poetry nor uv installed — python eval suite skipped\"; fi' --",
     "test:eval": "sh -c 'if command -v poetry >/dev/null 2>&1; then exec poetry run pytest tests/ -v; elif command -v uv >/dev/null 2>&1; then exec uv run --project . pytest tests/ -v; else echo \"Neither poetry nor uv installed — python eval suite skipped\"; fi' --"
-  }
+  },
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

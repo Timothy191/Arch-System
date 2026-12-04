@@ -11,5 +11,7 @@
     "guacamole-lite": "^1.0.4",
     "ioredis": "^5.4.1",
     "ws": "^8.18.0"
-  }
+  },
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

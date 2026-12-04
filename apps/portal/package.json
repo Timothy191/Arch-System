@@ -100,5 +100,7 @@
     "test:speed-insights": "jest --passWithNoTests --runInBand lib/observability/speed-insights.test.ts",
     "type-check": "tsc --noEmit",
     "generate-openapi-spec": "node scripts/generate-openapi-spec.js"
-  }
+  },
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

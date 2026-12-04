@@ -27,9 +27,26 @@ implementations, except as expressly authorized in writing by Timothy Angelo O'N
 This declaration does not grant any implied patent license, whether by estoppel,
 implication, or otherwise.
 
+## Third-Party Components
+
+Third-party open-source dependencies remain the property of their respective copyright
+holders and are governed by their own licenses. They are recorded in
+[THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) and are never claimed as
+original Arch-System work.
+
 ## Enforcement
 
 Unauthorized use, reproduction, modification, distribution, or public display is
 strictly prohibited and may result in legal action. All ownership notices shall remain
 prominently displayed and may not be removed or obscured through standard user
 interactions.
+
+## Where the Declaration Is Reproduced
+
+- `LICENSE` — license and ownership declaration
+- `EULA.md` — End-User License Agreement
+- `docs/OWNERSHIP_NOTICE.md` — canonical notice text
+- `docs/source-header-policy.md` — source header placement and enforcement
+- Every source file header — enforced by `pnpm audit:headers`
+- Dashboard footer, login screen, and global error screen
+- `README.md` and `docs/legal/index.md`

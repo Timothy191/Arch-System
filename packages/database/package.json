@@ -25,5 +25,7 @@
   "devDependencies": {
     "squawk-cli": "2.70.0",
     "supabase": "catalog:"
-  }
+  },
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

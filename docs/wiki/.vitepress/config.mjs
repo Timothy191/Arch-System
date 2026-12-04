@@ -197,8 +197,8 @@ export default defineConfig({
 
     // Footer
     footer: {
-      message: 'Released under the MIT License.',
-      copyright: 'Copyright © 2024-present Arch-Systems (Plantcor)',
+      message: 'Proprietary — all rights reserved under the Arch-System EULA.',
+      copyright: "Copyright © 2025 Timothy Angelo O'Neil. All rights reserved.",
     },
 
     // Edit link

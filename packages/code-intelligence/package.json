@@ -22,8 +22,8 @@
     "context-assembly",
     "refactoring-safety"
   ],
-  "author": "Arch-System",
-  "license": "MIT",
+  "author": "Timothy Angelo O'Neil",
+  "license": "SEE LICENSE IN ../../LICENSE",
   "optionalDependencies": {
     "tree-sitter": "^0.20.0",
     "tree-sitter-typescript": "^0.20.0"

@@ -46,5 +46,7 @@
     "test:contract:health": "node scripts/test-contract-health.js",
     "audit:contract": "tsx scripts/audit-contract-drift.ts --fail-on-drift"
   },
-  "types": "./dist/index.d.ts"
+  "types": "./dist/index.d.ts",
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

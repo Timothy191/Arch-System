@@ -1,3 +1,14 @@
+// Copyright (c) 2025 Timothy Angelo O'Neil. All rights reserved.
+// This software is the original work of Timothy Angelo O'Neil. Timothy Angelo O'Neil is
+// the original creator and sole owner of this design and system.
+//
+// All patent rights associated with this work belong exclusively to Timothy Angelo
+// O'Neil, independent of any corporate entity affiliation.
+//
+// THIS SOFTWARE AND ALL ASSOCIATED DOCUMENTATION ARE THE SOLE PROPERTY OF TIMOTHY
+// ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
+// DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
+
 const path = require('node:path');
 
 const autoAnimateReactPath = require.resolve('@formkit/auto-animate/react', {
@@ -60,6 +71,7 @@ module.exports = {
     '^@repo/ui/lib/(.*)$': '<rootDir>/../../packages/ui/src/lib/$1',
     '^@repo/ui/Divider$': '<rootDir>/../../packages/ui/src/components/Divider.tsx',
     '^@repo/ui/Separator$': '<rootDir>/../../packages/ui/src/components/Separator.tsx',
+    '^@repo/ui/OwnershipNotice$': '<rootDir>/../../packages/ui/src/components/OwnershipNotice.tsx',
     '^@repo/ui/BorderBox$': '<rootDir>/../../packages/ui/src/components/BorderBox.tsx',
     '^@repo/ui/GlassCard$': '<rootDir>/../../packages/ui/src/components/GlassCard.tsx',
     '^@repo/ui/GoldenPanel$': '<rootDir>/../../packages/ui/src/components/GoldenPanel.tsx',

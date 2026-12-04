@@ -39,5 +39,7 @@
     "next": "^16.4.6",
     "supabase": "catalog:",
     "typescript": "catalog:"
-  }
+  },
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "author": "Timothy Angelo O'Neil"
 }

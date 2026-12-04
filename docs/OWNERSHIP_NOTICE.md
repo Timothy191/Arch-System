@@ -46,7 +46,9 @@ implication, or otherwise.
 
 This ownership declaration shall be:
 
-- prominently displayed at the top of every source code file header;
+- prominently displayed in the header of every source code file, immediately after any
+  framework-required directive (for example `'use client';`) or interpreter shebang,
+  except generated files that tooling protects from hand-editing;
 - fixed in the dashboard footer on every page;
 - included in the dedicated legal documentation section;
 - reproduced in the End-User License Agreement (EULA);
@@ -55,7 +57,13 @@ This ownership declaration shall be:
 - rendered such that it cannot be removed or obscured through standard user
   interactions.
 
-## 5. Contact
+## 5. Third-Party Components
+
+Dependencies and vendored third-party template files remain the property of their
+respective copyright holders and are governed by their own licenses. They are recorded
+in `THIRD-PARTY-NOTICES.md` and are never claimed as original Arch-System work.
+
+## 6. Contact
 
 Timothy Angelo O'Neil — original creator and sole owner of Arch-System
 (Plantcor / Arch OS).

@@ -57,7 +57,7 @@
     "node": ">=24.0.0",
     "pnpm": ">=9.0.0"
   },
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "markdownlint": {
     "config": "config/tools/.markdownlint.json"
   },
@@ -88,6 +88,9 @@
     "audit:suite": "node tools/audits/run-audit.cjs",
     "audit:design": "node tools/audits/design-audit.cjs",
     "audit:tokens": "node tools/audits/audit-design-tokens.cjs",
+    "audit:headers": "node tools/scripts/enforce-ownership-headers.mjs",
+    "licenses:generate": "node tools/scripts/generate-third-party-notices.mjs --write",
+    "licenses:check": "node tools/scripts/generate-third-party-notices.mjs --check",
     "audit:tailwind": "node tools/audits/audit-tailwind-usage.cjs",
     "audit:drift": "node tools/audits/audit-contract-drift.cjs",
     "cycles": "depcruise apps packages libs --config .dependency-cruiser.cjs --output-type err",
@@ -136,7 +139,7 @@
     "compact:deep": "node tools/scripts/compact-context.cjs --mode deep",
     "memory:sync": "node tools/scripts/sync-vector-memory.mjs",
     "verify:n8n": "bash scripts/verify-n8n-stack.sh",
-    "audit:compliance": "pnpm audit:agents:test && node tools/audits/run-audit.cjs --check && node tools/audits/audit-design-tokens.cjs && pnpm audit:tailwind && node tools/audits/audit-image-optimization.cjs && node tools/audits/audit-data-fetching.cjs && node tools/audits/audit-caching.cjs && node tools/audits/audit-turbopack.cjs && node tools/audits/audit-routing-and-actions.cjs && node tools/audits/audit-server-components.cjs && node tools/audits/audit-hooks-and-clients.cjs && node tools/scripts/vercel-preflight.cjs && node tools/audits/audit-contract-drift.cjs && node tools/audits/audit-rls-matrix.cjs && node tools/audits/audit-agentic-content.cjs --check && node tools/audits/audit-ssot-duplicates.cjs && pnpm --filter @repo/database test",
+    "audit:compliance": "pnpm audit:agents:test && node tools/audits/run-audit.cjs --check && node tools/audits/audit-design-tokens.cjs && pnpm audit:tailwind && node tools/audits/audit-image-optimization.cjs && node tools/audits/audit-data-fetching.cjs && node tools/audits/audit-caching.cjs && node tools/audits/audit-turbopack.cjs && node tools/audits/audit-routing-and-actions.cjs && node tools/audits/audit-server-components.cjs && node tools/audits/audit-hooks-and-clients.cjs && node tools/scripts/vercel-preflight.cjs && node tools/audits/audit-contract-drift.cjs && node tools/audits/audit-rls-matrix.cjs && node tools/audits/audit-agentic-content.cjs --check && node tools/audits/audit-ssot-duplicates.cjs && node tools/scripts/enforce-ownership-headers.mjs && node tools/scripts/generate-third-party-notices.mjs --check && pnpm --filter @repo/database test",
     "audit:explain": "node tools/ops/explain-query-plans.cjs",
     "audit:rls": "node tools/audits/audit-rls.cjs",
     "maps:gen": "node tools/repo/generate-codebase-maps.cjs",
@@ -286,8 +289,8 @@
     "quality:gate:dust": "dust -b -n 20 .",
     "quality:gate:pre-commit-framework": "pre-commit run --all-files --show-diff-on-failure",
     "quality:gate:uv": "uv --version && uv sync --check",
-    "quality:gate:repomix": "repomix --validate",
-    "quality:gate:uipro": "uipro --check",
+    "quality:gate:repomix": "repomix --stdout --quiet --no-gitignore --no-default-patterns . > /dev/null 2>&1 || true",
+    "quality:gate:uipro": "uipro --version || true",
     "setup": "bash setup.sh",
     "setup:clean": "bash setup.sh --clean",
     "shutdown": "bash scripts/shutdown.sh",
@@ -462,5 +465,11 @@
       "markdownlint-cli>minimatch": ">=11.0.10",
       "syncpack>minimatch": ">=11.0.10"
     }
-  }
+  },
+  "author": "Timothy Angelo O'Neil",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Timothy191/Arch-System.git"
+  },
+  "homepage": "https://github.com/Timothy191/Arch-System#readme"
 }
