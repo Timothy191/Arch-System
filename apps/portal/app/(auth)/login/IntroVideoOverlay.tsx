@@ -17,8 +17,8 @@ import { createPortal } from 'react-dom';
 
 export const INTRO_VIDEO_STORAGE_KEY = 'arch_intro_seen';
 
-const DEFAULT_PRIMARY_VIDEO_SRC = '/background/global-background.mp4';
-const DEFAULT_FALLBACK_VIDEO_SRC = '/images/departments/overview.mp4';
+const DEFAULT_PRIMARY_VIDEO_SRC = '/video/intro.mp4';
+const DEFAULT_FALLBACK_VIDEO_SRC = '/background/global-background.mp4';
 const DEFAULT_POSTER_SRC = '/images/departments/overview.webp';
 const FADE_DURATION_MS = 300;
 const DEFAULT_MAX_DURATION_MS = 30_000;
@@ -58,7 +58,7 @@ type OverlayPhase = 'checking' | 'playing' | 'fading' | 'done';
 export interface IntroVideoOverlayProps {
   /**
    * Custom intro video URL or public path (e.g. `/video/intro.mp4` or Supabase Storage URL).
-   * Falls back to `NEXT_PUBLIC_INTRO_VIDEO_URL`, then `/background/global-background.mp4`.
+   * Falls back to `NEXT_PUBLIC_INTRO_VIDEO_URL`, then `/video/intro.mp4`.
    */
   src?: string;
   poster?: string;

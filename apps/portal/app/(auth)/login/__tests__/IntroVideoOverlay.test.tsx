@@ -52,7 +52,7 @@ describe('IntroVideoOverlay', () => {
     const skipBtn = screen.getByTestId('intro-video-skip');
 
     expect(overlay).toBeInTheDocument();
-    expect(video).toHaveAttribute('src', '/background/global-background.mp4');
+    expect(video).toHaveAttribute('src', '/video/intro.mp4');
     expect(video.muted).toBe(true);
     expect(skipBtn).toBeInTheDocument();
   });
@@ -125,10 +125,10 @@ describe('IntroVideoOverlay', () => {
     expect(video).toHaveAttribute('src', '/video/custom-intro.mp4');
 
     fireEvent.error(video);
-    expect(video).toHaveAttribute('src', '/background/global-background.mp4');
+    expect(video).toHaveAttribute('src', '/video/intro.mp4');
 
     fireEvent.error(video);
-    expect(video).toHaveAttribute('src', '/images/departments/overview.mp4');
+    expect(video).toHaveAttribute('src', '/background/global-background.mp4');
 
     fireEvent.error(video);
     expect(window.sessionStorage.getItem(INTRO_VIDEO_STORAGE_KEY)).toBe('1');
