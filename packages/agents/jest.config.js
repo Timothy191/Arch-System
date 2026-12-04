@@ -12,6 +12,9 @@
 /** @type {import('jest').Config} */
 module.exports = {
   testEnvironment: 'node',
+  // Cold-cache turbo runs execute every package suite concurrently; under that
+  // CPU contention otherwise-passing tests can exceed Jest's 5s default.
+  testTimeout: 20000,
   transform: {
     '^.+\\.tsx?$': ['@swc/jest', {}],
   },

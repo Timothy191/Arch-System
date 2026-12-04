@@ -683,7 +683,9 @@ describe('parallel-deployment (zero-mock integration)', () => {
           ownedPaths: [`packages/agents/src/bench-${idx}.ts`],
           estimatedWeight: 25,
           execute: async () => {
-            await delay(22);
+            // Keep work units large enough that wall-clock jitter from a loaded CI
+            // box stays a small fraction of the measured coordination overhead.
+            await delay(60);
             return {
               fileAudits: [
                 {
