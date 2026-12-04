@@ -117,5 +117,3 @@ export function Divider({
     </div>
   );
 }
-
-export default Divider;

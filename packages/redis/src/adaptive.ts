@@ -21,14 +21,9 @@
  */
 
 import { cacheGet, cacheSet } from './cache';
-import {
-  type CircuitBreakerConfig,
-  type CircuitState,
-  RedisCircuitBreaker,
-  redisCircuitBreaker,
-} from './circuit-breaker';
+import { type CircuitState, RedisCircuitBreaker, redisCircuitBreaker } from './circuit-breaker';
 
-export { type CircuitBreakerConfig, type CircuitState, RedisCircuitBreaker, redisCircuitBreaker };
+export { type CircuitState, RedisCircuitBreaker, redisCircuitBreaker };
 
 // -----------------------------------------------------------------------------
 // 1. TinyLFU Frequency Tracker (Dragonfly / Redis Cache Design)
