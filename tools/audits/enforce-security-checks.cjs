@@ -116,8 +116,21 @@ for (const check of checks) {
         }
 
         if (check.id === 'no-mutable-search-path') {
-          // Inspect multi-line function header up to AS $$ / LANGUAGE or check hardenedFunctions
-          const headerWindow = lines.slice(i, Math.min(lines.length, i + 25)).join(' ');
+          // Function headers (signature + attributes) can far exceed 25 lines when the
+          // function takes many parameters, so scan up to the body opener instead of a
+          // fixed window. Stop before a subsequent CREATE FUNCTION to avoid bleed-through.
+          let headerEnd = Math.min(lines.length, i + 120);
+          for (let j = i; j < headerEnd; j++) {
+            if (j > i && /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\b/i.test(lines[j])) {
+              headerEnd = j;
+              break;
+            }
+            if (/\bAS\s+\$/i.test(lines[j])) {
+              headerEnd = j + 1;
+              break;
+            }
+          }
+          const headerWindow = lines.slice(i, headerEnd).join(' ');
           const fnMatch = line.match(
             /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([a-zA-Z0-9_]+)/i
           );
