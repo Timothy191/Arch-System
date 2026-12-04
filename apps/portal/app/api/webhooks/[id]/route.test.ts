@@ -23,6 +23,18 @@ jest.mock('next/cache', () => ({
   revalidatePath: jest.fn(),
 }));
 
+// Hermetic network boundaries: the PUT handler resolves DNS via the SSRF guard and
+// wraps the handler in Redis-backed rate limiting. Both are live network calls the
+// unit test must not depend on (they stall past Jest's timeout under load).
+jest.mock('node:dns/promises', () => {
+  const lookup = jest.fn().mockResolvedValue([{ address: '93.184.216.34', family: 4, ttl: 300 }]);
+  return { __esModule: true, lookup, default: { lookup } };
+});
+
+jest.mock('@/lib/api/rate-limit-middleware', () => ({
+  withRateLimit: (_request: unknown, handler: () => Promise<unknown>) => handler(),
+}));
+
 const { createServerSupabaseClient } = jest.requireMock('@repo/supabase/server');
 
 process.env.INTEGRATION_ENCRYPTION_KEY = 'test-integration-key-32-chars-min!';

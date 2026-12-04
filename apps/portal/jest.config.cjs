@@ -17,6 +17,10 @@ const autoAnimateReactPath = require.resolve('@formkit/auto-animate/react', {
 
 module.exports = {
   testEnvironment: 'jsdom',
+  // Shared dev boxes run several AI IDE/indexer processes; cold suite warmup can
+  // exceed Jest's 5s default and fail otherwise-passing tests. Give each test a
+  // contention-tolerant ceiling without weakening any assertions.
+  testTimeout: 20000,
   setupFiles: ['<rootDir>/setupFiles.ts'],
   testPathIgnorePatterns: [
     '<rootDir>/.next/',
