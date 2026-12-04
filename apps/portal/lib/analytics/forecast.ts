@@ -9,8 +9,4 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
-export {
-  type ForecastProductionOptions,
-  forecastProductionSeries,
-  linearForecast,
-} from '@repo/intelligence';
+export { linearForecast } from '@repo/intelligence';

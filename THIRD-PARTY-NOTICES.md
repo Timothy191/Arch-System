@@ -71,7 +71,7 @@ it by hand; run `pnpm licenses:generate` after changing dependencies.
 | `kysely` | 0.28.17 | MIT | Copyright (c) 2022 Sami Koskimäki |
 | `langfuse` | 3.38.20 | MIT | Copyright (c) 2023 Finto Technologies GmbH; Copyright (c) 2022 PostHog (part of Hiberly Inc) |
 | `lucide-react` | 1.18.0 | ISC | Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis |
-| `next` | 16.4.6 | MIT | See package license text |
+| `next` | 16.5.0 | MIT | See package license text |
 | `next-swagger-doc` | 0.5.0 | MIT | Copyright (c) 2021 Huynh Duc Dung |
 | `openai` | 4.104.0 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright 2025 OpenAI |
 | `pg` | 8.20.0 | MIT | Copyright (c) 2010 - 2021 Brian Carlson |
