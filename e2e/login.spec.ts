@@ -203,7 +203,7 @@ test.describe('full login and reset password flows', { tag: '@smoke' }, () => {
 
     // 3. Reset password submission
     await page.locator('input#reset-email').fill(TEST_EMAIL);
-    await page.locator("button[type='submit']").click();
+    await page.getByRole('button', { name: /send password reset link/i }).click();
 
     // Verify "Check Your Email" screen or error alert
     await expect(

@@ -170,7 +170,7 @@ if [[ "${FAST_MODE}" == "false" ]]; then
     "mandatory" "RUNTIME_EMPIRICAL"
 
   run_gate 20 "🎭" "End-to-End User Journey Coverage" \
-    "node tools/audits/audit-e2e-journeys.cjs && (if [[ \"\${RUN_LIVE_E2E:-0}\" == \"1\" ]]; then pnpm test:e2e -- --project=chromium --grep @smoke; fi)" \
+    "node tools/audits/audit-e2e-journeys.cjs && (if [[ \"\${RUN_LIVE_E2E:-0}\" == \"1\" ]]; then pnpm test:e2e --project=chromium --grep @smoke; fi)" \
     "Run 'pnpm audit:e2e-journeys' or 'RUN_LIVE_E2E=1 pnpm test:e2e' to fix missing E2E workflow coverage or failing smoke specs." \
     "mandatory" "RUNTIME_EMPIRICAL"
 
