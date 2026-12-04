@@ -57,6 +57,19 @@ suite; both are read-only.
 Every mutation appends a ledger entry and a typed bus event, so coordination history can
 be reconstructed from the audit trail.
 
+## Ownership Headers and Licensing
+
+Every agent-content source file (.agents/, .qoder/, .cursor/rules, AGENTS.md, GEMINI.md,
+CLAUDE.md, and AGENT_TRACER.md) is owned by Timothy Angelo O'Neil and carries the canonical
+proprietary header described in docs/source-header-policy.md. The header sits immediately
+after any `'use client';` / `'use server';` directive or interpreter shebang, and after a
+file-leading docblock such as a Jest `@jest-environment` pragma.
+
+Keep the header when you edit agent content; `pnpm audit:headers` fails the pre-commit and
+pre-push gates when it is missing, and `pnpm audit:headers --fix` reinserts it. Licensing
+terms live in LICENSE and EULA.md, and third-party attribution is generated into
+THIRD-PARTY-NOTICES.md by `pnpm licenses:generate`.
+
 ## Health and Alerts
 
 `pnpm agent:engineer:health` returns `healthy`, `degraded`, or `failed`. Health is
