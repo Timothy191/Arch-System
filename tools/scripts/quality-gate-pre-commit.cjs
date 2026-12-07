@@ -123,13 +123,20 @@ run(
 );
 
 // Secret scan on staged files
+// The gate definition and this scanner both embed the secret-pattern regex, so they
+// always self-match and must be excluded from the content scan.
+const SECRET_SCAN_EXEMPT = new Set([
+  '.pre-commit-config.yaml',
+  path.relative(ROOT, __filename).split(path.sep).join('/'),
+]);
 const staged = execFileSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACM'], {
   cwd: ROOT,
   encoding: 'utf8',
 })
   .trim()
   .split('\n')
-  .filter(Boolean);
+  .filter(Boolean)
+  .filter((file) => !SECRET_SCAN_EXEMPT.has(file));
 
 if (staged.length > 0) {
   const secretPatterns = [

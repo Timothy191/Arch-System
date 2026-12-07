@@ -8,17 +8,17 @@
 
 ## 1. Account & Identity Configuration
 
-| Attribute | Value |
-| :--- | :--- |
-| **Email / Username** | `EngineeringClerk@plantcormining.co.za` (`auth.users.email` normalized to `engineeringclerk@plantcormining.co.za`) |
-| **Password** | Provisioned via Supabase Auth Admin API (stored hashed in `auth.users`; never committed to source control) |
-| **Email Confirmed** | `true` (`email_confirmed_at: 2026-12-02T14:26:52.29752Z`) |
-| **Supabase Auth ID (`auth_id`)** | `3ce6389e-c470-4f92-ae55-94d1a30a63cb` |
-| **Employee Row ID (`public.employees.id`)** | `7ef76ddd-21ec-46cb-ae1d-5b9f4b611502` |
-| **Employee Code (`employee_code`)** | `EMP-ENG-CLERK` |
-| **Full Name / Job Title** | `Engineering Clerk` / `Engineering Clerk` |
-| **Account Type (`record_type`)** | `user` (Portal login + R/W permissions) |
-| **Role (`public.employees.role`)** | `operator` |
+| Attribute                                   | Value                                                                                                              |
+| :------------------------------------------ | :----------------------------------------------------------------------------------------------------------------- |
+| **Email / Username**                        | `EngineeringClerk@plantcormining.co.za` (`auth.users.email` normalized to `engineeringclerk@plantcormining.co.za`) |
+| **Password**                                | Provisioned via Supabase Auth Admin API (stored hashed in `auth.users`; never committed to source control)         |
+| **Email Confirmed**                         | `true` (`email_confirmed_at: 2026-12-02T14:26:52.29752Z`)                                                          |
+| **Supabase Auth ID (`auth_id`)**            | `3ce6389e-c470-4f92-ae55-94d1a30a63cb`                                                                             |
+| **Employee Row ID (`public.employees.id`)** | `7ef76ddd-21ec-46cb-ae1d-5b9f4b611502`                                                                             |
+| **Employee Code (`employee_code`)**         | `EMP-ENG-CLERK`                                                                                                    |
+| **Full Name / Job Title**                   | `Engineering Clerk` / `Engineering Clerk`                                                                          |
+| **Account Type (`record_type`)**            | `user` (Portal login + R/W permissions)                                                                            |
+| **Role (`public.employees.role`)**          | `operator`                                                                                                         |
 
 ### Why `role = 'operator'` is Used
 
@@ -30,16 +30,16 @@
 
 ## 2. Database Permission Bindings
 
-| Table | Column / Record | Configured Value |
-| :--- | :--- | :--- |
-| `public.departments` | Target Department | `id = 1046533d-55a4-4dbd-a174-e57717d18812` (`name = 'engineering'`, `display_name = 'Engineering'`) |
-| `public.employees` | `department_id` | `1046533d-55a4-4dbd-a174-e57717d18812` |
-| `public.employees` | `accessible_departments` | `['1046533d-55a4-4dbd-a174-e57717d18812']` |
-| `public.employees` | `areas` | `['Engineering']` |
-| `public.employee_department_access` | `id` | `8012c9ab-ce80-426f-b25c-2a3fe32f7370` |
-| `public.employee_department_access` | `department_id` | `1046533d-55a4-4dbd-a174-e57717d18812` |
-| `public.employee_department_access` | `access_level` | `'operate'` (Read + Write within department; cannot supervise/approve or manage admin resources) |
-| `public.employee_department_access` | `expires_at` | `null` |
+| Table                               | Column / Record          | Configured Value                                                                                     |
+| :---------------------------------- | :----------------------- | :--------------------------------------------------------------------------------------------------- |
+| `public.departments`                | Target Department        | `id = 1046533d-55a4-4dbd-a174-e57717d18812` (`name = 'engineering'`, `display_name = 'Engineering'`) |
+| `public.employees`                  | `department_id`          | `1046533d-55a4-4dbd-a174-e57717d18812`                                                               |
+| `public.employees`                  | `accessible_departments` | `['1046533d-55a4-4dbd-a174-e57717d18812']`                                                           |
+| `public.employees`                  | `areas`                  | `['Engineering']`                                                                                    |
+| `public.employee_department_access` | `id`                     | `8012c9ab-ce80-426f-b25c-2a3fe32f7370`                                                               |
+| `public.employee_department_access` | `department_id`          | `1046533d-55a4-4dbd-a174-e57717d18812`                                                               |
+| `public.employee_department_access` | `access_level`           | `'operate'` (Read + Write within department; cannot supervise/approve or manage admin resources)     |
+| `public.employee_department_access` | `expires_at`             | `null`                                                                                               |
 
 No other department rows exist in `accessible_departments` or `employee_department_access` for this user.
 
@@ -99,9 +99,9 @@ No other department rows exist in `accessible_departments` or `employee_departme
 
 ## 5. Verification Summary
 
-| Verification Layer | Result | Evidence |
-| :--- | :--- | :--- |
-| **Unit & Authorization Matrix Tests** | Passed (`10` portal suites / `141` tests; `2` `@repo/departments/ui` suites / `5` tests; Biome clean) | `apps/portal/server/authorization-matrix.test.ts`, `tire-management/actions.test.ts`, `proofs/route.test.ts`, `BreakdownsDashboard.test.tsx`, `BreakdownDiagnosticAssistant.test.tsx` |
-| **Live Supabase Auth & RLS** | Passed (Login OK; R/W on Engineering `breakdowns`, `engineering_notes`, `daily_logs`, `tires`, `tire_inspections`; 403/0-row block on `production` & `drilling`) | Verified with user JWT (`NEXT_PUBLIC_SUPABASE_ANON_KEY`); synthetic rows cleaned up |
-| **Live Portal Browser E2E** | Passed (`/login` -> `/hub` showing only Engineering; all 7 Engineering routes rendered with 0 console errors; Book In + Book Out UI write/edit persisted on `BD-22`; 14/14 non-Engineering routes blocked/redirected) | Verified on `http://127.0.0.1:3000`; synthetic breakdown cleaned up |
-| **Authenticated Non-Engineering API Checks** | Passed (`403` on `/api/admin/data/machines`, `/api/departments/{drilling}/fleet`, `/api/control-room/shift-closeout/approve`) | Verified with `EngineeringClerk@plantcormining.co.za` session cookie |
+| Verification Layer                           | Result                                                                                                                                                                                                                | Evidence                                                                                                                                                                              |
+| :------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Unit & Authorization Matrix Tests**        | Passed (`10` portal suites / `141` tests; `2` `@repo/departments/ui` suites / `5` tests; Biome clean)                                                                                                                 | `apps/portal/server/authorization-matrix.test.ts`, `tire-management/actions.test.ts`, `proofs/route.test.ts`, `BreakdownsDashboard.test.tsx`, `BreakdownDiagnosticAssistant.test.tsx` |
+| **Live Supabase Auth & RLS**                 | Passed (Login OK; R/W on Engineering `breakdowns`, `engineering_notes`, `daily_logs`, `tires`, `tire_inspections`; 403/0-row block on `production` & `drilling`)                                                      | Verified with user JWT (`NEXT_PUBLIC_SUPABASE_ANON_KEY`); synthetic rows cleaned up                                                                                                   |
+| **Live Portal Browser E2E**                  | Passed (`/login` -> `/hub` showing only Engineering; all 7 Engineering routes rendered with 0 console errors; Book In + Book Out UI write/edit persisted on `BD-22`; 14/14 non-Engineering routes blocked/redirected) | Verified on `http://127.0.0.1:3000`; synthetic breakdown cleaned up                                                                                                                   |
+| **Authenticated Non-Engineering API Checks** | Passed (`403` on `/api/admin/data/machines`, `/api/departments/{drilling}/fleet`, `/api/control-room/shift-closeout/approve`)                                                                                         | Verified with `EngineeringClerk@plantcormining.co.za` session cookie                                                                                                                  |

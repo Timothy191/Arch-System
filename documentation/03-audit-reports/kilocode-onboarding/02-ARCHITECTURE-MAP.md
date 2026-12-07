@@ -10,7 +10,7 @@
 
 - **Root:** `/home/tim/Fork/Arch-System`
 - **Package manager:** pnpm 9.15.9 (Turborepo)
-- **Workspace packages:** 30 (apps/*, packages/*, libs/features/*/*, libs/shared/*, tools/*, scripts/seeds)
+- **Workspace packages:** 30 (apps/_, packages/_, libs/features/_/_, libs/shared/_, tools/_, scripts/seeds)
 - **Catalog deps:** React 19 (`^19.2.7`), TypeScript, cspell shared via `pnpm-workspace.yaml` catalogs
 
 ---
@@ -61,18 +61,18 @@
 
 **Route groups:**
 
-| Route group | Path | Purpose |
-|-------------|------|---------|
-| Root | `/` | Redirects to `/hub` |
-| `(auth)` | `/login`, `/reset-password`, `/update-password` | Supabase Auth flows |
-| `(departments)` | `/<department>/*` | Dynamic department workspaces (13 departments) |
-| `admin` | `/admin/*` | Platform administration (users, fleet, sites, minerals, targets, integrations, audit logs, workflows, Redis, AI metrics, observability, Cloudflare) |
-| `docs` | `/docs/*` | Documentation portal |
-| `hub` | `/hub/*` | Executive/presentation hub |
-| `overview` | `/overview` | Cross-department operational overview |
-| `profile` | `/profile` | User profile |
-| `privacy` | `/privacy` | Privacy policy |
-| `offline` | `/offline` | Offline fallback |
+| Route group     | Path                                            | Purpose                                                                                                                                             |
+| --------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Root            | `/`                                             | Redirects to `/hub`                                                                                                                                 |
+| `(auth)`        | `/login`, `/reset-password`, `/update-password` | Supabase Auth flows                                                                                                                                 |
+| `(departments)` | `/<department>/*`                               | Dynamic department workspaces (13 departments)                                                                                                      |
+| `admin`         | `/admin/*`                                      | Platform administration (users, fleet, sites, minerals, targets, integrations, audit logs, workflows, Redis, AI metrics, observability, Cloudflare) |
+| `docs`          | `/docs/*`                                       | Documentation portal                                                                                                                                |
+| `hub`           | `/hub/*`                                        | Executive/presentation hub                                                                                                                          |
+| `overview`      | `/overview`                                     | Cross-department operational overview                                                                                                               |
+| `profile`       | `/profile`                                      | User profile                                                                                                                                        |
+| `privacy`       | `/privacy`                                      | Privacy policy                                                                                                                                      |
+| `offline`       | `/offline`                                      | Offline fallback                                                                                                                                    |
 
 **Error boundaries:** `error.tsx` (root + per-segment), `not-found.tsx`, `global-error.tsx`.
 
@@ -86,23 +86,23 @@
 
 ## Packages (15 code packages)
 
-| Package | Purpose | Entry | Key Deps | Confidence |
-|---------|---------|-------|----------|------------|
-| `@repo/agents` | Agent coordination engine & specialists | `./src/index.ts` | `ai`, `openai`, `@openrouter/ai-sdk-provider`, `langfuse` | VERIFIED |
-| `@repo/code-intelligence` | tree-sitter symbol search, context assembly | `dist/index.js` | `tree-sitter` (optional) | VERIFIED |
-| `@repo/contract` | SSoT Zod schemas/DTOs (93 table schemas) | `./src/index.ts` | zod | VERIFIED |
-| `@repo/database` | SQL migrations SSoT for Supabase | `./migrations/*` | squawk-cli, supabase | VERIFIED |
-| `@repo/errors` | Structured error classes w/ context+cause | `./src/index.ts` | none | VERIFIED |
-| `@repo/eval` | Python LLM eval suite | scripts only | pytest/uv | VERIFIED |
-| `@repo/intelligence` | Mining intelligence engines (telemetry anomaly, predictive maintenance FMEA, forecasting) | `./src/` | `@repo/contract`, `@repo/errors` | VERIFIED |
-| `@repo/logger` | Pino structured logging | `./src/index.ts` | `pino` | VERIFIED |
-| `@repo/rate-limiter` | Fixed/sliding/token-bucket limiting (memory/Redis) | `./src/index.ts` | none | VERIFIED |
-| `@repo/redis` | Redis client, cache, sessions, streams, locks, analytics | `./src/index.ts` | `redis` ^4.7 | VERIFIED |
-| `@repo/supabase` | Supabase clients + Kysely query builder | `./src/` | `@supabase/ssr`, `kysely`, `pg` | VERIFIED |
-| `@repo/theme` | OKLCH tokens, Style Dictionary codegen, Tailwind preset | `./src/` | style-dictionary | VERIFIED |
-| `@repo/typescript-config` | Shared tsconfig | config-only | none | VERIFIED |
-| `@repo/ui` | Radix/shadcn components, GlassCard, ~90 subpath exports | `./src/index.ts` | `@repo/theme`, radix, cva, clsx, framer-motion | VERIFIED |
-| `@repo/utils` | 3rd-party integrations (Novu, Inngest, Excel, n8n) | `./src/` | `@novu/node`, `inngest`, `prom-client` | VERIFIED |
+| Package                   | Purpose                                                                                   | Entry            | Key Deps                                                  | Confidence |
+| ------------------------- | ----------------------------------------------------------------------------------------- | ---------------- | --------------------------------------------------------- | ---------- |
+| `@repo/agents`            | Agent coordination engine & specialists                                                   | `./src/index.ts` | `ai`, `openai`, `@openrouter/ai-sdk-provider`, `langfuse` | VERIFIED   |
+| `@repo/code-intelligence` | tree-sitter symbol search, context assembly                                               | `dist/index.js`  | `tree-sitter` (optional)                                  | VERIFIED   |
+| `@repo/contract`          | SSoT Zod schemas/DTOs (93 table schemas)                                                  | `./src/index.ts` | zod                                                       | VERIFIED   |
+| `@repo/database`          | SQL migrations SSoT for Supabase                                                          | `./migrations/*` | squawk-cli, supabase                                      | VERIFIED   |
+| `@repo/errors`            | Structured error classes w/ context+cause                                                 | `./src/index.ts` | none                                                      | VERIFIED   |
+| `@repo/eval`              | Python LLM eval suite                                                                     | scripts only     | pytest/uv                                                 | VERIFIED   |
+| `@repo/intelligence`      | Mining intelligence engines (telemetry anomaly, predictive maintenance FMEA, forecasting) | `./src/`         | `@repo/contract`, `@repo/errors`                          | VERIFIED   |
+| `@repo/logger`            | Pino structured logging                                                                   | `./src/index.ts` | `pino`                                                    | VERIFIED   |
+| `@repo/rate-limiter`      | Fixed/sliding/token-bucket limiting (memory/Redis)                                        | `./src/index.ts` | none                                                      | VERIFIED   |
+| `@repo/redis`             | Redis client, cache, sessions, streams, locks, analytics                                  | `./src/index.ts` | `redis` ^4.7                                              | VERIFIED   |
+| `@repo/supabase`          | Supabase clients + Kysely query builder                                                   | `./src/`         | `@supabase/ssr`, `kysely`, `pg`                           | VERIFIED   |
+| `@repo/theme`             | OKLCH tokens, Style Dictionary codegen, Tailwind preset                                   | `./src/`         | style-dictionary                                          | VERIFIED   |
+| `@repo/typescript-config` | Shared tsconfig                                                                           | config-only      | none                                                      | VERIFIED   |
+| `@repo/ui`                | Radix/shadcn components, GlassCard, ~90 subpath exports                                   | `./src/index.ts` | `@repo/theme`, radix, cva, clsx, framer-motion            | VERIFIED   |
+| `@repo/utils`             | 3rd-party integrations (Novu, Inngest, Excel, n8n)                                        | `./src/`         | `@novu/node`, `inngest`, `prom-client`                    | VERIFIED   |
 
 ---
 
@@ -139,13 +139,13 @@
 
 ## Dependency & Boundary Rules (enforced by gates)
 
-| Rule | Enforcement | Confidence |
-|------|-------------|------------|
-| `apps/*` never import `packages/database` | `policy:check`, `cycles`, `audit:compliance` | VERIFIED (config) |
-| `packages/ui` never import database/Supabase | `policy:check` | VERIFIED (config) |
-| `packages/theme` never import `packages/ui` | `policy:check` | VERIFIED (config) |
-| `tools/*` never import apps/`@repo/supabase` | `policy:check` | VERIFIED (config) |
-| Packages/libs never import apps | `policy:check` | VERIFIED (config) |
+| Rule                                         | Enforcement                                  | Confidence        |
+| -------------------------------------------- | -------------------------------------------- | ----------------- |
+| `apps/*` never import `packages/database`    | `policy:check`, `cycles`, `audit:compliance` | VERIFIED (config) |
+| `packages/ui` never import database/Supabase | `policy:check`                               | VERIFIED (config) |
+| `packages/theme` never import `packages/ui`  | `policy:check`                               | VERIFIED (config) |
+| `tools/*` never import apps/`@repo/supabase` | `policy:check`                               | VERIFIED (config) |
+| Packages/libs never import apps              | `policy:check`                               | VERIFIED (config) |
 
 Runtime enforcement of boundary gates: DOCUMENTED BUT UNVERIFIED (gates not executed during read-only mission).
 

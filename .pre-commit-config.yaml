@@ -4,8 +4,8 @@
 # See docs/quality-intelligence/quality-gate-specification.md for gate definitions.
 
 ci:
-  autofix_commit_msg: "chore(deps): apply pre-commit autofix"
-  autoupdate_commit_msg: "chore(deps): pre-commit autoupdate"
+  autofix_commit_msg: 'chore(deps): apply pre-commit autofix'
+  autoupdate_commit_msg: 'chore(deps): pre-commit autoupdate'
 
 repos:
   # ── Repo 1: Biome (TS/JS/JSON formatting & lint) ─────────────────────────

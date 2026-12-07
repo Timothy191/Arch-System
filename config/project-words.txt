@@ -381,6 +381,7 @@ keepalive
 keyspace
 keysym
 khumalo
+kilocode
 kiro
 kote
 kysely
@@ -492,6 +493,7 @@ oneshot
 opcua
 opengraph
 openrouter
+openship
 openxmlformats
 oper
 operationalizes
@@ -521,6 +523,7 @@ pipx
 pitr
 pkce
 plantcor
+plantcorarch
 plotly
 plpgsql
 polarisation
@@ -639,6 +642,7 @@ sparkline
 sparql
 spector
 speculationrules
+spoofable
 spreadsheetml
 sqls
 sqlx
@@ -757,6 +761,7 @@ warshall
 wcag
 webgl
 webrtc
+whmf
 wikilink
 wikilinks
 wimax

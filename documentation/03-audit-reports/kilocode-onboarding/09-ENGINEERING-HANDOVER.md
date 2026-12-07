@@ -14,34 +14,34 @@ Arch-System is a production industrial mining operations portal. It is a **monor
 
 ## Important Paths
 
-| Path | Purpose |
-|------|---------|
-| `AGENTS.md` | Canonical agent guidance (toolchain, gates, invariants, gotchas) |
-| `package.json` | Root scripts (build, test, lint, agent:verify, deploy, mcp:onboard) |
-| `pnpm-workspace.yaml` | Workspace package globs + catalog deps |
-| `turbo.json` | Build/test/lint pipelines + remote caching |
-| `tsconfig.base.json` | Path aliases (`@repo/*`, `@/`) |
-| `biome.json` | Lint/format rules |
-| `apps/portal/` | Sole deployable Next.js 16 app |
-| `apps/portal/app/` | App Router route groups |
-| `apps/portal/proxy.ts` | Next 16 edge proxy (middleware replacement) |
-| `apps/portal/server/proxy.ts` | Session refresh, RBAC, dept resolution, CSP |
-| `apps/portal/actions.ts` | Server Actions |
-| `apps/portal/app/api/` | 42 API route segments |
-| `packages/contract/` | SSoT Zod schemas (93 tables) |
-| `packages/database/migrations/` | SQL migrations SSoT (192 files, latest v242) |
-| `packages/supabase/src/database.types.ts` | Generated DB types (9,023 lines) |
-| `packages/ui/src/components/GlassCard.tsx` | Universal surface component |
-| `packages/theme/src/tokens/glass.ts` | Glass branding tokens |
-| `.mcp.json` | 14 MCP server configurations |
-| `.agents/agents/` | 19 agent definitions |
-| `.agents/a2a/` | A2A bus, registry, schemas, whiteboard |
-| `.agents/rules/` | 53 governance rules |
-| `.github/workflows/` | 11 CI/CD workflows |
-| `vercel.json` | Vercel deployment config |
-| `.env` | Environment variables (gitignored, 0600) |
-| `.env.integrations` | Integration credentials (gitignored) |
-| `documentation/03-audit-reports/kilocode-onboarding/` | This onboarding report set |
+| Path                                                  | Purpose                                                             |
+| ----------------------------------------------------- | ------------------------------------------------------------------- |
+| `AGENTS.md`                                           | Canonical agent guidance (toolchain, gates, invariants, gotchas)    |
+| `package.json`                                        | Root scripts (build, test, lint, agent:verify, deploy, mcp:onboard) |
+| `pnpm-workspace.yaml`                                 | Workspace package globs + catalog deps                              |
+| `turbo.json`                                          | Build/test/lint pipelines + remote caching                          |
+| `tsconfig.base.json`                                  | Path aliases (`@repo/*`, `@/`)                                      |
+| `biome.json`                                          | Lint/format rules                                                   |
+| `apps/portal/`                                        | Sole deployable Next.js 16 app                                      |
+| `apps/portal/app/`                                    | App Router route groups                                             |
+| `apps/portal/proxy.ts`                                | Next 16 edge proxy (middleware replacement)                         |
+| `apps/portal/server/proxy.ts`                         | Session refresh, RBAC, dept resolution, CSP                         |
+| `apps/portal/actions.ts`                              | Server Actions                                                      |
+| `apps/portal/app/api/`                                | 42 API route segments                                               |
+| `packages/contract/`                                  | SSoT Zod schemas (93 tables)                                        |
+| `packages/database/migrations/`                       | SQL migrations SSoT (192 files, latest v242)                        |
+| `packages/supabase/src/database.types.ts`             | Generated DB types (9,023 lines)                                    |
+| `packages/ui/src/components/GlassCard.tsx`            | Universal surface component                                         |
+| `packages/theme/src/tokens/glass.ts`                  | Glass branding tokens                                               |
+| `.mcp.json`                                           | 14 MCP server configurations                                        |
+| `.agents/agents/`                                     | 19 agent definitions                                                |
+| `.agents/a2a/`                                        | A2A bus, registry, schemas, whiteboard                              |
+| `.agents/rules/`                                      | 53 governance rules                                                 |
+| `.github/workflows/`                                  | 11 CI/CD workflows                                                  |
+| `vercel.json`                                         | Vercel deployment config                                            |
+| `.env`                                                | Environment variables (gitignored, 0600)                            |
+| `.env.integrations`                                   | Integration credentials (gitignored)                                |
+| `documentation/03-audit-reports/kilocode-onboarding/` | This onboarding report set                                          |
 
 ---
 
@@ -96,30 +96,30 @@ pnpm deploy:vercel:prod      # Deploy to Vercel production
 
 ## Existing Agents (for delegation)
 
-| Agent | Best For |
-|-------|----------|
-| `database-architect` | PostgreSQL schemas, migrations, RLS InitPlan |
-| `security-quality-gatekeeper` | Boundary/TS/Biome/SQL-injection audit |
-| `critique-council-reviewer` | Independent feasibility/RLS review |
-| `telemetry-codebase-architect` | Topology maps, contract drift audit |
-| `ui-engineer` | React 19 components, OKLCH tokens |
-| `responder-orchestrator` | Goal decomposition, A2A delegation |
-| `system-simplifier` | Dead code, bundle, dependency pruning |
-| `github-workflow-specialist` | GitHub PR automation, CI/CD |
+| Agent                          | Best For                                     |
+| ------------------------------ | -------------------------------------------- |
+| `database-architect`           | PostgreSQL schemas, migrations, RLS InitPlan |
+| `security-quality-gatekeeper`  | Boundary/TS/Biome/SQL-injection audit        |
+| `critique-council-reviewer`    | Independent feasibility/RLS review           |
+| `telemetry-codebase-architect` | Topology maps, contract drift audit          |
+| `ui-engineer`                  | React 19 components, OKLCH tokens            |
+| `responder-orchestrator`       | Goal decomposition, A2A delegation           |
+| `system-simplifier`            | Dead code, bundle, dependency pruning        |
+| `github-workflow-specialist`   | GitHub PR automation, CI/CD                  |
 
 ---
 
 ## Tool Availability
 
-| Tool | Status |
-|------|--------|
-| pnpm 9.15.9 | Installed (via mise) |
-| Node 24.15.0 | Installed (via mise) |
-| Dependencies | Installed (30 workspace projects); `@formkit/auto-animate/react` excluded due to npm registry HTTP 405 |
-| MCP onboarding | 100% PASS across all 8 agent client configs |
-| Environment preflight | PASS |
-| Live DB access | BLOCKED (no `DATABASE_URL` in this environment) |
-| Vercel/Supabase remote MCP | Configured but requires tokens (`SUPABASE_MCP_TOKEN`, `VERCEL_TOKEN`, etc.) |
+| Tool                       | Status                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| pnpm 9.15.9                | Installed (via mise)                                                                                   |
+| Node 24.15.0               | Installed (via mise)                                                                                   |
+| Dependencies               | Installed (30 workspace projects); `@formkit/auto-animate/react` excluded due to npm registry HTTP 405 |
+| MCP onboarding             | 100% PASS across all 8 agent client configs                                                            |
+| Environment preflight      | PASS                                                                                                   |
+| Live DB access             | BLOCKED (no `DATABASE_URL` in this environment)                                                        |
+| Vercel/Supabase remote MCP | Configured but requires tokens (`SUPABASE_MCP_TOKEN`, `VERCEL_TOKEN`, etc.)                            |
 
 ---
 

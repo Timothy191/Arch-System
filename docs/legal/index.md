@@ -17,14 +17,14 @@ login screen, and the global error screen.
 
 ## Legal Documents
 
-| Document                                                    | Description                                |
-| :---------------------------------------------------------- | :----------------------------------------- |
-| [LICENSE](../../LICENSE)                                    | Software license and ownership declaration |
-| [EULA.md](../../EULA.md)                                    | End-User License Agreement                 |
-| [OWNERSHIP_NOTICE.md](../OWNERSHIP_NOTICE.md)               | Canonical ownership notice text            |
-| [copyright](copyright.md)                                   | Copyright and patent rights declaration    |
-| [Source header policy](../source-header-policy.md)          | Header placement rules                     |
-| [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md)      | Third-party component attributions         |
+| Document                                               | Description                                |
+| :----------------------------------------------------- | :----------------------------------------- |
+| [LICENSE](../../LICENSE)                               | Software license and ownership declaration |
+| [EULA.md](../../EULA.md)                               | End-User License Agreement                 |
+| [OWNERSHIP_NOTICE.md](../OWNERSHIP_NOTICE.md)          | Canonical ownership notice text            |
+| [copyright](copyright.md)                              | Copyright and patent rights declaration    |
+| [Source header policy](../source-header-policy.md)     | Header placement rules                     |
+| [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) | Third-party component attributions         |
 
 ## Copyright and Patent Rights
 

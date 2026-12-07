@@ -17,81 +17,81 @@ it by hand; run `pnpm licenses:generate` after changing dependencies.
 
 ## Direct production dependencies
 
-| Package | Version | License | Copyright notice |
-| :------ | :------ | :------ | :--------------- |
-| `@babel/core` | 8.0.6 | MIT | Copyright (c) 2014-present Sebastian McKenzie and other contributors |
-| `@babel/preset-typescript` | 8.0.1 | MIT | Copyright (c) 2014-present Sebastian McKenzie and other contributors |
-| `@babel/traverse` | 8.0.7 | MIT | Copyright (c) 2014-present Sebastian McKenzie and other contributors |
-| `@formkit/auto-animate` | 0.11.0 | MIT | Copyright 2022 FormKit Inc. |
-| `@hookform/resolvers` | 7.0.3 | MIT | Copyright (c) 2019-present Beier(Bill) Luo |
-| `@modelcontextprotocol/sdk` | 1.32.2 | MIT | Copyright (c) 2024 Anthropic, PBC |
-| `@novu/node` | 2.6.6 | MIT | See package license text |
-| `@openrouter/ai-sdk-provider` | 3.1.0 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright 2025 OpenRouter Inc, |
-| `@opentelemetry/api` | 1.9.1 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright [yyyy] [name of copyright owner] |
-| `@opentelemetry/exporter-trace-otlp-http` | 0.222.0 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright [yyyy] [name of copyright owner] |
-| `@opentelemetry/resources` | 2.12.1 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright [yyyy] [name of copyright owner] |
-| `@opentelemetry/sdk-trace-base` | 2.11.0 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright [yyyy] [name of copyright owner] |
-| `@radix-ui/react-dialog` | 1.1.15 | MIT | Copyright (c) 2022 WorkOS |
-| `@radix-ui/react-dropdown-menu` | 2.1.16 | MIT | Copyright (c) 2022 WorkOS |
-| `@radix-ui/react-popover` | 1.1.15 | MIT | Copyright (c) 2022 WorkOS |
-| `@radix-ui/react-scroll-area` | 1.2.10 | MIT | Copyright (c) 2022 WorkOS |
-| `@radix-ui/react-select` | 2.3.8 | MIT | Copyright (c) 2022 WorkOS |
-| `@radix-ui/react-separator` | 1.2.0 | MIT | Copyright (c) 2022 WorkOS |
-| `@radix-ui/react-slot` | 1.4.0 | MIT | Copyright (c) 2022 WorkOS |
-| `@radix-ui/react-tabs` | 1.1.13 | MIT | Copyright (c) 2022 WorkOS |
-| `@react-pdf/renderer` | 4.5.1 | MIT | See package license text |
-| `@sentry/nextjs` | 10.76.2 | MIT | Copyright (c) 2021 Functional Software, Inc. dba Sentry |
-| `@supabase/ssr` | 0.12.7 | MIT | Copyright (c) 2022-2023 Supabase, Inc. |
-| `@supabase/supabase-js` | 2.120.0 | MIT | Copyright (c) 2020 Supabase |
-| `@t3-oss/env-nextjs` | 0.13.11 | MIT | See package license text |
-| `@tanstack/query-sync-storage-persister` | 5.104.0 | MIT | Copyright (c) 2021-present Tanner Linsley |
-| `@tanstack/react-query` | 5.104.0 | MIT | Copyright (c) 2021-present Tanner Linsley |
-| `@tanstack/react-query-persist-client` | 5.104.0 | MIT | Copyright (c) 2021-present Tanner Linsley |
-| `@tanstack/react-virtual` | 3.14.13 | MIT | Copyright (c) 2021-present Tanner Linsley |
-| `@tremor/react` | 3.18.7 | Apache-2.0 | See package license text |
-| `@univerjs/preset-sheets-core` | 0.23.0 | Apache-2.0 | Copyright License. Subject to the terms and conditions of |
-| `@univerjs/presets` | 0.23.0 | Apache-2.0 | Copyright License. Subject to the terms and conditions of |
-| `@upstash/blob` | 0.0.14 | MIT | Copyright (c) 2026 Upstash, Inc. |
-| `@vercel/otel` | 2.3.0 | MIT | Copyright (c) 2023 Vercel |
-| `@vercel/speed-insights` | 2.0.0 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright 2023 Vercel, Inc. |
-| `ai` | 7.0.176 | Apache-2.0 | Copyright 2023 Vercel, Inc. |
-| `bcryptjs` | 3.0.3 | BSD-3-Clause | Copyright (c) 2012 Nevins Bartolomeo <nevins.bartolomeo@gmail.com>; Copyright (c) 2012 Shane Girish <shaneGirish@gmail.com>; Copyright (c) 2025 Daniel Wirtz <dcode@dcode.io> |
-| `bullmq` | 5.81.5 | MIT | Copyright (c) 2018 BullForce Labs AB and contributors. |
-| `class-variance-authority` | 0.7.1 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright 2022 Joe Bell |
-| `clsx` | 2.1.1 | MIT | See package license text |
-| `dotenv` | 17.4.2 | BSD-2-Clause | Copyright (c) 2015, Scott Motte |
-| `flags` | 4.3.1 | MIT | Copyright (c) 2024 Vercel, Inc. |
-| `framer-motion` | 14.10.0 | MIT | Copyright (c) 2018 Framer B.V. |
-| `gpt-tokenizer` | 4.0.0 | MIT | Copyright (c) 2023-2024 Bazyli Brzoska |
-| `guacamole-common-js` | 1.6.0 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright [yyyy] [name of copyright owner]; Copyright (c) 2011, Duo Security, Inc. |
-| `guacamole-lite` | ^1.0.4 (not installed) | MIT | See upstream package license |
-| `idb-keyval` | 6.3.0 | Apache-2.0 | Copyright 2016, Jake Archibald |
-| `inngest` | 4.27.0 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright 2022 Inngest Inc. |
-| `ioredis` | 5.11.1 | MIT | Copyright (c) 2015-2022 Zihua Li |
-| `kysely` | 0.28.17 | MIT | Copyright (c) 2022 Sami Koskimäki |
-| `langfuse` | 3.38.20 | MIT | Copyright (c) 2023 Finto Technologies GmbH; Copyright (c) 2022 PostHog (part of Hiberly Inc) |
-| `lucide-react` | 1.18.0 | ISC | Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis |
-| `next` | 16.5.0 | MIT | See package license text |
-| `next-swagger-doc` | 0.5.0 | MIT | Copyright (c) 2021 Huynh Duc Dung |
-| `openai` | 4.104.0 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright 2025 OpenAI |
-| `pg` | 8.20.0 | MIT | Copyright (c) 2010 - 2021 Brian Carlson |
-| `pino` | 9.14.0 | MIT | Copyright (c) 2016-2025 Matteo Collina, David Mark Clements and the Pino contributors listed at <<https://github.com/pinojs/pino#th> |
-| `prom-client` | 15.1.3 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright 2015 Simon Nyberg |
-| `qr-code-styling` | 1.9.2 | MIT | Copyright (c) 2019 Denys Kozak |
-| `react` | 19.3.0 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates. |
-| `react-dom` | 19.3.0 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates. |
-| `react-hook-form` | 7.79.0 | MIT | Copyright (c) 2019-present Beier(Bill) Luo |
-| `recharts` | 2.15.4 | MIT | Copyright (c) 2015-present recharts |
-| `redis` | 4.7.1 | MIT | Copyright (c) 2022-2023, Redis, inc. |
-| `sonner` | 2.0.8 | MIT | Copyright (c) 2023 Emil Kowalski |
-| `tailwind-merge` | 2.6.1 | MIT | Copyright (c) 2021 Dany Castillo |
-| `tsx` | 4.21.0 | MIT | Copyright (c) Hiroki Osame <hiroki.osame@gmail.com> |
-| `workflow` | 4.8.9 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright 2025 Vercel Inc. |
-| `ws` | 8.23.1 | MIT | Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>; Copyright (c) 2013 Arnout Kazemier and contributors; Copyright (c) 2016 Luigi Pinca and contributors |
-| `xlsx` | 0.20.3 | Apache-2.0 | Copyright License. Subject to the terms and conditions of; Copyright (C) 2012-present SheetJS LLC |
-| `xstate` | 5.31.1 | MIT | Copyright (c) 2015 David Khourshid |
-| `zod` | 4.6.7 | MIT | Copyright (c) 2025 Colin McDonnell |
-| `zustand` | 5.0.14 | MIT | Copyright (c) 2019 Paul Henschel |
+| Package                                   | Version                | License      | Copyright notice                                                                                                                                                              |
+| :---------------------------------------- | :--------------------- | :----------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@babel/core`                             | 8.0.6                  | MIT          | Copyright (c) 2014-present Sebastian McKenzie and other contributors                                                                                                          |
+| `@babel/preset-typescript`                | 8.0.1                  | MIT          | Copyright (c) 2014-present Sebastian McKenzie and other contributors                                                                                                          |
+| `@babel/traverse`                         | 8.0.7                  | MIT          | Copyright (c) 2014-present Sebastian McKenzie and other contributors                                                                                                          |
+| `@formkit/auto-animate`                   | 0.8.4                  | MIT          | Copyright 2022 FormKit Inc.                                                                                                                                                   |
+| `@hookform/resolvers`                     | 7.0.3                  | MIT          | Copyright (c) 2019-present Beier(Bill) Luo                                                                                                                                    |
+| `@modelcontextprotocol/sdk`               | 1.32.2                 | MIT          | Copyright (c) 2024 Anthropic, PBC                                                                                                                                             |
+| `@novu/node`                              | 2.6.6                  | MIT          | See package license text                                                                                                                                                      |
+| `@openrouter/ai-sdk-provider`             | 3.1.0                  | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright 2025 OpenRouter Inc,                                                                                     |
+| `@opentelemetry/api`                      | 1.9.1                  | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright [yyyy] [name of copyright owner]                                                                         |
+| `@opentelemetry/exporter-trace-otlp-http` | 0.300.0                | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright [yyyy] [name of copyright owner]                                                                         |
+| `@opentelemetry/resources`                | 2.12.1                 | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright [yyyy] [name of copyright owner]                                                                         |
+| `@opentelemetry/sdk-trace-base`           | 2.12.0                 | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright [yyyy] [name of copyright owner]                                                                         |
+| `@radix-ui/react-dialog`                  | 1.1.15                 | MIT          | Copyright (c) 2022 WorkOS                                                                                                                                                     |
+| `@radix-ui/react-dropdown-menu`           | 2.1.16                 | MIT          | Copyright (c) 2022 WorkOS                                                                                                                                                     |
+| `@radix-ui/react-popover`                 | 1.1.15                 | MIT          | Copyright (c) 2022 WorkOS                                                                                                                                                     |
+| `@radix-ui/react-scroll-area`             | 1.2.10                 | MIT          | Copyright (c) 2022 WorkOS                                                                                                                                                     |
+| `@radix-ui/react-select`                  | 2.3.8                  | MIT          | Copyright (c) 2022 WorkOS                                                                                                                                                     |
+| `@radix-ui/react-separator`               | 1.2.0                  | MIT          | Copyright (c) 2022 WorkOS                                                                                                                                                     |
+| `@radix-ui/react-slot`                    | 1.5.0                  | MIT          | Copyright (c) 2022 WorkOS                                                                                                                                                     |
+| `@radix-ui/react-tabs`                    | 1.1.13                 | MIT          | Copyright (c) 2022 WorkOS                                                                                                                                                     |
+| `@react-pdf/renderer`                     | 4.5.1                  | MIT          | See package license text                                                                                                                                                      |
+| `@sentry/nextjs`                          | 10.76.2                | MIT          | Copyright (c) 2021 Functional Software, Inc. dba Sentry                                                                                                                       |
+| `@supabase/ssr`                           | 0.12.7                 | MIT          | Copyright (c) 2022-2023 Supabase, Inc.                                                                                                                                        |
+| `@supabase/supabase-js`                   | 2.120.0                | MIT          | Copyright (c) 2020 Supabase                                                                                                                                                   |
+| `@t3-oss/env-nextjs`                      | 0.13.11                | MIT          | See package license text                                                                                                                                                      |
+| `@tanstack/query-sync-storage-persister`  | 5.104.0                | MIT          | Copyright (c) 2021-present Tanner Linsley                                                                                                                                     |
+| `@tanstack/react-query`                   | 5.104.0                | MIT          | Copyright (c) 2021-present Tanner Linsley                                                                                                                                     |
+| `@tanstack/react-query-persist-client`    | 5.104.0                | MIT          | Copyright (c) 2021-present Tanner Linsley                                                                                                                                     |
+| `@tanstack/react-virtual`                 | 3.14.13                | MIT          | Copyright (c) 2021-present Tanner Linsley                                                                                                                                     |
+| `@tremor/react`                           | 3.18.7                 | Apache-2.0   | See package license text                                                                                                                                                      |
+| `@univerjs/preset-sheets-core`            | 0.23.0                 | Apache-2.0   | Copyright License. Subject to the terms and conditions of                                                                                                                     |
+| `@univerjs/presets`                       | 0.23.0                 | Apache-2.0   | Copyright License. Subject to the terms and conditions of                                                                                                                     |
+| `@upstash/blob`                           | 0.0.14                 | MIT          | Copyright (c) 2026 Upstash, Inc.                                                                                                                                              |
+| `@vercel/otel`                            | 2.3.0                  | MIT          | Copyright (c) 2023 Vercel                                                                                                                                                     |
+| `@vercel/speed-insights`                  | 2.0.0                  | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright 2023 Vercel, Inc.                                                                                        |
+| `ai`                                      | 7.0.176                | Apache-2.0   | Copyright 2023 Vercel, Inc.                                                                                                                                                   |
+| `bcryptjs`                                | 3.0.3                  | BSD-3-Clause | Copyright (c) 2012 Nevins Bartolomeo <nevins.bartolomeo@gmail.com>; Copyright (c) 2012 Shane Girish <shaneGirish@gmail.com>; Copyright (c) 2025 Daniel Wirtz <dcode@dcode.io> |
+| `bullmq`                                  | 5.81.5                 | MIT          | Copyright (c) 2018 BullForce Labs AB and contributors.                                                                                                                        |
+| `class-variance-authority`                | 0.7.1                  | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright 2022 Joe Bell                                                                                            |
+| `clsx`                                    | 2.1.1                  | MIT          | See package license text                                                                                                                                                      |
+| `dotenv`                                  | 16.6.1                 | BSD-2-Clause | Copyright (c) 2015, Scott Motte                                                                                                                                               |
+| `flags`                                   | 4.3.1                  | MIT          | Copyright (c) 2024 Vercel, Inc.                                                                                                                                               |
+| `framer-motion`                           | 14.10.0                | MIT          | Copyright (c) 2018 Framer B.V.                                                                                                                                                |
+| `gpt-tokenizer`                           | 4.0.0                  | MIT          | Copyright (c) 2023-2024 Bazyli Brzoska                                                                                                                                        |
+| `guacamole-common-js`                     | 1.6.0                  | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright [yyyy] [name of copyright owner]; Copyright (c) 2011, Duo Security, Inc.                                 |
+| `guacamole-lite`                          | ^1.0.4 (not installed) | MIT          | See upstream package license                                                                                                                                                  |
+| `idb-keyval`                              | 6.3.0                  | Apache-2.0   | Copyright 2016, Jake Archibald                                                                                                                                                |
+| `inngest`                                 | 4.4.0                  | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright 2022 Inngest Inc.                                                                                        |
+| `ioredis`                                 | 5.11.1                 | MIT          | Copyright (c) 2015-2022 Zihua Li                                                                                                                                              |
+| `kysely`                                  | 0.28.17                | MIT          | Copyright (c) 2022 Sami Koskimäki                                                                                                                                             |
+| `langfuse`                                | 3.38.20                | MIT          | Copyright (c) 2023 Finto Technologies GmbH; Copyright (c) 2022 PostHog (part of Hiberly Inc)                                                                                  |
+| `lucide-react`                            | 1.18.0                 | ISC          | Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis                                                                                       |
+| `next`                                    | 16.5.0                 | MIT          | See package license text                                                                                                                                                      |
+| `next-swagger-doc`                        | 0.5.0                  | MIT          | Copyright (c) 2021 Huynh Duc Dung                                                                                                                                             |
+| `openai`                                  | 4.104.0                | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright 2025 OpenAI                                                                                              |
+| `pg`                                      | 8.20.0                 | MIT          | Copyright (c) 2010 - 2021 Brian Carlson                                                                                                                                       |
+| `pino`                                    | 9.14.0                 | MIT          | Copyright (c) 2016-2025 Matteo Collina, David Mark Clements and the Pino contributors listed at <<https://github.com/pinojs/pino#th>                                          |
+| `prom-client`                             | 15.1.3                 | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright 2015 Simon Nyberg                                                                                        |
+| `qr-code-styling`                         | 1.9.2                  | MIT          | Copyright (c) 2019 Denys Kozak                                                                                                                                                |
+| `react`                                   | 19.3.1                 | MIT          | Copyright (c) Meta Platforms, Inc. and affiliates.                                                                                                                            |
+| `react-dom`                               | 19.3.1                 | MIT          | Copyright (c) Meta Platforms, Inc. and affiliates.                                                                                                                            |
+| `react-hook-form`                         | 7.79.0                 | MIT          | Copyright (c) 2019-present Beier(Bill) Luo                                                                                                                                    |
+| `recharts`                                | 3.8.1                  | MIT          | Copyright (c) 2015-present recharts                                                                                                                                           |
+| `redis`                                   | 4.7.1                  | MIT          | Copyright (c) 2022-2023, Redis, inc.                                                                                                                                          |
+| `sonner`                                  | 2.0.7                  | MIT          | Copyright (c) 2023 Emil Kowalski                                                                                                                                              |
+| `tailwind-merge`                          | 2.6.1                  | MIT          | Copyright (c) 2021 Dany Castillo                                                                                                                                              |
+| `tsx`                                     | 4.21.0                 | MIT          | Copyright (c) Hiroki Osame <hiroki.osame@gmail.com>                                                                                                                           |
+| `workflow`                                | 4.8.9                  | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright 2025 Vercel Inc.                                                                                         |
+| `ws`                                      | 8.23.1                 | MIT          | Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>; Copyright (c) 2013 Arnout Kazemier and contributors; Copyright (c) 2016 Luigi Pinca and contributors              |
+| `xlsx`                                    | 0.20.3                 | Apache-2.0   | Copyright License. Subject to the terms and conditions of; Copyright (C) 2012-present SheetJS LLC                                                                             |
+| `xstate`                                  | 5.31.1                 | MIT          | Copyright (c) 2015 David Khourshid                                                                                                                                            |
+| `zod`                                     | 4.6.7                  | MIT          | Copyright (c) 2025 Colin McDonnell                                                                                                                                            |
+| `zustand`                                 | 5.0.14                 | MIT          | Copyright (c) 2019 Paul Henschel                                                                                                                                              |
 
 ## Vendored configuration
 

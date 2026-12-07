@@ -58,16 +58,16 @@ Arch-System is a production industrial mining operations portal serving Plantcor
 
 ## Current State
 
-| Item | State |
-|------|-------|
-| Commit alignment | `HEAD` == `origin/main` (4191116c) |
-| Working tree | **NOT clean** — 383 modified files, 2 merge conflicts |
-| Merge conflicts | `apps/portal/app/(auth)/login/page.tsx` (`UU`); `packages/ui/src/components/Logo.tsx` (`UU`) |
-| Untracked | `.openship/`, `.swc/` |
-| Dependencies | Installed (except `@formkit/auto-animate/react` — npm registry 405) |
-| MCP onboarding | 100% PASS (14 servers, 8 client configs) |
-| Environment preflight | PASS |
-| Production alignment | Fully aligned (Vercel path) |
+| Item                  | State                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| Commit alignment      | `HEAD` == `origin/main` (4191116c)                                                           |
+| Working tree          | **NOT clean** — 383 modified files, 2 merge conflicts                                        |
+| Merge conflicts       | `apps/portal/app/(auth)/login/page.tsx` (`UU`); `packages/ui/src/components/Logo.tsx` (`UU`) |
+| Untracked             | `.openship/`, `.swc/`                                                                        |
+| Dependencies          | Installed (except `@formkit/auto-animate/react` — npm registry 405)                          |
+| MCP onboarding        | 100% PASS (14 servers, 8 client configs)                                                     |
+| Environment preflight | PASS                                                                                         |
+| Production alignment  | Fully aligned (Vercel path)                                                                  |
 
 ---
 

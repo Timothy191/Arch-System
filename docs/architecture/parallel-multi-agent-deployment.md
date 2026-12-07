@@ -96,15 +96,15 @@ Before any segment transitions to `completed`:
 
 `runParallelScalabilityBenchmark` and `tools/scripts/parallel-agent-deploy.mjs` measure identical workloads across `N = 1, 2, 4, 8` agents. Each per-profile entry in `.ci-local/parallel-deployment-metrics.json` (`profiles[]`) records `agents`, `durationMs`, and the metrics below alongside top-level summary fields (`peakSpeedupFactor`, `parallelEfficiencyPct`, `coordinationOverheadPct`, `raceConditionViolations`, `qualityParityPassed`):
 
-| Profile Field (`profiles[]`) | Top-Level Summary Field     | Definition                                                  | Target             |
-| :--------------------------- | :-------------------------- | :---------------------------------------------------------- | :----------------- |
-| `speedup`                    | `peakSpeedupFactor`         | `T_1 / T_N` wall-clock ratio against single-agent baseline  | Monotonic increase |
-| `efficiencyPct`              | `parallelEfficiencyPct`     | `(speedup / agents) * 100`                                  | High utilization   |
-| `overheadPct`                | `coordinationOverheadPct`   | `(coordinationMs / durationMs) * 100`                       | `< 15%`            |
-| `loadBalanceCv`              | —                           | `stdDev(workerBusyMs) / mean(workerBusyMs)`                 | Near `0`           |
-| `qualityScore`               | `singleAgentScore` / `multiAgentScore` | Mean AST + QualityGate score across audited files | `>= singleAgentScore` |
-| —                            | `raceConditionViolations`   | Concurrent overlapping path acquisitions                    | `0`                |
-| —                            | `qualityParityPassed`       | Identical output digests and quality score vs `N = 1`       | `true`             |
+| Profile Field (`profiles[]`) | Top-Level Summary Field                | Definition                                                 | Target                |
+| :--------------------------- | :------------------------------------- | :--------------------------------------------------------- | :-------------------- |
+| `speedup`                    | `peakSpeedupFactor`                    | `T_1 / T_N` wall-clock ratio against single-agent baseline | Monotonic increase    |
+| `efficiencyPct`              | `parallelEfficiencyPct`                | `(speedup / agents) * 100`                                 | High utilization      |
+| `overheadPct`                | `coordinationOverheadPct`              | `(coordinationMs / durationMs) * 100`                      | `< 15%`               |
+| `loadBalanceCv`              | —                                      | `stdDev(workerBusyMs) / mean(workerBusyMs)`                | Near `0`              |
+| `qualityScore`               | `singleAgentScore` / `multiAgentScore` | Mean AST + QualityGate score across audited files          | `>= singleAgentScore` |
+| —                            | `raceConditionViolations`              | Concurrent overlapping path acquisitions                   | `0`                   |
+| —                            | `qualityParityPassed`                  | Identical output digests and quality score vs `N = 1`      | `true`                |
 
 ## CLI Runbook
 

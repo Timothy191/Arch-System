@@ -9,12 +9,18 @@
 // THIS SOFTWARE AND ALL ASSOCIATED DOCUMENTATION ARE THE SOLE PROPERTY OF TIMOTHY
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
+// cspell:ignore sheetjs
 /**
  * Third-party attribution generator and license-compliance gate.
  *
  * Enumerates the direct production dependencies of every workspace package, resolves
- * each installed package, records its license and shipped copyright notice, and fails
- * when a dependency is unresolved or uses a license outside the permissive allowlist.
+ * each installed package against the frozen `pnpm-lock.yaml` importer graph, records its
+ * license and shipped copyright notice, and fails when a dependency is unresolved or
+ * uses a license outside the permissive allowlist.
+ *
+ * Versions come from the lockfile rather than from whichever package copy happens to be
+ * present in the local pnpm store, so `--check` is deterministic on stale checkouts and
+ * on fresh `--frozen-lockfile` installs alike.
  *
  * Usage:
  *   node tools/scripts/generate-third-party-notices.mjs --write   # regenerate
@@ -24,10 +30,12 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import * as prettier from 'prettier';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const OUTPUT = path.join(ROOT, 'THIRD-PARTY-NOTICES.md');
 const PNPM_STORE = path.join(ROOT, 'node_modules', '.pnpm');
+const LOCKFILE = path.join(ROOT, 'pnpm-lock.yaml');
 
 const REQUIRED_OWNERSHIP_NOTICE = "Copyright (c) 2025 Timothy Angelo O'Neil. All rights reserved.";
 
@@ -102,6 +110,88 @@ function isAllowed(expression) {
     .every((part) => LICENSE_ALLOWLIST.has(part));
 }
 
+/**
+ * Reads the `importers:` block of pnpm-lock.yaml (lockfile v9 layout) without pulling a
+ * YAML dependency into the gate. Returns per-importer dependency versions plus a global
+ * name→versions map used for manifests that are outside the pnpm workspace.
+ */
+function parseLockfileImporters() {
+  const importers = new Map();
+  const versionsByName = new Map();
+  if (!fs.existsSync(LOCKFILE)) return { importers, versionsByName };
+  const lines = fs.readFileSync(LOCKFILE, 'utf8').split(/\r?\n/);
+  const start = lines.indexOf('importers:');
+  if (start === -1) return { importers, versionsByName };
+
+  let importerDir = null;
+  let section = null;
+  let dependency = null;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^[^\s#]/.test(line)) break;
+    if (!line.trim()) continue;
+    const indent = line.length - line.trimStart().length;
+    const text = line.trim();
+    const key = text.replace(/:$/, '').replace(/^['"]|['"]$/g, '');
+    if (indent === 2) {
+      importerDir = key;
+      importers.set(importerDir, new Map());
+      section = null;
+      dependency = null;
+    } else if (indent === 4) {
+      section = key;
+      dependency = null;
+    } else if (indent === 6) {
+      dependency = key;
+    } else if (
+      indent === 8 &&
+      section === 'dependencies' &&
+      dependency &&
+      text.startsWith('version:')
+    ) {
+      const raw = text.slice('version:'.length).trim();
+      if (raw.startsWith('link:') || raw.startsWith('workspace:')) continue;
+      let version;
+      if (/^https?:\/\//.test(raw)) {
+        // Tarball dependencies (e.g. xlsx from cdn.sheetjs.com) resolve to a URL; the
+        // installed manifest version is the semver suffix of the tarball file name.
+        const fileName = raw.split('/').pop() ?? '';
+        const match = /-(\d+\.\d+\.\d+(?:-[^/]*?)?)\.tgz$/.exec(fileName);
+        if (!match) continue;
+        version = match[1];
+      } else {
+        version = raw.replace(/\(.*$/, '');
+      }
+      importers.get(importerDir).set(dependency, version);
+      if (!versionsByName.has(dependency)) versionsByName.set(dependency, new Set());
+      versionsByName.get(dependency).add(version);
+    }
+  }
+  return { importers, versionsByName };
+}
+
+/**
+ * Picks the single version the lockfile expects for a dependency name. Manifests inside
+ * the workspace resolve per importer; manifests outside it fall back to the lockfile-wide
+ * version. Conflicting expectations are reported instead of silently taking the first.
+ */
+function lockfileVersionFor(name, importerVersions, versionsByName) {
+  if (importerVersions.size === 1) return [...importerVersions][0];
+  if (importerVersions.size > 1) {
+    return {
+      error: 'conflicting lockfile versions for ' + name + ': ' + [...importerVersions].join(', '),
+    };
+  }
+  const globalVersions = versionsByName.get(name);
+  if (!globalVersions || globalVersions.size === 0) return null;
+  if (globalVersions.size > 1) {
+    return {
+      error: 'conflicting lockfile versions for ' + name + ': ' + [...globalVersions].join(', '),
+    };
+  }
+  return [...globalVersions][0];
+}
+
 function indexInstalledPackages() {
   const index = new Map();
   if (!fs.existsSync(PNPM_STORE)) return index;
@@ -154,10 +244,15 @@ function copyrightHolders(packageDir) {
 
 const manifests = workspaceManifests();
 const workspaceNames = new Set(manifests.map((manifest) => manifest.name).filter(Boolean));
+const { importers, versionsByName } = parseLockfileImporters();
 const requested = new Map();
 for (const manifest of manifests) {
-  for (const name of Object.keys(manifest.dependencies)) {
-    if (!workspaceNames.has(name)) requested.set(name, manifest.dependencies[name]);
+  const importer = importers.get(path.posix.dirname(manifest.file));
+  for (const [name, specifier] of Object.entries(manifest.dependencies)) {
+    if (workspaceNames.has(name)) continue;
+    if (!requested.has(name)) requested.set(name, { specifier, versions: new Set() });
+    const locked = importer?.get(name);
+    if (locked) requested.get(name).versions.add(locked);
   }
 }
 
@@ -166,12 +261,13 @@ const violations = [];
 const packages = [];
 
 for (const name of [...requested.keys()].sort()) {
+  const { specifier, versions } = requested.get(name);
   const candidates = installed.get(name);
   if (!candidates || candidates.length === 0) {
     if (MANIFEST_ONLY.has(name)) {
       packages.push({
         name,
-        version: String(requested.get(name)) + ' (not installed)',
+        version: String(specifier) + ' (not installed)',
         license: MANIFEST_ONLY.get(name),
         holders: ['See upstream package license'],
       });
@@ -180,7 +276,26 @@ for (const name of [...requested.keys()].sort()) {
     violations.push('unresolved production dependency: ' + name);
     continue;
   }
-  const resolved = candidates[0];
+  const expectedVersion = lockfileVersionFor(name, versions, versionsByName);
+  if (expectedVersion && typeof expectedVersion === 'object') {
+    violations.push(expectedVersion.error);
+    continue;
+  }
+  const resolved = expectedVersion
+    ? candidates.find((candidate) => candidate.version === expectedVersion)
+    : candidates[0];
+  if (!resolved) {
+    violations.push(
+      'unresolved production dependency: ' +
+        name +
+        ' (lockfile wants ' +
+        expectedVersion +
+        ', installed: ' +
+        candidates.map((candidate) => candidate.version).join(', ') +
+        ')'
+    );
+    continue;
+  }
   const license = normalizeLicense(resolved.license);
   if (!isAllowed(license)) {
     violations.push('disallowed license for ' + name + ': ' + license);
@@ -239,6 +354,13 @@ const generated = [
   '',
 ].join('\n');
 
+// Run the document through the repo's Prettier configuration so the committed artifact
+// also satisfies `format:prettier:check` (markdown table alignment would otherwise drift).
+const formatted = await prettier.format(generated, {
+  ...(await prettier.resolveConfig(OUTPUT)),
+  parser: 'markdown',
+});
+
 const write = process.argv.includes('--write');
 const current = fs.existsSync(OUTPUT) ? fs.readFileSync(OUTPUT, 'utf8') : '';
 
@@ -250,14 +372,14 @@ if (violations.length > 0) {
 }
 
 if (write) {
-  fs.writeFileSync(OUTPUT, generated);
+  fs.writeFileSync(OUTPUT, formatted);
   console.log(
     '\n✅ [THIRD-PARTY LICENSES] Wrote ' + OUTPUT + ' (' + packages.length + ' packages).\n'
   );
   process.exit(0);
 }
 
-if (current !== generated) {
+if (current !== formatted) {
   console.error(
     '\n❌ [THIRD-PARTY LICENSES] THIRD-PARTY-NOTICES.md is out of date. Run `pnpm licenses:generate` and commit the result.\n'
   );
