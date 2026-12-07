@@ -101,6 +101,8 @@ describe('LoginPage Server Component', () => {
     const taskbarBrandPill = screen.getByTestId('login-taskbar-brand-pill');
     expect(taskbarBrandPill).toBeInTheDocument();
     expect(taskbarBrandPill.className).toContain('liquid-glass-light');
+    expect(screen.getByTestId('login-clock')).toBeInTheDocument();
+    expect(screen.getByTestId('footer-date')).toBeInTheDocument();
 
     const asideMiningVideo = screen.getByTestId('login-aside-mining-video');
     expect(asideMiningVideo).toBeInTheDocument();

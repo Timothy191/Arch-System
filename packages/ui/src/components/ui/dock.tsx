@@ -23,6 +23,8 @@ export interface DockProps extends VariantProps<typeof dockVariants> {
   disableMagnification?: boolean;
   iconDistance?: number;
   direction?: 'top' | 'middle' | 'bottom';
+  onMouseMove?: React.MouseEventHandler<HTMLDivElement>;
+  onMouseLeave?: React.MouseEventHandler<HTMLDivElement>;
   children: React.ReactNode;
 }
 
@@ -46,6 +48,8 @@ const Dock = React.forwardRef<HTMLDivElement, DockProps>(
       disableMagnification = DEFAULT_DISABLEMAGNIFICATION,
       iconDistance = DEFAULT_DISTANCE,
       direction = 'middle',
+      onMouseMove,
+      onMouseLeave,
       ...props
     },
     ref
@@ -71,8 +75,16 @@ const Dock = React.forwardRef<HTMLDivElement, DockProps>(
     return (
       <m.div
         ref={ref}
-        onMouseMove={() => {}}
-        onMouseLeave={() => {}}
+        onMouseMove={(e) => {
+          if (!disableMagnification) {
+            mouseX.set(e.pageX);
+          }
+          onMouseMove?.(e);
+        }}
+        onMouseLeave={(e) => {
+          mouseX.set(Infinity);
+          onMouseLeave?.(e);
+        }}
         {...props}
         className={cn(dockVariants({ className }), {
           'items-start': direction === 'top',

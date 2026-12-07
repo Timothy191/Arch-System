@@ -20,6 +20,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
+import { LoginClock, LoginFooterDate } from '@/features/auth/components/LoginClock';
 import { LoginForm } from '@/features/auth/components/LoginForm';
 import { AgentProviderMarquee } from './AgentProviderMarquee';
 import { IntroVideoOverlay } from './IntroVideoOverlay';
@@ -207,6 +208,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps = {}) {
                         </span>
                         <Logo variant="gold" className="h-3.5 w-3.5 shrink-0" />
                       </div>
+                      <LoginClock />
                     </div>
                     <h2 className="mt-2.5 font-display font-semibold text-[var(--text-heading)] text-xl text-zinc-900 tracking-tight">
                       Sign in to your account
@@ -274,6 +276,11 @@ export default async function LoginPage({ searchParams }: LoginPageProps = {}) {
                       className="h-4 w-px rounded-full bg-gradient-to-b from-transparent via-accent-gold/60 to-transparent"
                     />
                     <Logo variant="gold" className="h-3.5 w-3.5 shrink-0" />
+                    <span
+                      aria-hidden="true"
+                      className="h-4 w-px rounded-full bg-gradient-to-b from-transparent via-accent-gold/60 to-transparent"
+                    />
+                    <LoginFooterDate />
                   </div>
                 </footer>
                 <OwnershipNotice className="mt-4" testId="login-ownership-notice" variant="login" />

@@ -10,13 +10,21 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 import { createServiceRoleClient } from '@repo/supabase/service-role';
+import { dispatchOperationalAlert } from '@repo/utils/novu';
 import { sleep } from 'workflow';
 import { logError } from '@/lib/errors/error-logger';
+
+export interface SignupNotificationResult {
+  sent: boolean;
+  provider: 'novu' | 'unconfigured';
+  template: string;
+  transactionId?: string;
+  timestamp: string;
+}
 
 // Step 1: Lookup or verify employee profile record
 async function createUser(email: string) {
   'use step';
-  console.log(`[UserSignup] Verifying employee profile for ${email}...`);
 
   try {
     const supabase = createServiceRoleClient();
@@ -36,7 +44,8 @@ async function createUser(email: string) {
       email,
       createdAt: new Date().toISOString(),
     };
-  } catch {
+  } catch (err) {
+    logError(err, { context: 'create_user_step', email });
     return {
       id: `usr_${Date.now()}`,
       email,
@@ -45,26 +54,81 @@ async function createUser(email: string) {
   }
 }
 
+async function dispatchSignupNotification(
+  user: { id: string; email: string },
+  workflowId: string,
+  template: string,
+  auditAction: string
+): Promise<SignupNotificationResult> {
+  const timestamp = new Date().toISOString();
+  let sent = false;
+  let provider: 'novu' | 'unconfigured' = 'unconfigured';
+  let transactionId: string | undefined;
+
+  if (process.env.NOVU_API_KEY?.trim()) {
+    provider = 'novu';
+    try {
+      const receipt = await dispatchOperationalAlert({
+        subscriberId: user.id,
+        workflowId,
+        payload: {
+          email: user.email,
+          userId: user.id,
+          template,
+        },
+      });
+      sent = receipt.acknowledged;
+      transactionId = receipt.transactionId;
+    } catch (err) {
+      logError(err, { context: `user_signup_${template}`, userId: user.id });
+    }
+  }
+
+  try {
+    const supabase = createServiceRoleClient();
+    const { error } = await supabase.from('audit_logs').insert({
+      action: auditAction,
+      table_name: 'employees',
+      new_data: {
+        user_id: user.id,
+        email: user.email,
+        template,
+        provider,
+        sent,
+        ...(transactionId ? { transaction_id: transactionId } : {}),
+      },
+    });
+    if (error && error.code !== '42P01') {
+      logError(error, { context: `user_signup_audit_${template}`, userId: user.id });
+    }
+  } catch (err) {
+    logError(err, { context: `user_signup_audit_${template}`, userId: user.id });
+  }
+
+  return {
+    sent,
+    provider,
+    template,
+    ...(transactionId ? { transactionId } : {}),
+    timestamp,
+  };
+}
+
 // Step 2: Send welcome email
 async function sendWelcomeEmail(user: { id: string; email: string }) {
   'use step';
-  console.log(`[EmailService] Sent welcome email to ${user.email} (User: ${user.id})`);
-  return {
-    sent: true,
-    template: 'welcome-v1',
-    timestamp: new Date().toISOString(),
-  };
+  return dispatchSignupNotification(user, 'user-welcome', 'welcome-v1', 'USER_WELCOME_EMAIL');
 }
 
 // Step 3: Send onboarding follow-up email
 async function sendOnboardingEmail(user: { id: string; email: string }) {
   'use step';
-  console.log(`[EmailService] Sent onboarding email to ${user.email} (User: ${user.id})`);
-  return {
-    sent: true,
-    template: 'onboarding-quickstart',
-    timestamp: new Date().toISOString(),
-  };
+  return dispatchSignupNotification(
+    user,
+    'user-onboarding-quickstart',
+    'onboarding-quickstart',
+    'USER_ONBOARDING_EMAIL'
+  );
 }
 
 /**
@@ -78,10 +142,15 @@ export async function handleUserSignup(email: string) {
   'use workflow';
 
   const user = await createUser(email);
-  await sendWelcomeEmail(user);
+  const welcomeResult = await sendWelcomeEmail(user);
 
   await sleep('5s');
 
-  await sendOnboardingEmail(user);
-  return { userId: user.id, status: 'onboarded' };
+  const onboardingResult = await sendOnboardingEmail(user);
+  return {
+    userId: user.id,
+    status: 'onboarded',
+    welcomeSent: welcomeResult.sent,
+    onboardingSent: onboardingResult.sent,
+  };
 }

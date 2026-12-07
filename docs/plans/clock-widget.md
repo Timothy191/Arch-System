@@ -1,7 +1,7 @@
 # Plan: Native Clock Widget (`@repo/ui/Clock`)
 
 > Replaces the discarded `new-content/modernclock-1.0.0.tar.gz` KDE Plasma QML widget
-> with a system-native React implementation. **Status: planned, not yet implemented.**
+> with a system-native React implementation. **Status: implemented & verified.**
 
 ## Why
 
