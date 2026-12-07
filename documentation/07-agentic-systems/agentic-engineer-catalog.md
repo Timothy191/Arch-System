@@ -104,7 +104,7 @@
 | `next-turbopack` | `.agents/rules` | `.agents/rules/next-turbopack.md` | Invariants for Next.js Turbopack and Service Workers |
 | `nextjs-16-caching` | `.agents/rules` | `.agents/rules/nextjs-16-caching.md` | Next.js 16 Caching & Proxy |
 | `nextjs-comprehensive-rules` | `.agents/rules` | `.agents/rules/nextjs-comprehensive-rules.md` | Comprehensive Next.js 16 standards covering App Router, RSC/client boundary, Server Actions, caching, performance, and security |
-| `nextjs-use-client` | `.agents/rules` | `.agents/rules/nextjs-use-client.md` | Next.js 16 App Router, Server/Client boundary isolation, proxy.ts request pipeline, dual-tier server caching, and 8-step Server Action… |
+| `nextjs-use-client` | `.agents/rules` | `.agents/rules/nextjs-use-client.md` | Next.js 16 App Router, Server/Client boundary isolation, proxy.ts request pipeline, dual-tier server caching, and 7-step Server Action… |
 | `permanent-engineering-rules` | `.agents/rules` | `.agents/rules/permanent-engineering-rules.md` | Invoke permanent-engineering-rules skill for production reality, security, and engineering standards |
 | `postgres-rls-performance` | `.agents/rules` | `.agents/rules/postgres-rls-performance.md` | PostgreSQL RLS & Performance |
 | `propagated-task-completion` | `.agents/rules` | `.agents/rules/propagated-task-completion.md` | Always complete all downstream and cross-file actions affected by a primary task (renames, moves, deletions, config/API/schema changes)… |
