@@ -115,11 +115,10 @@ type CreateNoteInput = ReturnType<typeof createEngineeringNoteSchema.parse>;
 type UpdateNoteStatusInput = ReturnType<typeof updateEngineeringNoteStatusSchema.parse>;
 type SaveOverviewRowInput = ReturnType<typeof saveMachineOverviewRowSchema.parse>;
 
-async function requireEngineeringPrincipal(
-  supabase: ServerSupabase,
+function verifyEngineeringPrincipal(
+  principal: Awaited<ReturnType<typeof getAuthenticatedEmployee>>,
   action: string
-): Promise<VerifiedPrincipal> {
-  const principal = await getAuthenticatedEmployee(supabase);
+): VerifiedPrincipal {
   if (!principal) {
     throw new AuthError('Unauthorized', { context: { action } });
   }
@@ -195,7 +194,8 @@ async function insertAndAuditNewEngineeringNote(
 
 export async function createEngineeringNote(payload: unknown) {
   const supabase = await createServerSupabaseClient();
-  const principal = await requireEngineeringPrincipal(supabase, 'createEngineeringNote');
+  const rawPrincipal = await getAuthenticatedEmployee(supabase);
+  const principal = verifyEngineeringPrincipal(rawPrincipal, 'createEngineeringNote');
 
   const parsed = createEngineeringNoteSchema.safeParse(payload);
   if (!parsed.success) {
@@ -260,7 +260,8 @@ async function fetchAuthorizedNoteForUpdate(
 
 export async function updateEngineeringNoteStatus(payload: unknown) {
   const supabase = await createServerSupabaseClient();
-  const principal = await requireEngineeringPrincipal(supabase, 'updateEngineeringNoteStatus');
+  const rawPrincipal = await getAuthenticatedEmployee(supabase);
+  const principal = verifyEngineeringPrincipal(rawPrincipal, 'updateEngineeringNoteStatus');
 
   const parsed = updateEngineeringNoteStatusSchema.safeParse(payload);
   if (!parsed.success) {
@@ -831,7 +832,8 @@ async function auditAndRevalidateMachineOverview(params: {
 
 export async function saveMachineOverviewRow(payload: unknown) {
   const supabase = await createServerSupabaseClient();
-  const principal = await requireEngineeringPrincipal(supabase, 'saveMachineOverviewRow');
+  const rawPrincipal = await getAuthenticatedEmployee(supabase);
+  const principal = verifyEngineeringPrincipal(rawPrincipal, 'saveMachineOverviewRow');
 
   const parsed = saveMachineOverviewRowSchema.safeParse(payload);
   if (!parsed.success) {
@@ -917,7 +919,8 @@ async function auditAndRevalidateBreakdownBookOut(params: {
 
 export async function bookOutMachineCarryOverBreakdown(payload: unknown) {
   const supabase = await createServerSupabaseClient();
-  const principal = await requireEngineeringPrincipal(supabase, 'bookOutMachineCarryOverBreakdown');
+  const rawPrincipal = await getAuthenticatedEmployee(supabase);
+  const principal = verifyEngineeringPrincipal(rawPrincipal, 'bookOutMachineCarryOverBreakdown');
 
   const parsed = bookOutCarryOverBreakdownSchema.safeParse(payload);
   if (!parsed.success) {

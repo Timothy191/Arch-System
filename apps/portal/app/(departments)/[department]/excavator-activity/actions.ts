@@ -98,8 +98,10 @@ const ALLOWED_EXCAVATOR_ROLES = new Set([
   'control_room_operator',
 ]);
 
-async function assertExcavatorTelemetryAccess(departmentId: string): Promise<string> {
-  const principal = await getAuthenticatedEmployee();
+function assertExcavatorTelemetryAccess(
+  principal: Awaited<ReturnType<typeof getAuthenticatedEmployee>>,
+  departmentId: string
+): string {
   if (!principal?.employee) {
     throw new AuthError('Unauthorized');
   }
@@ -269,7 +271,8 @@ function computeHoursWorked(startSmr: number | null, stopSmr: number | null): nu
 export async function saveExcavatorShiftTelemetry(
   rawInput: ExcavatorShiftTelemetryInput
 ): Promise<ExcavatorShiftTelemetryResult> {
-  const actorKey = await assertExcavatorTelemetryAccess(rawInput.departmentId);
+  const principal = await getAuthenticatedEmployee();
+  const actorKey = assertExcavatorTelemetryAccess(principal, rawInput.departmentId);
 
   const parsed = saveExcavatorShiftTelemetrySchema.safeParse(rawInput);
   if (!parsed.success) {
