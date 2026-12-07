@@ -24,7 +24,7 @@ const SHA256_HEX_REGEX = /^[0-9a-f]{64}$/i;
 const ZERO_SHA256 = '0'.repeat(64);
 const DIGEST_PREVIEW_CHARS = 12;
 
-function canonicalizeJson(inputNode: unknown): string {
+export function canonicalizeJson(inputNode: unknown): string {
   if (inputNode === null || typeof inputNode !== 'object') {
     return JSON.stringify(inputNode);
   }
@@ -39,13 +39,18 @@ function canonicalizeJson(inputNode: unknown): string {
   return `{${entries.join(',')}}`;
 }
 
+export function computeSha256(content: string | object): string {
+  const serialized = typeof content === 'string' ? content : canonicalizeJson(content);
+  return createHash('sha256').update(serialized).digest('hex');
+}
+
 export function computeEvidenceSha256(
   runEvidence: Omit<QualityRunEvidence, 'evidenceSha256'> & {
     readonly evidenceSha256?: string;
   }
 ): string {
   const { evidenceSha256: _ignored, ...evidencePayload } = runEvidence;
-  return createHash('sha256').update(canonicalizeJson(evidencePayload)).digest('hex');
+  return computeSha256(evidencePayload);
 }
 
 export interface EvaluateReleaseCertificationOptions {
@@ -67,6 +72,48 @@ interface CategoryRequirementSpec {
   readonly predicate?: (check: QualityCheckResult) => boolean;
 }
 
+function requirementResult(
+  spec: CategoryRequirementSpec,
+  status: CheckStatus,
+  details: string,
+  evidenceRef: string
+): ReleaseRequirementResult {
+  return {
+    requirementId: spec.requirementId,
+    name: spec.name,
+    category: spec.category,
+    mandatory: true,
+    status,
+    details,
+    evidenceRef,
+  };
+}
+
+function isFailingCheck(failOnOptional: boolean, check: QualityCheckResult): boolean {
+  return check.status === 'FAILED' && (failOnOptional || check.mandatory);
+}
+
+function isIncompleteMandatory(check: QualityCheckResult): boolean {
+  return check.mandatory && check.status !== 'PASSED';
+}
+
+function isBlockedOrUnavailable(check: QualityCheckResult): boolean {
+  return check.status === 'BLOCKED' || check.status === 'UNAVAILABLE';
+}
+
+function describeCheckIds(checks: readonly QualityCheckResult[]): string {
+  return checks.map((check) => check.checkId).join(', ');
+}
+
+function resolveIncompleteStatus(incompleteMandatory: readonly QualityCheckResult[]): {
+  readonly status: CheckStatus;
+  readonly label: string;
+} {
+  return incompleteMandatory.some(isBlockedOrUnavailable)
+    ? { status: 'BLOCKED', label: 'Blocked/unavailable' }
+    : { status: 'SKIPPED', label: 'Skipped' };
+}
+
 function evaluateCategoryRequirement(
   spec: CategoryRequirementSpec,
   runEvidence: QualityRunEvidence
@@ -77,72 +124,53 @@ function evaluateCategoryRequirement(
   const evidenceRef = runEvidence.runId;
 
   if (matchingChecks.length === 0) {
-    return {
-      requirementId: spec.requirementId,
-      name: spec.name,
-      category: spec.category,
-      mandatory: true,
-      status: 'UNAVAILABLE',
-      details: `No verification checks executed for ${spec.category}.`,
-      evidenceRef,
-    };
+    return requirementResult(
+      spec,
+      'UNAVAILABLE',
+      `No verification checks executed for ${spec.category}.`,
+      evidenceRef
+    );
   }
 
-  const failingChecks = matchingChecks.filter(
-    (check) => check.status === 'FAILED' && (spec.failOnOptionalFailure || check.mandatory)
+  const failingChecks = matchingChecks.filter((check) =>
+    isFailingCheck(Boolean(spec.failOnOptionalFailure), check)
   );
   if (failingChecks.length > 0) {
-    return {
-      requirementId: spec.requirementId,
-      name: spec.name,
-      category: spec.category,
-      mandatory: true,
-      status: 'FAILED',
-      details: `Failed checks: ${failingChecks.map((check) => check.checkId).join(', ')}.`,
-      evidenceRef,
-    };
+    return requirementResult(
+      spec,
+      'FAILED',
+      `Failed checks: ${describeCheckIds(failingChecks)}.`,
+      evidenceRef
+    );
   }
 
-  const incompleteMandatory = matchingChecks.filter(
-    (check) => check.mandatory && check.status !== 'PASSED'
-  );
+  const incompleteMandatory = matchingChecks.filter(isIncompleteMandatory);
   if (incompleteMandatory.length > 0) {
-    const hasBlockedOrUnavailable = incompleteMandatory.some(
-      (check) => check.status === 'BLOCKED' || check.status === 'UNAVAILABLE'
+    const { status, label } = resolveIncompleteStatus(incompleteMandatory);
+    return requirementResult(
+      spec,
+      status,
+      `${label} mandatory checks: ${describeCheckIds(incompleteMandatory)}.`,
+      evidenceRef
     );
-    return {
-      requirementId: spec.requirementId,
-      name: spec.name,
-      category: spec.category,
-      mandatory: true,
-      status: hasBlockedOrUnavailable ? 'BLOCKED' : 'SKIPPED',
-      details: `${hasBlockedOrUnavailable ? 'Blocked/unavailable' : 'Skipped'} mandatory checks: ${incompleteMandatory.map((check) => check.checkId).join(', ')}.`,
-      evidenceRef,
-    };
   }
 
   const passedCount = matchingChecks.filter((check) => check.status === 'PASSED').length;
   if (passedCount === 0) {
-    return {
-      requirementId: spec.requirementId,
-      name: spec.name,
-      category: spec.category,
-      mandatory: true,
-      status: 'UNAVAILABLE',
-      details: `Zero verified passing checks recorded for ${spec.category}.`,
-      evidenceRef,
-    };
+    return requirementResult(
+      spec,
+      'UNAVAILABLE',
+      `Zero verified passing checks recorded for ${spec.category}.`,
+      evidenceRef
+    );
   }
 
-  return {
-    requirementId: spec.requirementId,
-    name: spec.name,
-    category: spec.category,
-    mandatory: true,
-    status: 'PASSED',
-    details: `${passedCount}/${matchingChecks.length} checks verified.`,
-    evidenceRef,
-  };
+  return requirementResult(
+    spec,
+    'PASSED',
+    `${passedCount}/${matchingChecks.length} checks verified.`,
+    evidenceRef
+  );
 }
 
 function evaluateSecurityRequirement(runEvidence: QualityRunEvidence): ReleaseRequirementResult {
@@ -235,65 +263,75 @@ function verifyEvidenceManifestDigest(runEvidence: QualityRunEvidence): boolean 
   return computeEvidenceSha256(normalizedTimestampEvidence) === normalizedProvided;
 }
 
+const EVIDENCE_REQUIREMENT: CategoryRequirementSpec = {
+  requirementId: 'evidence_availability',
+  name: 'Required evidence is available',
+  category: 'agent_governance',
+};
+
+function hasUsableDigest(normalizedDigest: string): boolean {
+  return SHA256_HEX_REGEX.test(normalizedDigest) && normalizedDigest !== ZERO_SHA256;
+}
+
+function expectedDigestMismatch(
+  expectedEvidenceSha256: string | null | undefined,
+  normalizedDigest: string
+): boolean {
+  if (!expectedEvidenceSha256) {
+    return false;
+  }
+  return (
+    !SHA256_HEX_REGEX.test(expectedEvidenceSha256) ||
+    expectedEvidenceSha256.trim().toLowerCase() !== normalizedDigest
+  );
+}
+
+function buildEvidenceResult(
+  status: CheckStatus,
+  details: string,
+  runId: string
+): ReleaseRequirementResult {
+  return requirementResult(EVIDENCE_REQUIREMENT, status, details, runId);
+}
+
 function evaluateEvidenceRequirement(
   runEvidence: QualityRunEvidence,
   expectedEvidenceSha256?: string | null
 ): ReleaseRequirementResult {
+  const { runId } = runEvidence;
   const normalizedDigest = runEvidence.evidenceSha256.trim().toLowerCase();
-  const hasDigestFormat =
-    SHA256_HEX_REGEX.test(normalizedDigest) && normalizedDigest !== ZERO_SHA256;
   const verifiedCount = runEvidence.checks.filter((check) => check.status === 'PASSED').length;
 
-  if (!hasDigestFormat || runEvidence.checks.length === 0 || verifiedCount === 0) {
-    return {
-      requirementId: 'evidence_availability',
-      name: 'Required evidence is available',
-      category: 'agent_governance',
-      mandatory: true,
-      status: 'UNAVAILABLE',
-      details: 'Missing valid SHA-256 evidence digest or verified check execution records.',
-      evidenceRef: runEvidence.runId,
-    };
-  }
-
   if (
-    expectedEvidenceSha256 &&
-    (!SHA256_HEX_REGEX.test(expectedEvidenceSha256) ||
-      expectedEvidenceSha256.trim().toLowerCase() !== normalizedDigest)
+    !hasUsableDigest(normalizedDigest) ||
+    runEvidence.checks.length === 0 ||
+    verifiedCount === 0
   ) {
-    return {
-      requirementId: 'evidence_availability',
-      name: 'Required evidence is available',
-      category: 'agent_governance',
-      mandatory: true,
-      status: 'FAILED',
-      details:
-        'Provided evidence SHA-256 digest does not match the verification run being certified.',
-      evidenceRef: runEvidence.runId,
-    };
+    return buildEvidenceResult(
+      'UNAVAILABLE',
+      'Missing valid SHA-256 evidence digest or verified check execution records.',
+      runId
+    );
   }
-
+  if (expectedDigestMismatch(expectedEvidenceSha256, normalizedDigest)) {
+    return buildEvidenceResult(
+      'FAILED',
+      'Provided evidence SHA-256 digest does not match the verification run being certified.',
+      runId
+    );
+  }
   if (!verifyEvidenceManifestDigest(runEvidence)) {
-    return {
-      requirementId: 'evidence_availability',
-      name: 'Required evidence is available',
-      category: 'agent_governance',
-      mandatory: true,
-      status: 'FAILED',
-      details: `Evidence digest ${normalizedDigest.slice(0, DIGEST_PREVIEW_CHARS)} does not match computed manifest digest.`,
-      evidenceRef: runEvidence.runId,
-    };
+    return buildEvidenceResult(
+      'FAILED',
+      `Evidence digest ${normalizedDigest.slice(0, DIGEST_PREVIEW_CHARS)} does not match computed manifest digest.`,
+      runId
+    );
   }
-
-  return {
-    requirementId: 'evidence_availability',
-    name: 'Required evidence is available',
-    category: 'agent_governance',
-    mandatory: true,
-    status: 'PASSED',
-    details: `Evidence digest ${normalizedDigest.slice(0, DIGEST_PREVIEW_CHARS)} verified with ${verifiedCount} passing checks.`,
-    evidenceRef: runEvidence.runId,
-  };
+  return buildEvidenceResult(
+    'PASSED',
+    `Evidence digest ${normalizedDigest.slice(0, DIGEST_PREVIEW_CHARS)} verified with ${verifiedCount} passing checks.`,
+    runId
+  );
 }
 
 function evaluateApprovalRequirement(
@@ -320,6 +358,101 @@ function evaluateApprovalRequirement(
   };
 }
 
+type TechnicalRequirementStep =
+  | { readonly kind: 'category'; readonly spec: CategoryRequirementSpec }
+  | { readonly kind: 'security' }
+  | { readonly kind: 'regression' }
+  | { readonly kind: 'evidence' };
+
+function isDatabaseCheck(check: QualityCheckResult): boolean {
+  return check.category === 'database' || check.scoringCategory === 'database_integrity';
+}
+
+const TECHNICAL_REQUIREMENT_STEPS: readonly TechnicalRequirementStep[] = [
+  {
+    kind: 'category',
+    spec: {
+      requirementId: 'code_quality_gates',
+      name: 'Required code quality gates pass',
+      category: 'code_quality',
+    },
+  },
+  {
+    kind: 'category',
+    spec: { requirementId: 'required_tests', name: 'Required tests pass', category: 'testing' },
+  },
+  { kind: 'security' },
+  {
+    kind: 'category',
+    spec: {
+      requirementId: 'database_migrations',
+      name: 'Database migrations are verified',
+      category: 'database',
+      predicate: isDatabaseCheck,
+    },
+  },
+  {
+    kind: 'category',
+    spec: {
+      requirementId: 'architecture_checks',
+      name: 'Architecture checks pass',
+      category: 'architecture',
+    },
+  },
+  {
+    kind: 'category',
+    spec: {
+      requirementId: 'integration_health',
+      name: 'Required integrations are healthy',
+      category: 'reliability',
+      failOnOptionalFailure: true,
+    },
+  },
+  { kind: 'regression' },
+  {
+    kind: 'category',
+    spec: {
+      requirementId: 'deployment_preflight',
+      name: 'Deployment preflight passes',
+      category: 'infrastructure',
+    },
+  },
+  { kind: 'evidence' },
+];
+
+function evaluateTechnicalStep(
+  step: TechnicalRequirementStep,
+  runEvidence: QualityRunEvidence,
+  expectedEvidenceSha256?: string | null
+): ReleaseRequirementResult {
+  switch (step.kind) {
+    case 'category':
+      return evaluateCategoryRequirement(step.spec, runEvidence);
+    case 'security':
+      return evaluateSecurityRequirement(runEvidence);
+    case 'regression':
+      return evaluateRegressionRequirement(runEvidence);
+    case 'evidence':
+      return evaluateEvidenceRequirement(runEvidence, expectedEvidenceSha256);
+  }
+}
+
+function buildTechnicalRequirements(
+  runEvidence: QualityRunEvidence,
+  expectedEvidenceSha256?: string | null
+): readonly ReleaseRequirementResult[] {
+  return TECHNICAL_REQUIREMENT_STEPS.map((step) =>
+    evaluateTechnicalStep(step, runEvidence, expectedEvidenceSha256)
+  );
+}
+
+function resolveReleaseStatus(failedCount: number, approvalStatus: CheckStatus): ReleaseStatus {
+  if (failedCount > 0) {
+    return 'BLOCKED';
+  }
+  return approvalStatus === 'PASSED' ? 'APPROVED' : 'READY_FOR_REVIEW';
+}
+
 /**
  * Evaluates all 10 mandatory release certification requirements and determines
  * whether a candidate commit is BLOCKED, READY_FOR_REVIEW, or APPROVED.
@@ -329,64 +462,10 @@ export function evaluateReleaseCertification(
 ): ReleaseCertification {
   const { commitSha, runEvidence } = options;
   const certifiedAt = options.certifiedAt ?? new Date().toISOString();
-
-  const technicalRequirements: readonly ReleaseRequirementResult[] = [
-    evaluateCategoryRequirement(
-      {
-        requirementId: 'code_quality_gates',
-        name: 'Required code quality gates pass',
-        category: 'code_quality',
-      },
-      runEvidence
-    ),
-    evaluateCategoryRequirement(
-      {
-        requirementId: 'required_tests',
-        name: 'Required tests pass',
-        category: 'testing',
-      },
-      runEvidence
-    ),
-    evaluateSecurityRequirement(runEvidence),
-    evaluateCategoryRequirement(
-      {
-        requirementId: 'database_migrations',
-        name: 'Database migrations are verified',
-        category: 'database',
-        predicate: (check) =>
-          check.category === 'database' || check.scoringCategory === 'database_integrity',
-      },
-      runEvidence
-    ),
-    evaluateCategoryRequirement(
-      {
-        requirementId: 'architecture_checks',
-        name: 'Architecture checks pass',
-        category: 'architecture',
-      },
-      runEvidence
-    ),
-    evaluateCategoryRequirement(
-      {
-        requirementId: 'integration_health',
-        name: 'Required integrations are healthy',
-        category: 'reliability',
-        failOnOptionalFailure: true,
-      },
-      runEvidence
-    ),
-    evaluateRegressionRequirement(runEvidence),
-    evaluateCategoryRequirement(
-      {
-        requirementId: 'deployment_preflight',
-        name: 'Deployment preflight passes',
-        category: 'infrastructure',
-      },
-      runEvidence
-    ),
-    evaluateEvidenceRequirement(runEvidence, options.expectedEvidenceSha256),
-  ];
-
+  const technicalRequirements = buildTechnicalRequirements(
+    runEvidence,
+    options.expectedEvidenceSha256
+  );
   const approvalRequirement = evaluateApprovalRequirement(options);
   const requirements = [...technicalRequirements, approvalRequirement];
 
@@ -397,15 +476,7 @@ export function evaluateReleaseCertification(
     (requirement) =>
       `${requirement.name} [${requirement.status}]: ${requirement.details ?? 'Requirement not satisfied.'}`
   );
-
-  let status: ReleaseStatus;
-  if (failedTechnical.length > 0) {
-    status = 'BLOCKED';
-  } else if (approvalRequirement.status !== 'PASSED') {
-    status = 'READY_FOR_REVIEW';
-  } else {
-    status = 'APPROVED';
-  }
+  const status = resolveReleaseStatus(failedTechnical.length, approvalRequirement.status);
 
   return {
     commitSha,

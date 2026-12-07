@@ -3,5 +3,6 @@
 # skills-pre-commit, validate:json, check-enforcement-integrity,
 # agentic-engineer staged gate, turbo affected lint, code complexity,
 # observability instrumentation, and secret scan.
-pnpm --filter . exec node tools/scripts/quality-gate-pre-commit.cjs
-
+# Run it directly: `pnpm --filter .` matches no project at the repo root and
+# silently no-ops, which bypassed the entire gate.
+node tools/scripts/quality-gate-pre-commit.cjs

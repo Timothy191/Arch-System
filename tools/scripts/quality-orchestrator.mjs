@@ -31,6 +31,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { detectRegressions as detectPackageRegressions } from '../../packages/intelligence/src/quality/regression-engine.ts';
+import {
+  canonicalizeJson,
+  computeEvidenceSha256,
+  computeSha256,
+} from '../../packages/intelligence/src/quality/release-certifier.ts';
+// Deterministic quality core is owned by @repo/intelligence; this CLI keeps only
+// filesystem/git topology concerns (affected packages, measured coverage).
+import {
+  calculateQualityScore as calculatePackageQualityScore,
+  SCORING_CATEGORY_WEIGHTS,
+} from '../../packages/intelligence/src/quality/scoring-engine.ts';
+import { redactSecrets } from '../../packages/intelligence/src/quality/secret-redactor.ts';
+
+export {
+  canonicalizeJson,
+  computeEvidenceSha256,
+  computeSha256,
+  redactSecrets,
+  SCORING_CATEGORY_WEIGHTS,
+};
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..');
@@ -38,19 +59,7 @@ export const DEFAULT_OUTPUT_DIR_REL = '.ci-local/quality-intelligence';
 
 const MAX_LOG_EXCERPT_CHARS = 8000;
 const MIN_COMPOSITE_SCORE_FOR_RELEASE = 90;
-const SCORE_DROP_REGRESSION_THRESHOLD = 5;
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
-
-export const SCORING_CATEGORY_WEIGHTS = Object.freeze({
-  security: 0.2,
-  functional_testing: 0.2,
-  architecture: 0.15,
-  reliability: 0.15,
-  performance: 0.1,
-  database_integrity: 0.1,
-  accessibility_ux: 0.05,
-  documentation_governance: 0.05,
-});
 
 export const TIER2_SENSITIVE_PREFIXES = Object.freeze([
   'libs/features/auth/',
@@ -72,99 +81,6 @@ const ROOT_CONFIG_FILES = new Set([
   'tsconfig.base.json',
   'biome.json',
 ]);
-
-const CRITICAL_SECURITY_CHECK_IDS = new Set([
-  'security-policy',
-  'supply-chain',
-  'auth-matrix',
-  'rls-matrix',
-  'skill-spector',
-]);
-
-const SECRET_REDACTION_PATTERNS = Object.freeze([
-  {
-    label: 'JWT',
-    regex: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-  },
-  {
-    label: 'SUPABASE_KEY',
-    regex: /\b(?:sb_secret|sb_service|sb_anon|sbp)_[A-Za-z0-9_-]{10,}\b/g,
-  },
-  {
-    label: 'POSTGRES_DSN',
-    regex: /postgres(?:ql)?:\/\/([^:\s/@]+):([^@\s/]+)@/gi,
-    replacer: (_match, user) => `postgresql://${user}:[REDACTED:POSTGRES_DSN]@`,
-  },
-  {
-    label: 'BEARER_TOKEN',
-    regex: /(Bearer\s+)[A-Za-z0-9._~+/-]{12,}=*/gi,
-    replacer: (_match, prefix) => `${prefix}[REDACTED:BEARER_TOKEN]`,
-  },
-  {
-    label: 'GITHUB_TOKEN',
-    regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  },
-  {
-    label: 'AWS_ACCESS_KEY',
-    regex: /\bAKIA[0-9A-Z]{16}\b/g,
-  },
-  {
-    label: 'API_KEY',
-    regex: /\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}\b/g,
-  },
-  {
-    label: 'ENV_SECRET',
-    regex:
-      /\b([A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|SERVICE_KEY|PRIVATE_KEY)[A-Z0-9_]*)\s*=\s*(["']?)([^\s"'\n]{6,})\2/gi,
-    replacer: (_match, keyName, quote) => `${keyName}=${quote}[REDACTED:ENV_SECRET]${quote}`,
-  },
-]);
-
-/**
- * Redacts credentials, tokens, JWTs, and database passwords from logs before persistence.
- */
-export function redactSecrets(inputText) {
-  if (typeof inputText !== 'string' || inputText.length === 0) {
-    return '';
-  }
-
-  let redacted = inputText;
-  for (const rule of SECRET_REDACTION_PATTERNS) {
-    if (typeof rule.replacer === 'function') {
-      redacted = redacted.replace(rule.regex, rule.replacer);
-    } else {
-      redacted = redacted.replace(rule.regex, `[REDACTED:${rule.label}]`);
-    }
-  }
-  return redacted;
-}
-
-/**
- * Canonicalizes JSON keys recursively for deterministic SHA-256 hashing.
- */
-export function canonicalizeJson(value) {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalizeJson(item)).join(',')}]`;
-  }
-  const sortedKeys = Object.keys(value).sort();
-  const entries = sortedKeys
-    .filter((key) => value[key] !== undefined)
-    .map((key) => `${JSON.stringify(key)}:${canonicalizeJson(value[key])}`);
-  return `{${entries.join(',')}}`;
-}
-
-export function computeSha256(content) {
-  const serialized = typeof content === 'string' ? content : canonicalizeJson(content);
-  return crypto.createHash('sha256').update(serialized).digest('hex');
-}
-
-export function computeEvidenceSha256(evidence) {
-  const { evidenceSha256: _ignored, ...rest } = evidence;
-  return computeSha256(rest);
-}
 
 function readPackageName(packageDir) {
   const pkgPath = path.join(packageDir, 'package.json');
@@ -245,40 +161,6 @@ function roundToTwo(value) {
   return Math.round(value * 100) / 100;
 }
 
-function computeSecurityRiskLevel(checks) {
-  const securityChecks = checks.filter(
-    (c) => c.scoringCategory === 'security' || c.scoringCategory === 'database_integrity'
-  );
-  if (securityChecks.length === 0) {
-    return 'MEDIUM';
-  }
-
-  const hasCriticalFailure = securityChecks.some(
-    (c) =>
-      (c.status === 'FAILED' || c.status === 'BLOCKED') &&
-      CRITICAL_SECURITY_CHECK_IDS.has(c.checkId)
-  );
-  if (hasCriticalFailure) {
-    return 'CRITICAL';
-  }
-
-  const hasAnySecurityFailure = securityChecks.some(
-    (c) => c.status === 'FAILED' || c.status === 'BLOCKED'
-  );
-  if (hasAnySecurityFailure) {
-    return 'HIGH';
-  }
-
-  const hasUnverifiedSecurity = securityChecks.some(
-    (c) => c.status === 'SKIPPED' || c.status === 'UNAVAILABLE'
-  );
-  if (hasUnverifiedSecurity) {
-    return 'MEDIUM';
-  }
-
-  return 'LOW';
-}
-
 function readCodeCoveragePct(repoRoot) {
   if (!repoRoot) return null;
   const summaryPath = path.join(repoRoot, 'apps/portal/coverage/coverage-summary.json');
@@ -293,184 +175,27 @@ function readCodeCoveragePct(repoRoot) {
 }
 
 /**
- * Computes the exact 8-category weighted quality score (20/20/15/15/10/10/5/5 = 100%).
- * Skipped, unavailable, blocked, and failed checks earn 0 points.
+ * Package-exact weighted score; measured portal coverage replaces the
+ * category-derived coverage estimate when a coverage summary exists.
  */
 export function calculateQualityScore(checks, options = {}) {
-  const categoryBuckets = new Map();
-  for (const category of Object.keys(SCORING_CATEGORY_WEIGHTS)) {
-    categoryBuckets.set(category, {
-      verified: 0,
-      failed: 0,
-      skipped: 0,
-      unavailable: 0,
-    });
-  }
-
-  let mandatoryFailures = 0;
-  let mandatoryUnverified = 0;
-  let executedCount = 0;
-
-  for (const check of checks) {
-    const bucket = categoryBuckets.get(check.scoringCategory);
-    if (!bucket) continue;
-
-    if (check.status === 'PASSED') {
-      bucket.verified += 1;
-      executedCount += 1;
-    } else if (check.status === 'FAILED') {
-      bucket.failed += 1;
-      executedCount += 1;
-      if (check.mandatory) mandatoryFailures += 1;
-    } else if (check.status === 'BLOCKED') {
-      bucket.failed += 1;
-      if (check.mandatory) mandatoryFailures += 1;
-    } else if (check.status === 'UNAVAILABLE') {
-      bucket.unavailable += 1;
-      if (check.mandatory) mandatoryUnverified += 1;
-    } else {
-      bucket.skipped += 1;
-      if (check.mandatory) mandatoryUnverified += 1;
-    }
-  }
-
-  const categoryScores = [];
-  let weightedSum = 0;
-  let categoriesWithPass = 0;
-
-  for (const [category, weight] of Object.entries(SCORING_CATEGORY_WEIGHTS)) {
-    const counts = categoryBuckets.get(category);
-    const total = counts.verified + counts.failed + counts.skipped + counts.unavailable;
-    const score = total === 0 ? 0 : roundToTwo((counts.verified / total) * 100);
-    if (counts.verified > 0 && counts.failed === 0) {
-      categoriesWithPass += 1;
-    }
-    weightedSum += score * weight;
-    categoryScores.push({
-      category,
-      weight,
-      score,
-      verified: counts.verified,
-      failed: counts.failed,
-      skipped: counts.skipped,
-      unavailable: counts.unavailable,
-    });
-  }
-
-  const overallScore = roundToTwo(weightedSum);
-  const confidencePct = checks.length === 0 ? 0 : roundToTwo((executedCount / checks.length) * 100);
+  const score = calculatePackageQualityScore(checks);
   const measuredCoverage = readCodeCoveragePct(options.repoRoot);
-  const coveragePct =
-    measuredCoverage !== null
-      ? measuredCoverage
-      : roundToTwo((categoriesWithPass / Object.keys(SCORING_CATEGORY_WEIGHTS).length) * 100);
-  const securityRiskLevel = computeSecurityRiskLevel(checks);
-  const releaseBlocked =
-    checks.length === 0 ||
-    mandatoryFailures > 0 ||
-    mandatoryUnverified > 0 ||
-    securityRiskLevel === 'CRITICAL' ||
-    securityRiskLevel === 'HIGH';
-
-  return {
-    overallScore,
-    categoryScores,
-    confidencePct,
-    coveragePct,
-    securityRiskLevel,
-    mandatoryFailures,
-    releaseBlocked,
-  };
+  return measuredCoverage === null ? score : { ...score, coveragePct: measuredCoverage };
 }
 
 /**
- * Compares current run evidence against a baseline run and classifies new vs pre-existing failures.
+ * Package-exact regression classification; workspace topology attribution stays
+ * in the CLI via `discoverAffectedPackages`.
  */
 export function detectRegressions({ baseline, current, changedFiles = [] }) {
   if (!baseline || !current) {
     return [];
   }
 
-  const baselineMap = new Map((baseline.checks ?? []).map((check) => [check.checkId, check]));
   const affected = discoverAffectedPackages(changedFiles);
-  const affectedPkgLabel = affected.packages[0] ?? affected.dirs[0] ?? 'monorepo';
-  const findings = [];
-
-  for (const currentCheck of current.checks ?? []) {
-    const prevCheck = baselineMap.get(currentCheck.checkId);
-    const currentIsFail = currentCheck.status === 'FAILED' || currentCheck.status === 'BLOCKED';
-    if (!currentIsFail) continue;
-
-    if (prevCheck && prevCheck.status === 'PASSED') {
-      const severity =
-        currentCheck.mandatory ||
-        currentCheck.scoringCategory === 'security' ||
-        currentCheck.scoringCategory === 'database_integrity'
-          ? 'CRITICAL'
-          : 'HIGH';
-      findings.push({
-        id: `reg-new-${currentCheck.checkId}`,
-        severity,
-        category: currentCheck.category,
-        affectedPackage: affectedPkgLabel,
-        affectedFiles: changedFiles.slice(0, 25),
-        previousResult: `${prevCheck.status} (exit ${prevCheck.exitCode ?? 0})`,
-        currentResult: `${currentCheck.status} (exit ${currentCheck.exitCode ?? 1})`,
-        difference: `Check '${currentCheck.name}' regressed from PASSED to ${currentCheck.status}.`,
-        suggestedRemediation: `Run '${currentCheck.command}' locally and fix reported failures.`,
-        evidence: currentCheck.evidenceLinks ?? [],
-        isPreExisting: false,
-      });
-    } else if (prevCheck && (prevCheck.status === 'FAILED' || prevCheck.status === 'BLOCKED')) {
-      findings.push({
-        id: `reg-pre-${currentCheck.checkId}`,
-        severity: 'MEDIUM',
-        category: currentCheck.category,
-        affectedPackage: affectedPkgLabel,
-        affectedFiles: changedFiles.slice(0, 25),
-        previousResult: `${prevCheck.status} (exit ${prevCheck.exitCode ?? 1})`,
-        currentResult: `${currentCheck.status} (exit ${currentCheck.exitCode ?? 1})`,
-        difference: `Check '${currentCheck.name}' was already failing in baseline (${prevCheck.status}).`,
-        suggestedRemediation: `Track pre-existing failure for '${currentCheck.command}' separately from this change.`,
-        evidence: currentCheck.evidenceLinks ?? [],
-        isPreExisting: true,
-      });
-    } else if (!prevCheck) {
-      findings.push({
-        id: `reg-new-${currentCheck.checkId}`,
-        severity: currentCheck.mandatory ? 'HIGH' : 'MEDIUM',
-        category: currentCheck.category,
-        affectedPackage: affectedPkgLabel,
-        affectedFiles: changedFiles.slice(0, 25),
-        previousResult: 'NOT_PRESENT',
-        currentResult: `${currentCheck.status} (exit ${currentCheck.exitCode ?? 1})`,
-        difference: `Newly evaluated check '${currentCheck.name}' returned ${currentCheck.status}.`,
-        suggestedRemediation: `Run '${currentCheck.command}' and resolve the failure.`,
-        evidence: currentCheck.evidenceLinks ?? [],
-        isPreExisting: false,
-      });
-    }
-  }
-
-  const prevScore = baseline.score?.overallScore ?? 0;
-  const currScore = current.score?.overallScore ?? 0;
-  if (prevScore - currScore >= SCORE_DROP_REGRESSION_THRESHOLD && findings.length === 0) {
-    findings.push({
-      id: 'reg-score-drop',
-      severity: 'HIGH',
-      category: 'code_quality',
-      affectedPackage: affectedPkgLabel,
-      affectedFiles: changedFiles.slice(0, 25),
-      previousResult: `overallScore=${prevScore}`,
-      currentResult: `overallScore=${currScore}`,
-      difference: `Composite quality score dropped by ${roundToTwo(prevScore - currScore)} points.`,
-      suggestedRemediation: 'Inspect skipped, unavailable, or degraded checks in current run.',
-      evidence: [],
-      isPreExisting: false,
-    });
-  }
-
-  return findings;
+  const affectedPackageLabel = affected.packages[0] ?? affected.dirs[0] ?? 'monorepo';
+  return detectPackageRegressions({ baseline, current, changedFiles, affectedPackageLabel });
 }
 
 function normalizePathList(items) {

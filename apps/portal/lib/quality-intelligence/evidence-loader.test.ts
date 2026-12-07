@@ -129,6 +129,45 @@ function buildRunRow(digest: string) {
   };
 }
 
+function buildAgentReportRow() {
+  return {
+    agentId: 'worker-qa',
+    agentName: 'Quality Evidence Worker',
+    taskId: 'TASK-QI-LOADER',
+    taskDescription: 'Verify evidence loader coverage',
+    startingCommitSha: COMMIT_START,
+    endingCommitSha: COMMIT_END,
+    filesCreated: [],
+    filesModified: ['apps/portal/lib/quality-intelligence/evidence-loader.ts'],
+    filesDeleted: [],
+    dependenciesAdded: [],
+    dependenciesRemoved: [],
+    featuresImplemented: ['Loader tests'],
+    testsCreated: ['evidence-loader.test.ts'],
+    testsExecuted: ['evidence-loader.test.ts'],
+    commandsExecuted: ['pnpm --filter portal test'],
+    commandResults: [
+      {
+        command: 'pnpm --filter portal test',
+        exitCode: 0,
+        durationMs: 900,
+        status: 'PASSED',
+        summary: 'Passed',
+      },
+    ],
+    knownDefects: [],
+    unresolvedIssues: [],
+    securityImpact: 'None',
+    databaseImpact: 'None',
+    integrationImpact: 'None',
+    performanceImpact: 'None',
+    documentationUpdates: [],
+    evidenceReferences: ['.ci-local/quality-intelligence/latest.json'],
+    state: 'IMPLEMENTATION_COMPLETE',
+    submittedAt: '2026-11-19T16:50:00+02:00',
+  };
+}
+
 function buildReportRow() {
   return {
     id: UUID_ROW,
@@ -145,42 +184,7 @@ function buildReportRow() {
     actual_changed_files: ['apps/portal/lib/quality-intelligence/evidence-loader.ts'],
     undeclared_files: [],
     missing_declared_files: [],
-    agent_report: {
-      agentId: 'worker-qa',
-      agentName: 'Quality Evidence Worker',
-      taskId: 'TASK-QI-LOADER',
-      taskDescription: 'Verify evidence loader coverage',
-      startingCommitSha: COMMIT_START,
-      endingCommitSha: COMMIT_END,
-      filesCreated: [],
-      filesModified: ['apps/portal/lib/quality-intelligence/evidence-loader.ts'],
-      filesDeleted: [],
-      dependenciesAdded: [],
-      dependenciesRemoved: [],
-      featuresImplemented: ['Loader tests'],
-      testsCreated: ['evidence-loader.test.ts'],
-      testsExecuted: ['evidence-loader.test.ts'],
-      commandsExecuted: ['pnpm --filter portal test'],
-      commandResults: [
-        {
-          command: 'pnpm --filter portal test',
-          exitCode: 0,
-          durationMs: 900,
-          status: 'PASSED',
-          summary: 'Passed',
-        },
-      ],
-      knownDefects: [],
-      unresolvedIssues: [],
-      securityImpact: 'None',
-      databaseImpact: 'None',
-      integrationImpact: 'None',
-      performanceImpact: 'None',
-      documentationUpdates: [],
-      evidenceReferences: ['.ci-local/quality-intelligence/latest.json'],
-      state: 'IMPLEMENTATION_COMPLETE',
-      submittedAt: '2026-11-19T16:50:00+02:00',
-    },
+    agent_report: buildAgentReportRow(),
     findings: [],
     evidence_run_id: UUID_RUN,
     verified_by: 'quality-intelligence-engine',
@@ -296,7 +300,7 @@ describe('loadQualityIntelligenceSnapshot', () => {
     expect(snapshot.source).toBe('supabase');
     expect(snapshot.runs).toHaveLength(1);
     expect(snapshot.latestRun?.runId).toBe(UUID_RUN);
-    expect(snapshot.latestRun?.checks[0]?.logExcerpt).toContain('Bearer [REDACTED]');
+    expect(snapshot.latestRun?.checks[0]?.logExcerpt).toContain('Bearer [REDACTED:BEARER_TOKEN]');
     expect(snapshot.latestRun?.checks[0]?.logExcerpt).not.toContain(
       'secret-token-should-redact-123456'
     );

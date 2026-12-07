@@ -113,25 +113,31 @@ describe('calculateQualityScore', () => {
     const testingCategory = breakdown.categoryScores.find(
       (c) => c.category === 'functional_testing'
     );
+    const architectureCategory = breakdown.categoryScores.find(
+      (c) => c.category === 'architecture'
+    );
     const missingCategory = breakdown.categoryScores.find((c) => c.category === 'performance');
 
     expect(securityCategory?.score).toBe(50);
+    expect(architectureCategory?.failed).toBe(1);
     expect(testingCategory?.score).toBe(0);
     expect(missingCategory?.score).toBe(0);
     expect(breakdown.overallScore).toBe(10); // only security: 50 * 0.20 = 10
-    expect(breakdown.confidencePct).toBe(25); // 1 verified / 4 total
+    expect(breakdown.confidencePct).toBe(25); // 1 executed / 4 total
     expect(breakdown.coveragePct).toBe(12.5); // 1 category with >=1 verified / 8
     expect(breakdown.securityRiskLevel).toBe('MEDIUM');
+    expect(breakdown.mandatoryFailures).toBe(1); // BLOCKED mandatory counts as failure
+    expect(breakdown.releaseBlocked).toBe(true);
   });
 
-  it('returns zero scores and HIGH security risk when no checks are provided', () => {
+  it('returns zero scores and blocks release when no checks are provided', () => {
     const breakdown = calculateQualityScore([]);
 
     expect(breakdown.overallScore).toBe(0);
     expect(breakdown.confidencePct).toBe(0);
     expect(breakdown.coveragePct).toBe(0);
-    expect(breakdown.securityRiskLevel).toBe('HIGH');
-    expect(breakdown.releaseBlocked).toBe(false);
+    expect(breakdown.securityRiskLevel).toBe('MEDIUM');
+    expect(breakdown.releaseBlocked).toBe(true);
   });
 
   it('blocks release on any failed security or mandatory check even when overallScore >= 90', () => {
@@ -170,10 +176,28 @@ describe('calculateQualityScore', () => {
     expect(breakdown.releaseBlocked).toBe(true);
   });
 
-  it('marks securityRiskLevel CRITICAL and releaseBlocked true on mandatory security failure', () => {
+  it('marks securityRiskLevel CRITICAL on a blocked critical security check', () => {
     const checks: readonly QualityCheckResult[] = [
       makeCheck({
-        checkId: 'sec-crit',
+        checkId: 'security-policy',
+        category: 'security',
+        scoringCategory: 'security',
+        status: 'BLOCKED',
+        mandatory: false,
+      }),
+    ];
+
+    const breakdown = calculateQualityScore(checks);
+
+    expect(breakdown.securityRiskLevel).toBe('CRITICAL');
+    expect(breakdown.mandatoryFailures).toBe(0);
+    expect(breakdown.releaseBlocked).toBe(true);
+  });
+
+  it('marks securityRiskLevel CRITICAL and counts a failed mandatory critical security check', () => {
+    const checks: readonly QualityCheckResult[] = [
+      makeCheck({
+        checkId: 'security-policy',
         category: 'security',
         scoringCategory: 'security',
         status: 'FAILED',

@@ -3,6 +3,7 @@
   "description": "Arch Intelligence — Operational mining intelligence engines: telemetry anomaly detection, predictive maintenance FMEA, production forecasting, shift handover synthesis, and grounded operations copilot",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {

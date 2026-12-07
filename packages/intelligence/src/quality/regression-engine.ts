@@ -10,228 +10,184 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 import type {
-  GateCategory,
   QualityCheckResult,
   QualityRunEvidence,
   RegressionFinding,
-  ScoringCategory,
   Severity,
 } from '@repo/contract';
 
-const DEFAULT_DURATION_REGRESSION_PCT = 35;
-const MIN_DURATION_REGRESSION_DELTA_MS = 2000;
-const CATEGORY_SCORE_DROP_THRESHOLD = 5;
-const OVERALL_SCORE_DROP_THRESHOLD = 3;
-const CRITICAL_OVERALL_SCORE_DROP = 10;
-const PERCENT_MULTIPLIER = 100;
+const SCORE_DROP_REGRESSION_THRESHOLD = 5;
+const ROUNDING_PRECISION = 100;
+const MAX_AFFECTED_FILES = 25;
 
 export interface DetectRegressionsOptions {
   readonly baseline: QualityRunEvidence | null;
   readonly current: QualityRunEvidence;
-  readonly durationRegressionPct?: number;
+  readonly changedFiles?: readonly string[];
+  readonly affectedPackageLabel?: string;
 }
 
-const SCORING_TO_GATE_CATEGORY: Readonly<Record<ScoringCategory, GateCategory>> = {
-  security: 'security',
-  functional_testing: 'testing',
-  architecture: 'architecture',
-  reliability: 'reliability',
-  performance: 'performance',
-  database_integrity: 'database',
-  accessibility_ux: 'ui_ux',
-  documentation_governance: 'agent_governance',
-};
-
-function resolveAffectedPackage(check: QualityCheckResult): string {
-  const filterMatch = /--filter\s+([^\s]+)/.exec(check.command);
-  if (filterMatch?.[1]) {
-    return filterMatch[1];
-  }
-  return check.owner;
+interface RegressionContext {
+  readonly affectedPackageLabel: string;
+  readonly affectedFiles: readonly string[];
 }
 
-function classifyFailureSeverity(check: QualityCheckResult): Severity {
-  if (check.category === 'security' || check.category === 'database' || check.mandatory) {
-    return 'CRITICAL';
-  }
-  return 'HIGH';
+function roundToTwo(value: number): number {
+  return Math.round(value * ROUNDING_PRECISION) / ROUNDING_PRECISION;
 }
 
-function classifyPreExistingSeverity(check: QualityCheckResult): Severity {
-  if (check.category === 'security' || check.category === 'database' || check.mandatory) {
-    return 'HIGH';
-  }
-  return 'MEDIUM';
+function isFailedStatus(status: string): boolean {
+  return status === 'FAILED' || status === 'BLOCKED';
 }
 
-function buildStatusRegression(
-  baselineCheck: QualityCheckResult,
-  currentCheck: QualityCheckResult
-): RegressionFinding | null {
-  if (baselineCheck.status === 'PASSED' && currentCheck.status === 'FAILED') {
-    return {
-      id: `regression:${currentCheck.checkId}`,
-      severity: classifyFailureSeverity(currentCheck),
-      category: currentCheck.category,
-      affectedPackage: resolveAffectedPackage(currentCheck),
-      affectedFiles: [],
-      previousResult: 'PASSED',
-      currentResult: 'FAILED',
-      difference: `Check "${currentCheck.name}" regressed from PASSED to FAILED (exitCode=${currentCheck.exitCode ?? 'null'}).`,
-      suggestedRemediation: `Run "${currentCheck.command}" locally, inspect the failing output, and fix the regression before merging.`,
-      evidence:
-        currentCheck.evidenceLinks.length > 0 ? currentCheck.evidenceLinks : [currentCheck.checkId],
-      isPreExisting: false,
-    };
-  }
-
-  if (baselineCheck.status === 'FAILED' && currentCheck.status === 'FAILED') {
-    return {
-      id: `pre-existing:${currentCheck.checkId}`,
-      severity: classifyPreExistingSeverity(currentCheck),
-      category: currentCheck.category,
-      affectedPackage: resolveAffectedPackage(currentCheck),
-      affectedFiles: [],
-      previousResult: 'FAILED',
-      currentResult: 'FAILED',
-      difference: `Pre-existing failure in "${currentCheck.name}" remains FAILED compared to baseline.`,
-      suggestedRemediation: `Track and remediate pre-existing failure in "${currentCheck.command}".`,
-      evidence:
-        currentCheck.evidenceLinks.length > 0 ? currentCheck.evidenceLinks : [currentCheck.checkId],
-      isPreExisting: true,
-    };
-  }
-
-  return null;
+function classifyNewSeverity(check: QualityCheckResult): Severity {
+  const criticalForSecurity =
+    check.scoringCategory === 'security' || check.scoringCategory === 'database_integrity';
+  return check.mandatory || criticalForSecurity ? 'CRITICAL' : 'HIGH';
 }
 
-function buildDurationRegression(options: {
-  readonly baselineCheck: QualityCheckResult;
-  readonly currentCheck: QualityCheckResult;
-  readonly thresholdPct: number;
-}): RegressionFinding | null {
-  const { baselineCheck, currentCheck, thresholdPct } = options;
-  if (baselineCheck.durationMs <= 0 || currentCheck.durationMs <= baselineCheck.durationMs) {
-    return null;
-  }
-
-  const deltaMs = currentCheck.durationMs - baselineCheck.durationMs;
-  const pctIncrease = (deltaMs / baselineCheck.durationMs) * PERCENT_MULTIPLIER;
-
-  if (pctIncrease <= thresholdPct || deltaMs <= MIN_DURATION_REGRESSION_DELTA_MS) {
-    return null;
-  }
-
+function buildNewRegression(
+  currentCheck: QualityCheckResult,
+  previousCheck: QualityCheckResult,
+  context: RegressionContext
+): RegressionFinding {
   return {
-    id: `duration-regression:${currentCheck.checkId}`,
-    severity: 'MEDIUM',
-    category: 'performance',
-    affectedPackage: resolveAffectedPackage(currentCheck),
-    affectedFiles: [],
-    previousResult: `${baselineCheck.durationMs}ms`,
-    currentResult: `${currentCheck.durationMs}ms`,
-    difference: `Duration of "${currentCheck.name}" increased by +${Math.round(pctIncrease)}% (+${Math.round(deltaMs)}ms).`,
-    suggestedRemediation: `Profile "${currentCheck.command}" for newly introduced slow steps or uncached work.`,
-    evidence:
-      currentCheck.evidenceLinks.length > 0 ? currentCheck.evidenceLinks : [currentCheck.checkId],
+    id: `reg-new-${currentCheck.checkId}`,
+    severity: classifyNewSeverity(currentCheck),
+    category: currentCheck.category,
+    affectedPackage: context.affectedPackageLabel,
+    affectedFiles: [...context.affectedFiles],
+    previousResult: `PASSED (exit ${previousCheck.exitCode ?? 0})`,
+    currentResult: `${currentCheck.status} (exit ${currentCheck.exitCode ?? 1})`,
+    difference: `Check '${currentCheck.name}' regressed from PASSED to ${currentCheck.status}.`,
+    suggestedRemediation: `Run '${currentCheck.command}' locally and fix reported failures.`,
+    evidence: currentCheck.evidenceLinks ?? [],
     isPreExisting: false,
   };
 }
 
-function detectScoreDropRegressions(
-  baseline: QualityRunEvidence,
-  current: QualityRunEvidence
-): readonly RegressionFinding[] {
-  const findings: RegressionFinding[] = [];
+function buildPreExistingRegression(
+  currentCheck: QualityCheckResult,
+  previousCheck: QualityCheckResult,
+  context: RegressionContext
+): RegressionFinding {
+  return {
+    id: `reg-pre-${currentCheck.checkId}`,
+    severity: 'MEDIUM',
+    category: currentCheck.category,
+    affectedPackage: context.affectedPackageLabel,
+    affectedFiles: [...context.affectedFiles],
+    previousResult: `${previousCheck.status} (exit ${previousCheck.exitCode ?? 1})`,
+    currentResult: `${currentCheck.status} (exit ${currentCheck.exitCode ?? 1})`,
+    difference: `Check '${currentCheck.name}' was already failing in baseline (${previousCheck.status}).`,
+    suggestedRemediation: `Track pre-existing failure for '${currentCheck.command}' separately from this change.`,
+    evidence: currentCheck.evidenceLinks ?? [],
+    isPreExisting: true,
+  };
+}
 
-  const overallDrop = baseline.score.overallScore - current.score.overallScore;
-  if (overallDrop >= OVERALL_SCORE_DROP_THRESHOLD) {
-    findings.push({
-      id: 'score-regression:overall',
-      severity: overallDrop >= CRITICAL_OVERALL_SCORE_DROP ? 'CRITICAL' : 'HIGH',
-      category: 'code_quality',
-      affectedPackage: current.repository,
-      affectedFiles: [],
-      previousResult: `${baseline.score.overallScore}`,
-      currentResult: `${current.score.overallScore}`,
-      difference: `Overall quality score dropped by ${overallDrop.toFixed(2)} points (${baseline.score.overallScore} -> ${current.score.overallScore}).`,
-      suggestedRemediation:
-        'Review newly failing or skipped checks contributing to the overall quality score decline.',
-      evidence: [baseline.runId, current.runId],
-      isPreExisting: false,
-    });
+function buildMissingBaselineRegression(
+  currentCheck: QualityCheckResult,
+  context: RegressionContext
+): RegressionFinding {
+  return {
+    id: `reg-new-${currentCheck.checkId}`,
+    severity: currentCheck.mandatory ? 'HIGH' : 'MEDIUM',
+    category: currentCheck.category,
+    affectedPackage: context.affectedPackageLabel,
+    affectedFiles: [...context.affectedFiles],
+    previousResult: 'NOT_PRESENT',
+    currentResult: `${currentCheck.status} (exit ${currentCheck.exitCode ?? 1})`,
+    difference: `Newly evaluated check '${currentCheck.name}' returned ${currentCheck.status}.`,
+    suggestedRemediation: `Run '${currentCheck.command}' and resolve the failure.`,
+    evidence: currentCheck.evidenceLinks ?? [],
+    isPreExisting: false,
+  };
+}
+
+function classifyStatusFinding(
+  currentCheck: QualityCheckResult,
+  previousCheck: QualityCheckResult | undefined,
+  context: RegressionContext
+): RegressionFinding | null {
+  if (previousCheck?.status === 'PASSED') {
+    return buildNewRegression(currentCheck, previousCheck, context);
+  }
+  if (previousCheck && isFailedStatus(previousCheck.status)) {
+    return buildPreExistingRegression(currentCheck, previousCheck, context);
+  }
+  if (!previousCheck) {
+    return buildMissingBaselineRegression(currentCheck, context);
+  }
+  return null;
+}
+
+function buildScoreDropFinding(
+  previousScore: number,
+  currentScore: number,
+  context: RegressionContext
+): RegressionFinding | null {
+  if (previousScore - currentScore < SCORE_DROP_REGRESSION_THRESHOLD) {
+    return null;
+  }
+  return {
+    id: 'reg-score-drop',
+    severity: 'HIGH',
+    category: 'code_quality',
+    affectedPackage: context.affectedPackageLabel,
+    affectedFiles: [...context.affectedFiles],
+    previousResult: `overallScore=${previousScore}`,
+    currentResult: `overallScore=${currentScore}`,
+    difference: `Composite quality score dropped by ${roundToTwo(previousScore - currentScore)} points.`,
+    suggestedRemediation: 'Inspect skipped, unavailable, or degraded checks in current run.',
+    evidence: [],
+    isPreExisting: false,
+  };
+}
+
+/**
+ * Compares current run evidence against a baseline run and classifies new versus
+ * pre-existing failures. Workspace topology attribution (which package a changed
+ * file set belongs to) is supplied by the caller through `affectedPackageLabel`.
+ */
+export function detectRegressions(options: DetectRegressionsOptions): readonly RegressionFinding[] {
+  const { baseline, current, changedFiles = [], affectedPackageLabel = 'monorepo' } = options;
+
+  if (!baseline || !current) {
+    return [];
   }
 
-  const currentByCategory = new Map(
-    current.score.categoryScores.map((score) => [score.category, score])
-  );
+  const context: RegressionContext = {
+    affectedPackageLabel,
+    affectedFiles: changedFiles.slice(0, MAX_AFFECTED_FILES),
+  };
+  const baselineByCheckId = new Map((baseline.checks ?? []).map((check) => [check.checkId, check]));
+  const findings: RegressionFinding[] = [];
 
-  for (const baseCategory of baseline.score.categoryScores) {
-    const currCategory = currentByCategory.get(baseCategory.category);
-    if (!currCategory) {
+  for (const currentCheck of current.checks ?? []) {
+    if (!isFailedStatus(currentCheck.status)) {
       continue;
     }
+    const finding = classifyStatusFinding(
+      currentCheck,
+      baselineByCheckId.get(currentCheck.checkId),
+      context
+    );
+    if (finding) {
+      findings.push(finding);
+    }
+  }
 
-    const categoryDrop = baseCategory.score - currCategory.score;
-    if (categoryDrop >= CATEGORY_SCORE_DROP_THRESHOLD) {
-      const severity: Severity =
-        baseCategory.category === 'security' || baseCategory.category === 'database_integrity'
-          ? 'CRITICAL'
-          : 'HIGH';
-      findings.push({
-        id: `score-regression:${baseCategory.category}`,
-        severity,
-        category: SCORING_TO_GATE_CATEGORY[baseCategory.category],
-        affectedPackage: current.repository,
-        affectedFiles: [],
-        previousResult: `${baseCategory.score}`,
-        currentResult: `${currCategory.score}`,
-        difference: `Category "${baseCategory.category}" score dropped by ${categoryDrop.toFixed(2)} points (${baseCategory.score} -> ${currCategory.score}).`,
-        suggestedRemediation: `Restore verification coverage and passing checks in category "${baseCategory.category}".`,
-        evidence: [baseline.runId, current.runId],
-        isPreExisting: false,
-      });
+  if (findings.length === 0) {
+    const scoreDrop = buildScoreDropFinding(
+      baseline.score?.overallScore ?? 0,
+      current.score?.overallScore ?? 0,
+      context
+    );
+    if (scoreDrop) {
+      findings.push(scoreDrop);
     }
   }
 
   return findings;
-}
-
-/**
- * Compares the current quality verification run against a baseline run to
- * separate newly introduced regressions from pre-existing failures.
- */
-export function detectRegressions(options: DetectRegressionsOptions): readonly RegressionFinding[] {
-  const { baseline, current, durationRegressionPct = DEFAULT_DURATION_REGRESSION_PCT } = options;
-
-  if (baseline === null) {
-    return [];
-  }
-
-  const baselineByCheckId = new Map(baseline.checks.map((check) => [check.checkId, check]));
-  const findings: RegressionFinding[] = [];
-
-  for (const currentCheck of current.checks) {
-    const baselineCheck = baselineByCheckId.get(currentCheck.checkId);
-    if (!baselineCheck) {
-      continue;
-    }
-
-    const statusFinding = buildStatusRegression(baselineCheck, currentCheck);
-    if (statusFinding) {
-      findings.push(statusFinding);
-    }
-
-    const durationFinding = buildDurationRegression({
-      baselineCheck,
-      currentCheck,
-      thresholdPct: durationRegressionPct,
-    });
-    if (durationFinding) {
-      findings.push(durationFinding);
-    }
-  }
-
-  const scoreDropFindings = detectScoreDropRegressions(baseline, current);
-  return [...findings, ...scoreDropFindings];
 }

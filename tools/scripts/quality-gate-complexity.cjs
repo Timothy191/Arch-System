@@ -146,6 +146,63 @@ function countDecisionPoints(code) {
   return count;
 }
 
+function stripComments(source) {
+  const chars = source.split('');
+  let inString = false;
+  let stringChar = '';
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const next = chars[i + 1];
+
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      else chars[i] = ' ';
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        chars[i] = ' ';
+        chars[i + 1] = ' ';
+        i += 1;
+        inBlockComment = false;
+      } else if (ch !== '\n') {
+        chars[i] = ' ';
+      }
+      continue;
+    }
+    if (inString) {
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === stringChar) inString = false;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      inString = true;
+      stringChar = ch;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      chars[i] = ' ';
+      chars[i + 1] = ' ';
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      chars[i] = ' ';
+      chars[i + 1] = ' ';
+      i += 1;
+    }
+  }
+  return chars.join('');
+}
+
 function analyzeFile(filePath) {
   const fullPath = path.join(ROOT, filePath);
   let code;
@@ -158,7 +215,9 @@ function analyzeFile(filePath) {
   const violations = [];
   const functions = [];
 
-  const codeNoComments = code.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  // Length-preserving strip keeps comment text out of brace matching without
+  // shifting offsets or mangling string literals that contain `//` (URLs, DSNs).
+  const codeNoComments = stripComments(code);
 
   const fnRegex =
     /(?:^|\n|\s)(?:(?:async\s+)?(?:function\s+([\w$]+))|(?:(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>)|(?:([\w$]+)\s*\([^)]*\)\s*\{))/g;

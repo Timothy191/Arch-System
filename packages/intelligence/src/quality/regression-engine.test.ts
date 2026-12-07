@@ -85,7 +85,7 @@ describe('detectRegressions', () => {
     expect(detectRegressions({ baseline: null, current })).toEqual([]);
   });
 
-  it('flags PASSED -> FAILED as a new regression with CRITICAL severity for mandatory/security checks', () => {
+  it('flags PASSED -> FAILED as a new regression with package and file attribution', () => {
     const baseline = makeEvidence({
       runId: '00000000-0000-4000-8000-000000000001',
       commitSha: SAMPLE_SHA_BASE,
@@ -127,13 +127,21 @@ describe('detectRegressions', () => {
       ],
     });
 
-    const findings = detectRegressions({ baseline, current });
-    const dbRegression = findings.find((f) => f.id === 'regression:db-tests');
-    const knipRegression = findings.find((f) => f.id === 'regression:knip');
+    const findings = detectRegressions({
+      baseline,
+      current,
+      changedFiles: ['packages/database/src/client.ts'],
+      affectedPackageLabel: '@repo/database',
+    });
+    const dbRegression = findings.find((f) => f.id === 'reg-new-db-tests');
+    const knipRegression = findings.find((f) => f.id === 'reg-new-knip');
 
     expect(dbRegression?.isPreExisting).toBe(false);
     expect(dbRegression?.severity).toBe('CRITICAL');
     expect(dbRegression?.affectedPackage).toBe('@repo/database');
+    expect(dbRegression?.affectedFiles).toEqual(['packages/database/src/client.ts']);
+    expect(dbRegression?.previousResult).toContain('PASSED');
+    expect(dbRegression?.currentResult).toContain('FAILED');
     expect(knipRegression?.isPreExisting).toBe(false);
     expect(knipRegression?.severity).toBe('HIGH');
   });
@@ -153,57 +161,95 @@ describe('detectRegressions', () => {
     const findings = detectRegressions({ baseline, current });
 
     expect(findings.length).toBe(1);
+    expect(findings[0]?.id).toBe('reg-pre-legacy-lint');
+    expect(findings[0]?.severity).toBe('MEDIUM');
     expect(findings[0]?.isPreExisting).toBe(true);
-    expect(findings[0]?.previousResult).toBe('FAILED');
-    expect(findings[0]?.currentResult).toBe('FAILED');
+    expect(findings[0]?.previousResult).toContain('FAILED');
+    expect(findings[0]?.currentResult).toContain('FAILED');
   });
 
-  it('detects significant duration and score-drop regressions', () => {
+  it('classifies newly evaluated failures as new with mandatory-dependent severity', () => {
+    const baseline = makeEvidence({
+      runId: '00000000-0000-4000-8000-000000000001',
+      commitSha: SAMPLE_SHA_BASE,
+      checks: [],
+    });
+    const current = makeEvidence({
+      runId: '00000000-0000-4000-8000-000000000002',
+      commitSha: SAMPLE_SHA_CURR,
+      checks: [
+        makeCheck({ checkId: 'mandatory-new', status: 'FAILED', mandatory: true }),
+        makeCheck({ checkId: 'optional-new', status: 'FAILED', mandatory: false }),
+      ],
+    });
+
+    const findings = detectRegressions({ baseline, current });
+    const mandatory = findings.find((f) => f.id === 'reg-new-mandatory-new');
+    const optional = findings.find((f) => f.id === 'reg-new-optional-new');
+
+    expect(mandatory?.severity).toBe('HIGH');
+    expect(mandatory?.previousResult).toBe('NOT_PRESENT');
+    expect(optional?.severity).toBe('MEDIUM');
+  });
+
+  it('ignores checks that are skipped or unavailable in the current run', () => {
+    const baseline = makeEvidence({
+      runId: '00000000-0000-4000-8000-000000000001',
+      commitSha: SAMPLE_SHA_BASE,
+      checks: [makeCheck({ checkId: 'unit-tests', status: 'PASSED' })],
+    });
+    const current = makeEvidence({
+      runId: '00000000-0000-4000-8000-000000000002',
+      commitSha: SAMPLE_SHA_CURR,
+      checks: [makeCheck({ checkId: 'unit-tests', status: 'SKIPPED' })],
+    });
+
+    const findings = detectRegressions({ baseline, current });
+
+    expect(findings.some((f) => f.id !== 'reg-score-drop')).toBe(false);
+  });
+
+  it('reports a composite score drop only when no status findings exist', () => {
     const baseline = makeEvidence({
       runId: '00000000-0000-4000-8000-000000000001',
       commitSha: SAMPLE_SHA_BASE,
       checks: [
-        makeCheck({
-          checkId: 'build-portal',
-          category: 'performance',
-          scoringCategory: 'performance',
-          durationMs: 4000,
-          status: 'PASSED',
-        }),
-        makeCheck({
-          checkId: 'unit-tests',
-          category: 'testing',
-          scoringCategory: 'functional_testing',
-          durationMs: 1000,
-          status: 'PASSED',
-        }),
+        makeCheck({ checkId: 'lint', status: 'PASSED' }),
+        makeCheck({ checkId: 'test', status: 'PASSED' }),
       ],
     });
     const current = makeEvidence({
       runId: '00000000-0000-4000-8000-000000000002',
       commitSha: SAMPLE_SHA_CURR,
       checks: [
-        makeCheck({
-          checkId: 'build-portal',
-          category: 'performance',
-          scoringCategory: 'performance',
-          durationMs: 8500,
-          status: 'PASSED',
-        }),
-        makeCheck({
-          checkId: 'unit-tests',
-          category: 'testing',
-          scoringCategory: 'functional_testing',
-          durationMs: 1100,
-          status: 'SKIPPED',
-        }),
+        makeCheck({ checkId: 'lint', status: 'SKIPPED' }),
+        makeCheck({ checkId: 'test', status: 'PASSED' }),
       ],
     });
 
     const findings = detectRegressions({ baseline, current });
+    const scoreDrop = findings.find((f) => f.id === 'reg-score-drop');
 
-    expect(findings.some((f) => f.id === 'duration-regression:build-portal')).toBe(true);
-    expect(findings.some((f) => f.id === 'score-regression:overall')).toBe(true);
-    expect(findings.some((f) => f.id === 'score-regression:functional_testing')).toBe(true);
+    expect(scoreDrop).toBeDefined();
+    expect(scoreDrop?.severity).toBe('HIGH');
+    expect(scoreDrop?.category).toBe('code_quality');
+  });
+
+  it('suppresses the score-drop finding when a status regression already exists', () => {
+    const baseline = makeEvidence({
+      runId: '00000000-0000-4000-8000-000000000001',
+      commitSha: SAMPLE_SHA_BASE,
+      checks: [makeCheck({ checkId: 'db', status: 'PASSED' })],
+    });
+    const current = makeEvidence({
+      runId: '00000000-0000-4000-8000-000000000002',
+      commitSha: SAMPLE_SHA_CURR,
+      checks: [makeCheck({ checkId: 'db', status: 'FAILED' })],
+    });
+
+    const findings = detectRegressions({ baseline, current });
+
+    expect(findings.some((f) => f.id === 'reg-score-drop')).toBe(false);
+    expect(findings.some((f) => f.id === 'reg-new-db')).toBe(true);
   });
 });

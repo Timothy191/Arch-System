@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Auto-sync graphify knowledge graph incrementally after merge without blocking git.
-# Also runs QG-3 pre-merge quality gate to enforce review/compliance/contract drift criteria.
+# Then runs QG-3 (review/compliance/contract drift) synchronously and propagates
+# its exit code. The hook runs under `sh -e`, so POSIX redirections only.
 
 [ "${CI:-}" = "true" ] && exit 0
 
@@ -9,22 +10,14 @@ if command -v graphify >/dev/null 2>&1; then
   GRAPHIFY_BIN="$(command -v graphify)"
 elif [ -x "/home/tim/.local/bin/graphify" ]; then
   GRAPHIFY_BIN="/home/tim/.local/bin/graphify"
-else
-  exit 0
 fi
 
-# Run graphify sync in background
-(nohup "$GRAPHIFY_BIN" update . >/dev/null 2>&1 &)
+if [ -n "$GRAPHIFY_BIN" ]; then
+  (nohup "$GRAPHIFY_BIN" update . >/dev/null 2>&1 &)
+fi
 
 # QG-3: Pre-merge quality gate — enforce policy boundaries, contract drift, migration integrity,
-# blast-radius analysis, and PR impact criteria
-QG3_RESULT=0
-if command -v node >/dev/null 2>&1; then
-  QG3_RESULT=$(node tools/scripts/quality-gate-pr-impact.cjs --base main --head HEAD &>/dev/null; echo $?)
-fi
-
-# Wait for QG-3 to finish (max 120s)
-timeout 120 bash -c "while [ -n \"$(pgrep -f 'quality-gate-pr-impact' 2>/dev/null)\" ]; do sleep 1; done" 2>/dev/null || true
-
-# Exit with QG-3 result code (non-zero fails the post-merge gate)
-exit $QG3_RESULT
+# blast-radius analysis, and PR impact criteria. Runs synchronously so the
+# hook's exit code is the gate's real result.
+node tools/scripts/quality-gate-pr-impact.cjs --base main --head HEAD >/dev/null 2>&1
+exit $?
