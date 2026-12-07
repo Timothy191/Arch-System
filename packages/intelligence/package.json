@@ -11,8 +11,7 @@
   },
   "brand": "Arch Intelligence",
   "dependencies": {
-    "@repo/contract": "1.0.0",
-    "@repo/errors": "1.0.0"
+    "@repo/contract": "1.0.0"
   },
   "devDependencies": {
     "@repo/typescript-config": "*",

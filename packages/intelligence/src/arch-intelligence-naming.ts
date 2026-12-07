@@ -56,7 +56,7 @@ export const archIntelligenceBrandingSchema: ArchIntelligenceBranding = {
   package: {
     name: '@repo/intelligence',
     repository: 'Arch-System',
-    documentation: 'packages/intelligence/README.md',
+    documentation: 'README.md',
   },
 };
 

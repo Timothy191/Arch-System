@@ -144,6 +144,21 @@ describe('ShiftIntelligenceEngine', () => {
     expect(brief.reconciliationStatus).toBe('moderate');
     expect(brief.priorityActions.length).toBeGreaterThanOrEqual(2);
   });
+
+  it('clamps out-of-range completeness to the 0-100 contract bounds', async () => {
+    const brief = await synthesizeShiftHandoverBrief({
+      shiftDate: '2026-11-14',
+      shiftType: 'day',
+      completenessPct: 118,
+      reconciliationDriftPct: 0,
+      predictions: [],
+      anomalies: [],
+      delays: [],
+    });
+
+    expect(brief.completenessPct).toBe(100);
+    expect(brief.priorityActions[0]).toContain('nominal');
+  });
 });
 
 describe('OperationsCopilotEngine', () => {

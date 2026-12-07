@@ -980,9 +980,6 @@ importers:
       '@repo/contract':
         specifier: 1.0.0
         version: link:../contract
-      '@repo/errors':
-        specifier: 1.0.0
-        version: link:../errors
     devDependencies:
       '@repo/typescript-config':
         specifier: '*'

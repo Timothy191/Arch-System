@@ -461,7 +461,7 @@ export const QUALITY_GATE_REGISTRY: readonly QualityGateDefinition[] = [
   },
   {
     checkId: 'verify-27-gates',
-    name: '28-Gate Agent Verification Runner',
+    name: 'Agent Verification Gate Runner',
     category: 'agent_governance',
     scoringCategory: 'documentation_governance',
     owner: 'agent-governance',

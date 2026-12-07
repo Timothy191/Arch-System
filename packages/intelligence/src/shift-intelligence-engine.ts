@@ -109,8 +109,12 @@ export async function synthesizeShiftHandoverBrief(
     .sort((left, right) => right.totalMinutes - left.totalMinutes)
     .slice(0, TOP_DELAY_LIMIT);
 
+  const completenessPct = Number.isFinite(options.completenessPct)
+    ? Math.max(0, Math.min(100, options.completenessPct))
+    : 0;
+
   const priorityActions = buildPriorityActions({
-    completenessPct: options.completenessPct,
+    completenessPct,
     reconciliationStatus,
     highRiskPredictions,
     criticalAnomalies,
@@ -118,7 +122,7 @@ export async function synthesizeShiftHandoverBrief(
   });
 
   const deterministicNarrative = [
-    `Shift ${options.shiftDate} (${options.shiftType.toUpperCase()}) closed at ${options.completenessPct.toFixed(0)}% completeness.`,
+    `Shift ${options.shiftDate} (${options.shiftType.toUpperCase()}) closed at ${completenessPct.toFixed(0)}% completeness.`,
     `Reconciliation drift is ${options.reconciliationDriftPct.toFixed(1)}% (${reconciliationStatus}).`,
     `${highRiskPredictions.length} high/critical risk machine(s) and ${options.anomalies.length} telemetry anomaly alert(s) detected.`,
     `Top priority: ${priorityActions[0] ?? 'None'}`,
@@ -127,7 +131,7 @@ export async function synthesizeShiftHandoverBrief(
   const baseBrief: ShiftHandoverBrief = {
     shiftDate: options.shiftDate,
     shiftType: options.shiftType,
-    completenessPct: Number(options.completenessPct.toFixed(1)),
+    completenessPct: Number(completenessPct.toFixed(1)),
     reconciliationDriftPct: Number(options.reconciliationDriftPct.toFixed(2)),
     reconciliationStatus,
     highRiskMachineCount: highRiskPredictions.length,
