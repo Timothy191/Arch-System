@@ -368,3 +368,18 @@ AGENTS.local.md
 # Paradev per-workspace state (generated / personal)
 .paradev/ports.env
 .paradev/config.local.toml
+
+# C66 scanner WIP — build outputs, signing material, and redistributables never enter git.
+# (`build` above already covers android/**/build; these are the remainders.)
+android/.gradle/
+android/local.properties
+android/keystore.properties
+android/*.jks
+android/*.keystore
+*.apk
+*.apks
+*.aab
+
+# Machine-local agent tooling state (never commit)
+.mercury/
+.jarvisignore
