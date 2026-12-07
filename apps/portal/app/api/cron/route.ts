@@ -61,6 +61,12 @@ export const REGISTERED_VERCEL_CRONS: readonly CronScheduleDescriptor[] = [
     schedule: '*/15 * * * *',
     description: 'Quarter-hourly uptime probe, SLO budget evaluation, and slo_metrics snapshot',
   },
+  {
+    path: '/api/cron/closeout-reports',
+    schedule: '*/5 * * * *',
+    description:
+      'Five-minute drain of outbox-queued shift closeout PDF reports when Inngest is unavailable',
+  },
 ] as const;
 
 export async function GET(req: Request): Promise<NextResponse> {
@@ -71,20 +77,33 @@ export async function GET(req: Request): Promise<NextResponse> {
   }
 
   const executedAtIso = new Date().toISOString();
-  recordJobExecution('cron.heartbeat', 0, true);
 
-  logger.info(
-    {
+  try {
+    recordJobExecution('cron.heartbeat', 0, true);
+
+    logger.info(
+      {
+        executedAt: executedAtIso,
+        registeredJobsCount: REGISTERED_VERCEL_CRONS.length,
+      },
+      'Vercel Cron heartbeat executed successfully'
+    );
+
+    return NextResponse.json({
+      ok: true,
+      status: 'healthy',
       executedAt: executedAtIso,
-      registeredJobsCount: REGISTERED_VERCEL_CRONS.length,
-    },
-    'Vercel Cron heartbeat executed successfully'
-  );
-
-  return NextResponse.json({
-    ok: true,
-    status: 'healthy',
-    executedAt: executedAtIso,
-    jobs: REGISTERED_VERCEL_CRONS,
-  });
+      jobs: REGISTERED_VERCEL_CRONS,
+    });
+  } catch (error) {
+    recordJobExecution('cron.heartbeat', 0, false);
+    logger.error(
+      {
+        event: 'cron_heartbeat_failed',
+        err: error instanceof Error ? error.message : String(error),
+      },
+      'Vercel Cron heartbeat failed'
+    );
+    return NextResponse.json({ ok: false, status: 'error' }, { status: 500 });
+  }
 }

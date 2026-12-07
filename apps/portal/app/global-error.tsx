@@ -30,6 +30,21 @@ export default function GlobalError({
       // eslint-disable-next-line no-console
       console.error('Global error:', error);
     }
+    // Persist root-layout crashes to public.system_logs; code-split so the
+    // minimal error shell stays small even when CSS/chunks failed to load.
+    import('@/lib/logging/client-log-reporter')
+      .then(({ reportClientLog }) =>
+        reportClientLog({
+          level: 'error',
+          source: 'client',
+          category: 'global-error',
+          message: error.message,
+          stack: error.stack,
+          context: { digest: error.digest },
+          url: typeof window === 'undefined' ? undefined : window.location.pathname,
+        })
+      )
+      .catch(() => {});
   }, [error]);
 
   return (

@@ -42,13 +42,17 @@ jest.mock('@/lib/observability/tracing', () => ({
   addEvent: jest.fn(),
 }));
 
-jest.mock('@repo/utils/inngest', () => ({
-  inngest: { send: jest.fn() },
-  shiftCloseoutReportEvent: 'reports/shift-closeout',
+const mockEnqueueShiftCloseoutReport = jest.fn().mockResolvedValue('outbox');
+jest.mock('@/lib/jobs/closeout-report-queue', () => ({
+  enqueueShiftCloseoutReport: (...args: unknown[]) => mockEnqueueShiftCloseoutReport(...args),
 }));
 
 jest.mock('@/lib/errors/error-logger', () => ({
   logError: jest.fn((e) => console.log(e)),
+}));
+
+jest.mock('@repo/logger/server', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
 const mockSupabase = {
@@ -197,6 +201,7 @@ describe('POST /api/control-room/shift-closeout', () => {
 
     expect(res.status).toBe(200);
     expect(json).toEqual({ id: 'report-new', status: 'closed' });
+    expect(mockEnqueueShiftCloseoutReport).toHaveBeenCalledWith('report-new');
   });
 
   it('returns a retryable response for SMR failures and reuses mutation IDs on retry', async () => {

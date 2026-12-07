@@ -15,7 +15,9 @@ The Arch-System operational alert trigger system validates operational events ag
 | Variable       | Required                | Default               | Purpose                                                                                      |
 | :------------- | :---------------------- | :-------------------- | :------------------------------------------------------------------------------------------- |
 | `NOVU_API_KEY` | Yes (for live dispatch) | —                     | Novu secret key (`@novu/node`). When absent, triggers return `skipped_unconfigured` cleanly. |
-| `NOVU_API_URL` | No                      | `https://api.novu.co` | Optional backend URL override passed to `Novu` client constructor.                           |
+| `NOVU_API_URL` | No                      | `https://api.novu.co` | Optional backend URL override (`https://api.eu.novu.co` for EU-region organizations).        |
+
+Every workflow ID in the routing table must exist **and be published** in the environment the key belongs to. Novu rejects triggers for unpublished workflows with HTTP 422; `@novu/node@2` treats 422 as retryable, so an unpublished workflow surfaces as a repeating `delivery_error` rather than a one-off failure. Transport errors include the sanitized status and response body in the `APIError` message.
 
 ## Supported Event Types, Routing & Trigger Conditions
 

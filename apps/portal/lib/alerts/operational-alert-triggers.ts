@@ -281,67 +281,60 @@ export function evaluateOperationalAlertTrigger(event: OperationalAlertEvent): {
 }
 
 /**
- * Validates an operational event against `@repo/contract`, evaluates trigger conditions
- * and cooldown deduplication, and dispatches the alert through `@repo/utils/novu`.
+ * Durable fallback for alerts Novu could not deliver: writes a system_logs row
+ * so operators still see the alert in the admin console. Best-effort only.
  */
-export async function triggerOperationalAlertWorkflow(
-  options: TriggerOperationalAlertOptions
-): Promise<OperationalAlertDispatchResult> {
-  const parsed = operationalAlertEventSchema.safeParse(options.event);
-  if (!parsed.success) {
-    const errorMessage = parsed.error.issues[0]?.message ?? 'Invalid operational alert event';
-    logger.warn({
-      event: 'operational_alert_validation_failed',
-      eventType: (options.event as { eventType?: string } | undefined)?.eventType,
-      error: errorMessage,
+async function persistUndeliveredAlert(
+  level: 'warn' | 'error',
+  message: string,
+  context: Record<string, unknown>
+): Promise<void> {
+  try {
+    const { recordSystemLog } = await import('@/lib/logging/system-logs');
+    await recordSystemLog({
+      level,
+      source: 'server',
+      category: 'operational-alert-delivery',
+      message,
+      context,
     });
-    return {
-      status: 'validation_error',
-      eventType: (options.event as { eventType?: string } | undefined)?.eventType,
-      errorMessage,
-    };
+  } catch {
+    // Persistence is best-effort; alert dispatch has already degraded.
   }
+}
 
-  const validEvent = parsed.data;
-  const { route, evaluation, subscriberId } = evaluateOperationalAlertTrigger(validEvent);
+type AlertRoute = ReturnType<typeof evaluateOperationalAlertTrigger>['route'];
+type AlertEvaluation = ReturnType<typeof evaluateOperationalAlertTrigger>['evaluation'];
 
-  if (!evaluation.shouldTrigger) {
-    return {
-      status: 'suppressed',
-      eventType: validEvent.eventType,
-      reason: 'condition_not_met',
-      dedupeKey: evaluation.dedupeKey,
-    };
-  }
+function validationFailureResult(
+  event: unknown,
+  issueMessage: string | undefined
+): OperationalAlertDispatchResult {
+  const errorMessage = issueMessage ?? 'Invalid operational alert event';
+  const eventType = (event as { eventType?: string } | undefined)?.eventType;
+  logger.warn({
+    event: 'operational_alert_validation_failed',
+    eventType,
+    error: errorMessage,
+  });
+  return { status: 'validation_error', eventType, errorMessage };
+}
 
-  const nowMs = options.nowMs ?? Date.now();
-  if (
-    !options.bypassCooldown &&
-    isCooldownActive({
-      dedupeKey: evaluation.dedupeKey,
-      cooldownMs: route.cooldownMs,
-      nowMs,
-    })
-  ) {
-    return {
-      status: 'suppressed',
-      eventType: validEvent.eventType,
-      reason: 'cooldown_active',
-      dedupeKey: evaluation.dedupeKey,
-    };
-  }
+function suppressedResult(
+  eventType: OperationalAlertEvent['eventType'],
+  reason: 'condition_not_met' | 'cooldown_active',
+  dedupeKey: string
+): OperationalAlertDispatchResult {
+  return { status: 'suppressed', eventType, reason, dedupeKey };
+}
 
-  if (!process.env.NOVU_API_KEY?.trim()) {
-    return {
-      status: 'skipped_unconfigured',
-      eventType: validEvent.eventType,
-      workflowId: route.workflowId,
-      subscriberId,
-      dedupeKey: evaluation.dedupeKey,
-    };
-  }
-
-  const enrichedPayload: Record<string, unknown> = {
+function buildEnrichedPayload(
+  validEvent: OperationalAlertEvent,
+  route: AlertRoute,
+  evaluation: AlertEvaluation,
+  nowMs: number
+): Record<string, unknown> {
+  return {
     ...evaluation.payload,
     eventType: validEvent.eventType,
     source: validEvent.source,
@@ -350,18 +343,35 @@ export async function triggerOperationalAlertWorkflow(
     dedupeKey: evaluation.dedupeKey,
     triggeredAt: new Date(nowMs).toISOString(),
   };
+}
 
+type AlertBaseContext = {
+  readonly eventType: OperationalAlertEvent['eventType'];
+  readonly workflowId: AlertRoute['workflowId'];
+  readonly subscriberId: string;
+  readonly dedupeKey: string;
+  readonly severity: AlertEvaluation['severity'];
+};
+
+async function deliverAlert(
+  validEvent: OperationalAlertEvent,
+  route: AlertRoute,
+  evaluation: AlertEvaluation,
+  subscriberId: string,
+  nowMs: number,
+  baseContext: AlertBaseContext
+): Promise<OperationalAlertDispatchResult> {
   try {
     const { sendOperationalAlert } = await import('@repo/utils/novu');
-    const receipt = await sendOperationalAlert(subscriberId, route.workflowId, enrichedPayload);
+    const receipt = await sendOperationalAlert(
+      subscriberId,
+      route.workflowId,
+      buildEnrichedPayload(validEvent, route, evaluation, nowMs)
+    );
     recordCooldownTimestamp(evaluation.dedupeKey, nowMs);
     logger.info({
       event: 'operational_alert_triggered',
-      eventType: validEvent.eventType,
-      workflowId: route.workflowId,
-      subscriberId,
-      dedupeKey: evaluation.dedupeKey,
-      severity: evaluation.severity,
+      ...baseContext,
       transactionId: receipt?.transactionId,
     });
 
@@ -377,12 +387,14 @@ export async function triggerOperationalAlertWorkflow(
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.warn({
       event: 'operational_alert_delivery_failed',
-      eventType: validEvent.eventType,
-      workflowId: route.workflowId,
-      subscriberId,
-      dedupeKey: evaluation.dedupeKey,
+      ...baseContext,
       error: errorMessage,
     });
+    await persistUndeliveredAlert(
+      'error',
+      `Operational alert delivery failed: ${errorMessage}`,
+      baseContext
+    );
     return {
       status: 'delivery_error',
       eventType: validEvent.eventType,
@@ -392,4 +404,72 @@ export async function triggerOperationalAlertWorkflow(
       errorMessage,
     };
   }
+}
+
+async function dispatchAlert(
+  validEvent: OperationalAlertEvent,
+  route: AlertRoute,
+  evaluation: AlertEvaluation,
+  subscriberId: string,
+  nowMs: number
+): Promise<OperationalAlertDispatchResult> {
+  const baseContext: AlertBaseContext = {
+    eventType: validEvent.eventType,
+    workflowId: route.workflowId,
+    subscriberId,
+    dedupeKey: evaluation.dedupeKey,
+    severity: evaluation.severity,
+  };
+
+  if (!process.env.NOVU_API_KEY?.trim()) {
+    await persistUndeliveredAlert(
+      'warn',
+      'Operational alert skipped: NOVU_API_KEY is not configured',
+      baseContext
+    );
+    return {
+      status: 'skipped_unconfigured',
+      eventType: validEvent.eventType,
+      workflowId: route.workflowId,
+      subscriberId,
+      dedupeKey: evaluation.dedupeKey,
+    };
+  }
+
+  return deliverAlert(validEvent, route, evaluation, subscriberId, nowMs, baseContext);
+}
+
+/**
+ * Validates an operational event against `@repo/contract`, evaluates trigger conditions
+ * and cooldown deduplication, and dispatches the alert through `@repo/utils/novu`.
+ */
+export async function triggerOperationalAlertWorkflow(
+  options: TriggerOperationalAlertOptions
+): Promise<OperationalAlertDispatchResult> {
+  const parsed = operationalAlertEventSchema.safeParse(options.event);
+  if (!parsed.success) {
+    return validationFailureResult(options.event, parsed.error.issues[0]?.message);
+  }
+
+  const validEvent = parsed.data;
+  const { route, evaluation, subscriberId } = evaluateOperationalAlertTrigger(validEvent);
+
+  if (!evaluation.shouldTrigger) {
+    return suppressedResult(validEvent.eventType, 'condition_not_met', evaluation.dedupeKey);
+  }
+
+  const nowMs = options.nowMs ?? Date.now();
+  const coolingDown =
+    !options.bypassCooldown &&
+    isCooldownActive({
+      dedupeKey: evaluation.dedupeKey,
+      cooldownMs: route.cooldownMs,
+      nowMs,
+    });
+
+  if (coolingDown) {
+    return suppressedResult(validEvent.eventType, 'cooldown_active', evaluation.dedupeKey);
+  }
+
+  return dispatchAlert(validEvent, route, evaluation, subscriberId, nowMs);
 }

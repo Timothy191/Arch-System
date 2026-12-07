@@ -51,6 +51,33 @@ describe('app/api/inngest/route', () => {
       expect(response).toBeDefined();
       expect(typeof response.status).toBe('number');
     });
+
+    it('returns an explicit 503 when Inngest keys are absent', async () => {
+      const saved = {
+        signing: process.env.INNGEST_SIGNING_KEY,
+        event: process.env.INNGEST_EVENT_KEY,
+        dev: process.env.INNGEST_DEV,
+      };
+      delete process.env.INNGEST_SIGNING_KEY;
+      delete process.env.INNGEST_EVENT_KEY;
+      delete process.env.INNGEST_DEV;
+      try {
+        const response = await GET(buildRequest('GET'));
+        const body = await response.json();
+        expect(response.status).toBe(503);
+        expect(body.success).toBe(false);
+        expect(body.error).toContain('INNGEST_SIGNING_KEY');
+      } finally {
+        for (const [key, value] of [
+          ['INNGEST_SIGNING_KEY', saved.signing],
+          ['INNGEST_EVENT_KEY', saved.event],
+          ['INNGEST_DEV', saved.dev],
+        ] as const) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
   });
 
   describe('POST', () => {

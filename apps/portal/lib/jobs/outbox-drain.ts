@@ -12,8 +12,71 @@
 import { createServiceRoleClient } from '@repo/supabase/service-role';
 import { inngest } from '@repo/utils/inngest';
 import { logError } from '@/lib/errors/error-logger';
+import { CLOSEOUT_REPORT_JOB_KIND } from '@/lib/jobs/closeout-report-queue';
 import { recordJobExecution } from '@/lib/observability/simple-metrics';
 import { addEvent, withAsyncSpan } from '@/lib/observability/tracing';
+
+function isCloseoutReportJob(payload: unknown): boolean {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    (payload as Record<string, unknown>).kind === CLOSEOUT_REPORT_JOB_KIND
+  );
+}
+
+interface OutboxItem {
+  readonly id: string;
+  readonly attempts: number;
+  readonly next_attempt_at: string;
+  readonly payload: unknown;
+}
+
+type OutboxItemOutcome = 'processed' | 'dlq' | 'skipped';
+
+async function pushTelemetry(item: OutboxItem): Promise<void> {
+  const portalUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const res = await fetch(`${portalUrl}/api/telemetry/push`, {
+    method: 'POST',
+    body: JSON.stringify(item.payload),
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(2000),
+  });
+  if (!res.ok) throw new Error(`Portal rejected telemetry push: ${res.status}`);
+}
+
+async function processOutboxItem(
+  supabase: ReturnType<typeof createServiceRoleClient>,
+  item: OutboxItem
+): Promise<OutboxItemOutcome> {
+  if (Date.now() < new Date(item.next_attempt_at).getTime()) return 'skipped';
+  // Closeout report jobs are drained by /api/cron/closeout-reports, not telemetry push
+  if (isCloseoutReportJob(item.payload)) return 'skipped';
+
+  try {
+    await pushTelemetry(item);
+    await supabase.from('control_room_outbox').update({ status: 'completed' }).eq('id', item.id);
+    return 'processed';
+  } catch (writeErr: unknown) {
+    const writeError = writeErr instanceof Error ? writeErr : new Error(String(writeErr));
+    logError(writeError, { context: 'outbox_drain_item_fail', id: item.id });
+
+    const newAttempts = item.attempts + 1;
+    const status = newAttempts >= 5 ? 'failed' : 'pending';
+    // Exponential backoff: 2s, 4s, 8s, 16s...
+    const backoffDelay = 2 ** newAttempts * 1000;
+
+    await supabase
+      .from('control_room_outbox')
+      .update({
+        status,
+        attempts: newAttempts,
+        next_attempt_at: new Date(Date.now() + backoffDelay).toISOString(),
+      })
+      .eq('id', item.id);
+
+    return status === 'failed' ? 'dlq' : 'skipped';
+  }
+}
 
 /**
  * SCADA Outbox Drain Job
@@ -54,52 +117,10 @@ export const outboxDrainFn = inngest.createFunction(
         let processedCount = 0;
         let dlqCount = 0;
 
-        for (const item of pending) {
-          const nextAttempt = new Date(item.next_attempt_at).getTime();
-          if (Date.now() < nextAttempt) continue; // Exponential backoff not yet expired
-
-          try {
-            // Attempt the SCADA write by pushing the queued payload to the
-            // Portal telemetry ingestion endpoint.
-            const portalUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-            const res = await fetch(`${portalUrl}/api/telemetry/push`, {
-              method: 'POST',
-              body: JSON.stringify(item.payload),
-              headers: { 'Content-Type': 'application/json' },
-              signal: AbortSignal.timeout(2000),
-            });
-
-            if (!res.ok) throw new Error(`Portal rejected telemetry push: ${res.status}`);
-
-            // Success: Mark completed
-            await supabase
-              .from('control_room_outbox')
-              .update({ status: 'completed', processed_at: new Date().toISOString() })
-              .eq('id', item.id);
-
-            processedCount++;
-          } catch (writeErr: unknown) {
-            const writeError = writeErr instanceof Error ? writeErr : new Error(String(writeErr));
-            logError(writeError, { context: 'outbox_drain_item_fail', id: item.id });
-
-            const newAttempts = item.attempts + 1;
-            const status = newAttempts >= 5 ? 'failed' : 'pending';
-            if (status === 'failed') dlqCount++;
-
-            // Exponential backoff: 2s, 4s, 8s, 16s...
-            const backoffDelay = 2 ** newAttempts * 1000;
-            const nextAttemptTime = new Date(Date.now() + backoffDelay).toISOString();
-
-            await supabase
-              .from('control_room_outbox')
-              .update({
-                status,
-                attempts: newAttempts,
-                last_error: writeError.message,
-                next_attempt_at: nextAttemptTime,
-              })
-              .eq('id', item.id);
-          }
+        for (const item of pending as unknown as OutboxItem[]) {
+          const outcome = await processOutboxItem(supabase, item);
+          if (outcome === 'processed') processedCount++;
+          if (outcome === 'dlq') dlqCount++;
         }
 
         addEvent('outbox_drain_complete', { processed: processedCount, failed: dlqCount });
