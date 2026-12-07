@@ -14,7 +14,6 @@ import '@/styles/print-report.css';
 import { ArchThemeProvider } from '@repo/theme/react';
 import { AnimationProvider } from '@repo/ui';
 import { EveLogo } from '@repo/ui/EveLogo';
-import { OwnershipNotice } from '@repo/ui/OwnershipNotice';
 import { Toaster } from '@repo/ui/Toaster';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import type { Metadata, Viewport } from 'next';
@@ -266,17 +265,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
                   <SplitWindowLayout>{children}</SplitWindowLayout>
                 </main>
 
-                {/*
-                  In-flow ownership declaration (EULA §8): reproduced in full on every
-                  page and not removable or dismissible through standard interactions.
-                */}
-                <section
-                  aria-label="Ownership declaration"
-                  className="mx-3 mb-6 rounded-2xl border border-black/[0.08] bg-white/70 px-6 py-4 shadow-card backdrop-blur-xl"
-                >
-                  <OwnershipNotice variant="page" />
-                </section>
-
                 {/* Global footer landmark (WCAG 1.3.1) — clean enterprise status bar */}
                 <footer
                   role="contentinfo"
@@ -300,12 +288,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
                       </span>
                     </div>
 
-                    <span
-                      className="hidden items-center gap-1 font-mono text-[9.5px] text-[var(--text-secondary)] sm:inline-flex"
-                      data-testid="global-ownership-notice"
-                    >
-                      Copyright (c) 2025 Timothy Angelo O'Neil. All rights reserved.
-                    </span>
                     <div className="min-w-0 flex-1 overflow-hidden">
                       <DepartmentReviews />
                     </div>
