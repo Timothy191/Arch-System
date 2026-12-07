@@ -77,7 +77,7 @@ const Dock = React.forwardRef<HTMLDivElement, DockProps>(
         ref={ref}
         onMouseMove={(e) => {
           if (!disableMagnification) {
-            mouseX.set(e.pageX);
+            mouseX.set(e.clientX);
           }
           onMouseMove?.(e);
         }}

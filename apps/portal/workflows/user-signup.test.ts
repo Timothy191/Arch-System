@@ -122,4 +122,34 @@ describe('handleUserSignup', () => {
     expect(mockDispatchOperationalAlert).not.toHaveBeenCalled();
     expect(mockInsert).toHaveBeenCalledTimes(2);
   });
+
+  it('logs error and returns sent: false without throwing when Novu transport rejects', async () => {
+    process.env.NOVU_API_KEY = 'test-novu-key';
+    mockDispatchOperationalAlert.mockRejectedValue(new Error('novu timeout'));
+    const mockInsert = jest.fn().mockResolvedValue({ error: null });
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'employees') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              maybeSingle: jest.fn().mockResolvedValue({ data: null, error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === 'audit_logs') {
+        return { insert: mockInsert };
+      }
+      return {};
+    });
+
+    const result = await handleUserSignup('resilient@arch.local');
+
+    expect(result.status).toBe('onboarded');
+    expect(result.welcomeSent).toBe(false);
+    expect(result.onboardingSent).toBe(false);
+    expect(mockLogError).toHaveBeenCalledTimes(2);
+    expect(mockInsert).toHaveBeenCalledTimes(2);
+  });
 });

@@ -99,18 +99,54 @@ function normalizePayload(payload: unknown): {
 }
 
 // Step 1: Collect recent unresolved error/critical compliance logs from database
-async function fetchComplianceLogs(windowHours: number): Promise<ComplianceLogBatch> {
+async function fetchComplianceLogs(
+  windowHours: number,
+  department?: string
+): Promise<ComplianceLogBatch> {
   'use step';
   const cutoffIso = new Date(Date.now() - windowHours * MS_PER_HOUR).toISOString();
 
   try {
     const supabase = createServiceRoleClient();
-    const { data, error } = await supabase
+    let departmentId: string | undefined;
+
+    if (department) {
+      const { data: deptRow, error: deptError } = await supabase
+        .from('departments')
+        .select('id')
+        .eq('name', department)
+        .maybeSingle();
+
+      if (deptError) {
+        if (deptError.code === '42P01') {
+          return { windowHours, cutoffIso, count: 0, logs: [], sourceUnavailable: true };
+        }
+        logError(deptError, { context: 'fetch_compliance_logs_department', department });
+        return { windowHours, cutoffIso, count: 0, logs: [] };
+      }
+
+      departmentId = (deptRow as { id?: string } | null)?.id;
+      if (!departmentId) {
+        logError(new Error(`Department not found for compliance audit: ${department}`), {
+          context: 'fetch_compliance_logs_department',
+          department,
+        });
+        return { windowHours, cutoffIso, count: 0, logs: [] };
+      }
+    }
+
+    let query = supabase
       .from('system_logs')
       .select('id, level, category, message, created_at')
       .in('level', ['error', 'critical', 'fatal'])
       .eq('resolved', false)
-      .gte('created_at', cutoffIso)
+      .gte('created_at', cutoffIso);
+
+    if (departmentId) {
+      query = query.eq('department_id', departmentId);
+    }
+
+    const { data, error } = await query
       .order('created_at', { ascending: false })
       .limit(MAX_LOG_FETCH_LIMIT);
 
@@ -147,13 +183,17 @@ async function evaluateSafetyDrift(
     topCategories[key] = (topCategories[key] ?? 0) + 1;
   }
 
-  const driftDetected = threshold > 0 && batch.count >= threshold;
+  const driftDetected = threshold === 0 ? batch.count > 0 : batch.count >= threshold;
   const severity: SafetyDriftEvaluation['severity'] =
-    threshold > 0 && batch.count >= threshold * 2
-      ? 'critical'
-      : driftDetected
-        ? 'warning'
-        : 'nominal';
+    threshold === 0
+      ? batch.count > 0
+        ? 'critical'
+        : 'nominal'
+      : batch.count >= threshold * 2
+        ? 'critical'
+        : driftDetected
+          ? 'warning'
+          : 'nominal';
 
   const summary = driftDetected
     ? `Compliance drift detected: ${batch.count} unresolved error/critical logs in the last ${batch.windowHours}h (threshold: ${threshold}).`
@@ -263,7 +303,7 @@ export async function handleAutonomousComplianceAudit(payload: unknown) {
   'use workflow';
 
   const normalized = normalizePayload(payload);
-  const batch = await fetchComplianceLogs(normalized.windowHours);
+  const batch = await fetchComplianceLogs(normalized.windowHours, normalized.department);
   const evaluation = await evaluateSafetyDrift(batch, normalized.maxErrorLogs);
   const notification = await notifySupervisor(evaluation, {
     subscriberId: normalized.subscriberId,
@@ -278,6 +318,6 @@ export async function handleAutonomousComplianceAudit(payload: unknown) {
     severity: evaluation.severity,
     notified: notification.notified,
     provider: notification.provider,
-    completedAt: new Date().toISOString(),
+    completedAt: notification.timestamp,
   };
 }

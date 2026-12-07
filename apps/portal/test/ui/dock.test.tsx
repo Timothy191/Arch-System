@@ -41,8 +41,7 @@ describe('Dock magnification', () => {
     );
 
     const dock = screen.getByTestId('dock');
-    const moveEvent = new MouseEvent('mousemove', { bubbles: true });
-    Object.defineProperty(moveEvent, 'pageX', { value: 180 });
+    const moveEvent = new MouseEvent('mousemove', { bubbles: true, clientX: 180 });
     fireEvent(dock, moveEvent);
 
     expect(setSpy).toHaveBeenCalledWith(180);
@@ -73,8 +72,7 @@ describe('Dock magnification', () => {
     );
 
     const dock = screen.getByTestId('dock-disabled');
-    const moveEvent = new MouseEvent('mousemove', { bubbles: true });
-    Object.defineProperty(moveEvent, 'pageX', { value: 220 });
+    const moveEvent = new MouseEvent('mousemove', { bubbles: true, clientX: 220 });
     fireEvent(dock, moveEvent);
 
     expect(setSpy).not.toHaveBeenCalled();

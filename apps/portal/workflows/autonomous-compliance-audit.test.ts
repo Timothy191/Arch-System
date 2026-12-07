@@ -27,16 +27,24 @@ jest.mock('@/lib/errors/error-logger', () => ({
 
 import { handleAutonomousComplianceAudit } from './autonomous-compliance-audit';
 
-function createSystemLogsChain(result: { data: unknown; error: unknown }) {
+function createSystemLogsChain(result: { data: unknown; error: unknown }, eqSpy?: jest.Mock) {
+  const orderChain = {
+    order: jest.fn().mockReturnValue({
+      limit: jest.fn().mockResolvedValue(result),
+    }),
+  };
+  const gteChain = {
+    ...orderChain,
+    eq: jest.fn((...args: unknown[]) => {
+      eqSpy?.(...args);
+      return orderChain;
+    }),
+  };
   return {
     select: jest.fn().mockReturnValue({
       in: jest.fn().mockReturnValue({
         eq: jest.fn().mockReturnValue({
-          gte: jest.fn().mockReturnValue({
-            order: jest.fn().mockReturnValue({
-              limit: jest.fn().mockResolvedValue(result),
-            }),
-          }),
+          gte: jest.fn().mockReturnValue(gteChain),
         }),
       }),
     }),
@@ -115,9 +123,22 @@ describe('handleAutonomousComplianceAudit', () => {
       created_at: new Date().toISOString(),
     }));
 
+    const deptEqSpy = jest.fn();
     mockFrom.mockImplementation((table: string) => {
+      if (table === 'departments') {
+        return {
+          select: jest.fn().mockReturnValue({
+            eq: jest.fn().mockReturnValue({
+              maybeSingle: jest.fn().mockResolvedValue({
+                data: { id: 'dept-cr-1' },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
       if (table === 'system_logs') {
-        return createSystemLogsChain({ data: logs, error: null });
+        return createSystemLogsChain({ data: logs, error: null }, deptEqSpy);
       }
       if (table === 'audit_logs') {
         return { insert: mockInsert };
@@ -130,6 +151,8 @@ describe('handleAutonomousComplianceAudit', () => {
       department: 'control-room',
       subscriberId: 'control-room-lead',
     });
+
+    expect(deptEqSpy).toHaveBeenCalledWith('department_id', 'dept-cr-1');
 
     expect(result).toMatchObject({
       workflow: 'autonomous-compliance-audit',
@@ -190,5 +213,96 @@ describe('handleAutonomousComplianceAudit', () => {
         action: 'COMPLIANCE_DRIFT_ALERT',
       })
     );
+  });
+
+  it('enforces zero-tolerance when maxErrorLogs is 0', async () => {
+    const mockInsert = jest.fn().mockResolvedValue({ error: null });
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'system_logs') {
+        return createSystemLogsChain({
+          data: [
+            {
+              id: 'log-zero-1',
+              level: 'error',
+              category: 'safety',
+              message: 'Zero tolerance breach',
+              created_at: new Date().toISOString(),
+            },
+          ],
+          error: null,
+        });
+      }
+      if (table === 'audit_logs') {
+        return { insert: mockInsert };
+      }
+      return {};
+    });
+
+    const breachResult = await handleAutonomousComplianceAudit({ maxErrorLogs: 0 });
+    expect(breachResult).toMatchObject({
+      driftDetected: true,
+      severity: 'critical',
+      logsScanned: 1,
+    });
+  });
+
+  it('logs error and returns notified: false when Novu transport rejects', async () => {
+    process.env.NOVU_API_KEY = 'test-novu-key';
+    mockDispatchOperationalAlert.mockRejectedValueOnce(new Error('network timeout'));
+    const mockInsert = jest.fn().mockResolvedValue({ error: null });
+    const logs = Array.from({ length: 5 }, (_, i) => ({
+      id: `log-${i}`,
+      level: 'error',
+      category: 'scada',
+      message: `SCADA error ${i}`,
+      created_at: new Date().toISOString(),
+    }));
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'system_logs') {
+        return createSystemLogsChain({ data: logs, error: null });
+      }
+      if (table === 'audit_logs') {
+        return { insert: mockInsert };
+      }
+      return {};
+    });
+
+    const result = await handleAutonomousComplianceAudit({ maxErrorLogs: 5 });
+
+    expect(result).toMatchObject({
+      status: 'completed',
+      driftDetected: true,
+      notified: false,
+      provider: 'novu',
+    });
+    expect(mockLogError).toHaveBeenCalled();
+  });
+
+  it('handles missing system_logs table (42P01) without logging an error', async () => {
+    const mockInsert = jest
+      .fn()
+      .mockResolvedValue({ error: { code: '42P01', message: 'missing' } });
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'system_logs') {
+        return createSystemLogsChain({
+          data: null,
+          error: { code: '42P01', message: 'relation does not exist' },
+        });
+      }
+      if (table === 'audit_logs') {
+        return { insert: mockInsert };
+      }
+      return {};
+    });
+
+    const result = await handleAutonomousComplianceAudit({});
+
+    expect(result).toMatchObject({
+      status: 'completed',
+      logsScanned: 0,
+      driftDetected: false,
+    });
+    expect(mockLogError).not.toHaveBeenCalled();
   });
 });
