@@ -94,6 +94,7 @@ function formatTime(dateStr: string) {
   return new Date(dateStr).toLocaleTimeString('en-ZA', {
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'Africa/Johannesburg',
   });
 }
 

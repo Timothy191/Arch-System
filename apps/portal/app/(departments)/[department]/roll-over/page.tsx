@@ -11,19 +11,26 @@
 
 import { DozerRollForm } from '@repo/departments/ui';
 import { GlassCard } from '@repo/ui/GlassCard';
+import { formatDate, getOperationalToday } from '@repo/utils';
 import { connection } from 'next/server';
+import { ControlRoomShiftDateBar } from '~/components/control-room/ControlRoomShiftDateBar';
 import { getDepartmentContext, requireDepartment } from '~/lib/dept-context';
 
 export default async function RollOverPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ department: string }>;
+  searchParams?: Promise<{ date?: string }>;
 }) {
   await connection();
   const { department: deptSlug } = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : {};
   requireDepartment(deptSlug, 'control-room');
+  const operationalToday = getOperationalToday();
   const { deptId, supabase, today } = await getDepartmentContext({
     department: deptSlug,
+    date: resolvedSearchParams.date,
   });
 
   // Fetch dozers with site info (centralised fleet)
@@ -90,16 +97,14 @@ export default async function RollOverPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="font-medium text-2xl text-[var(--text-heading)]">Roll Over (Dozers)</h2>
-        <p className="text-[var(--text-muted)] text-sm">
-          {new Date().toLocaleDateString('en-ZA', {
-            weekday: 'long',
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-          })}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-medium text-2xl text-[var(--text-heading)]">Roll Over (Dozers)</h2>
+          <p className="text-[var(--text-muted)] text-sm">
+            {formatDate(today, 'Africa/Johannesburg')}
+          </p>
+        </div>
+        <ControlRoomShiftDateBar shiftDate={today} operationalToday={operationalToday} />
       </div>
 
       {/* Summary Cards */}

@@ -234,14 +234,16 @@ export interface OperatorRoleLike {
   readonly id: string;
   readonly employee_code: string;
   readonly role?: string | null;
+  readonly job_title?: string | null;
 }
 
 // cspell:ignore excavat -- intentional prefix match for excavator/excavation roles
 const EXCAVATOR_ROLE_PATTERN = /excavat/i;
 const EXCAVATOR_CODE_PATTERN = /^OP-EX/i;
 
-/** True when the operator's role (synced job title) or employee code marks an excavator operator. */
+/** True when the operator's job_title, role, or employee code marks an excavator operator. */
 export function isExcavatorOperator(operator: OperatorRoleLike): boolean {
+  if (operator.job_title && EXCAVATOR_ROLE_PATTERN.test(operator.job_title)) return true;
   if (operator.role && EXCAVATOR_ROLE_PATTERN.test(operator.role)) return true;
   return EXCAVATOR_CODE_PATTERN.test(operator.employee_code.trim());
 }

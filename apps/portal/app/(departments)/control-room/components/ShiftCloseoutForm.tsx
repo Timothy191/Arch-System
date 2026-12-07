@@ -38,6 +38,71 @@ interface CloseoutChecklistItem {
   status: 'pending' | 'completed' | 'failed' | 'n_a';
 }
 
+function extractCloseoutValidationErrors(
+  err: ZodError,
+  machines: MachineTimeAllocationInput[]
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const issue of err.issues) {
+    const match = issue.path[1];
+    if (typeof match === 'number') {
+      const machineId = machines[match]?.machine_id;
+      if (machineId) errors[machineId] = issue.message;
+    }
+  }
+  return errors;
+}
+
+function enqueueCloseoutPayload(
+  enqueueFn: (request: {
+    url: string;
+    method: string;
+    body?: string;
+    description: string;
+    headers?: Record<string, string>;
+  }) => void,
+  payload: Record<string, unknown>,
+  shiftDate: string,
+  shiftType: 'day' | 'night',
+  idempotencyKey: string
+) {
+  enqueueFn({
+    url: '/api/control-room/shift-closeout',
+    method: 'POST',
+    body: JSON.stringify(payload),
+    description: `Shift Closeout for ${shiftDate} (${shiftType})`,
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+    },
+  });
+}
+
+async function postOnlineShiftCloseout(
+  payload: Record<string, unknown>,
+  idempotencyKey: string
+): Promise<'ok' | 'client_error'> {
+  const response = await fetch('/api/control-room/shift-closeout', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (response.ok) {
+    toast.success('Shift closeout submitted and locked.');
+    return 'ok';
+  }
+  const resBody = (await response.json().catch(() => ({}))) as { error?: string };
+  const errMsg = resBody.error;
+  if (response.status >= 500) {
+    throw new Error(errMsg ?? `Server returned ${response.status}`);
+  }
+  toast.error(errMsg ?? 'Failed to submit shift closeout.');
+  return 'client_error';
+}
+
 // AGENT-TRACE: Every closeout checklist item must start pending — operators
 // confirm each item individually; nothing may be auto-completed on load.
 const DEFAULT_CLOSEOUT_CHECKLIST: CloseoutChecklistItem[] = [
@@ -66,18 +131,22 @@ const DEFAULT_CLOSEOUT_CHECKLIST: CloseoutChecklistItem[] = [
 export function ShiftCloseoutForm({
   deptId,
   shiftDate,
+  initialShiftType,
   initialFleet,
   operatorName: initialOperatorName,
 }: {
   deptId: string;
   shiftDate: string;
+  initialShiftType?: 'day' | 'night';
   initialFleet: MachineTimeAllocationInput[];
   operatorName?: string;
 }) {
   const { isOnline, isDegraded } = usePitConnectivity();
   const { enqueue, queue, isSyncing } = useOfflineQueue();
 
-  const [shiftType, setShiftType] = useState<'day' | 'night'>(() => getCurrentShift());
+  const [shiftType, setShiftType] = useState<'day' | 'night'>(
+    () => initialShiftType ?? getCurrentShift()
+  );
   const [machines, setMachines] = useState<MachineTimeAllocationInput[]>(initialFleet);
   const [checklistItems, setChecklistItems] = useState<CloseoutChecklistItem[]>(
     DEFAULT_CLOSEOUT_CHECKLIST
@@ -201,7 +270,7 @@ export function ShiftCloseoutForm({
 
     const idempotencyKey = crypto.randomUUID();
     const resolvedOperatorName = operatorName.trim() || 'Control Room Operator';
-
+    const trimmedSummary = summaryNotes.trim();
     const payload = {
       deptId,
       date: shiftDate,
@@ -210,90 +279,31 @@ export function ShiftCloseoutForm({
       idempotencyKey,
       allocations: machines,
       checklistItems,
-      summaryNotes: summaryNotes.trim() || undefined,
+      summaryNotes: trimmedSummary ? trimmedSummary : undefined,
     };
 
-    // 1. Zod Validation (The Block)
-    try {
-      shiftCloseoutPayloadSchema.parse(payload);
-    } catch (err) {
-      if (err instanceof ZodError) {
-        const errors: Record<string, string> = {};
-        err.issues.forEach((issue) => {
-          // Find which machine index failed
-          const match = issue.path[1];
-          if (typeof match === 'number') {
-            const machineId = machines[match]?.machine_id;
-            if (machineId) errors[machineId] = issue.message;
-          }
-        });
-        setValidationErrors(errors);
-        toast.error(
-          'Shift closeout blocked. Please resolve SMR allocation errors highlighted in red.'
-        );
-      }
-      return; // HARD BLOCK
+    const parsed = shiftCloseoutPayloadSchema.safeParse(payload);
+    if (!parsed.success) {
+      setValidationErrors(extractCloseoutValidationErrors(parsed.error, machines));
+      toast.error(
+        'Shift closeout blocked. Please resolve SMR allocation errors highlighted in red.'
+      );
+      return;
     }
 
     setIsSubmitting(true);
-
-    // 2. Direct POST attempt when online & not degraded; route to enqueue() on network error or offline/degraded
     if (isOnline && !isDegraded) {
       try {
-        const response = await fetch('/api/control-room/shift-closeout', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Idempotency-Key': idempotencyKey,
-          },
-          body: JSON.stringify(payload),
-        });
-
-        if (!response.ok) {
-          const resBody = await response.json().catch(() => ({}));
-          // If server error (5xx), fallback to offline queue
-          if (response.status >= 500) {
-            throw new Error(resBody.error || `Server returned ${response.status}`);
-          } else {
-            toast.error(resBody.error || 'Failed to submit shift closeout.');
-            setIsSubmitting(false);
-            return;
-          }
-        }
-
-        toast.success('Shift closeout submitted and locked.');
-        setIsSubmitting(false);
-        return;
+        await postOnlineShiftCloseout(payload, idempotencyKey);
       } catch (_networkError) {
-        // Fallback to queue on network error
-        enqueue({
-          url: '/api/control-room/shift-closeout',
-          method: 'POST',
-          body: JSON.stringify(payload),
-          description: `Shift Closeout for ${shiftDate} (${shiftType})`,
-          headers: {
-            'Content-Type': 'application/json',
-            'Idempotency-Key': idempotencyKey,
-          },
-        });
+        enqueueCloseoutPayload(enqueue, payload, shiftDate, shiftType, idempotencyKey);
         toast.warning('Network issue encountered: Closeout saved to local queue.');
-        setIsSubmitting(false);
-        return;
       }
+      setIsSubmitting(false);
+      return;
     }
 
-    // Offline or degraded connection: queue directly for reliable replay
-    enqueue({
-      url: '/api/control-room/shift-closeout',
-      method: 'POST',
-      body: JSON.stringify(payload),
-      description: `Shift Closeout for ${shiftDate} (${shiftType})`,
-      headers: {
-        'Content-Type': 'application/json',
-        'Idempotency-Key': idempotencyKey,
-      },
-    });
-
+    enqueueCloseoutPayload(enqueue, payload, shiftDate, shiftType, idempotencyKey);
     toast.info(
       !isOnline
         ? 'Offline mode: Closeout saved to local queue.'

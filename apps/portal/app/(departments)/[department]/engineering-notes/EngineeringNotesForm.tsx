@@ -14,6 +14,7 @@ import { useOfflineQueue } from '@repo/shared/hooks';
 import { Checkbox } from '@repo/ui/Checkbox';
 import { GlassCard } from '@repo/ui/GlassCard';
 import { useAutoSave } from '@repo/ui/hooks/useAutoSave';
+import { getOperationalToday } from '@repo/utils';
 import { getCurrentShift } from '@repo/utils/client';
 import { AlertTriangle, ChevronDown, ChevronUp, Wrench } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -31,6 +32,8 @@ interface Machine {
 
 interface EngineeringNotesFormProps {
   departmentId: string;
+  noteDate?: string;
+  initialShiftType?: 'day' | 'night';
   machines: Machine[];
   breakdownDrafts?: BreakdownControlRoomView[];
 }
@@ -58,6 +61,24 @@ function inferIssueType(machineType: string): string {
   return 'mechanical';
 }
 
+function triggerSpeculativeEmbeddings(description: string, actionTaken: string) {
+  const desc = description.trim();
+  const act = actionTaken.trim();
+  if (desc) speculativeEmbedShiftLog(desc).catch(() => {});
+  if (act) speculativeEmbedShiftLog(act).catch(() => {});
+}
+
+function enqueueOfflineEngineeringNote(payload: Record<string, unknown>, clearDraft: () => void) {
+  useOfflineQueue.getState().enqueue({
+    url: '/api/sync/fallback',
+    method: 'POST',
+    body: JSON.stringify({ action: 'createEngineeringNote', payload }),
+    description: 'Engineering Note',
+  });
+  clearDraft();
+  toast.success('Note saved offline and will sync automatically.');
+}
+
 function matchMachineId(machines: Machine[], machineName: string | null): string {
   if (!machineName) return '';
   const needle = machineName.toLowerCase();
@@ -72,16 +93,19 @@ function matchMachineId(machines: Machine[], machineName: string | null): string
 
 export function EngineeringNotesForm({
   departmentId,
+  noteDate,
+  initialShiftType,
   machines,
   breakdownDrafts = [],
 }: EngineeringNotesFormProps) {
   const router = useRouter();
+  const defaultShift = initialShiftType ?? getCurrentShift();
 
   const [formData, setFormData] = useState({
     issueType: '',
     severity: '',
     machineId: '',
-    shiftType: getCurrentShift(),
+    shiftType: defaultShift,
     description: '',
     actionTaken: '',
     requiresFollowUp: false,
@@ -102,7 +126,7 @@ export function EngineeringNotesForm({
       issueType: inferIssueType(bd.machine_type),
       severity: bd.status === 'active' ? 'high' : 'medium',
       machineId: matchMachineId(machines, bd.machine_name),
-      shiftType: getCurrentShift(),
+      shiftType: defaultShift,
       description: `[${bd.fleet_id}] ${bd.reason}`,
       actionTaken: '',
       requiresFollowUp: bd.status === 'active',
@@ -113,12 +137,12 @@ export function EngineeringNotesForm({
     setTimeout(() => {
       const actionInput = document.getElementById('eng-action-taken') as HTMLTextAreaElement | null;
       if (actionInput) {
-        actionInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        actionInput.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
         actionInput.focus();
       } else {
         document
           .getElementById('eng-notes-form')
-          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          ?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       }
     }, 50);
   };
@@ -142,23 +166,21 @@ export function EngineeringNotesForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
     if (!validate()) {
       toast.error('Please fix the errors in the form.');
       return;
     }
 
     setIsSubmitting(true);
-
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = noteDate ?? getOperationalToday('Africa/Johannesburg');
       const payload = {
         department_id: departmentId,
         note_date: today,
         shift_type: formData.shiftType,
         issue_type: formData.issueType,
         severity: formData.severity,
-        machine_id: formData.machineId || null,
+        machine_id: formData.machineId ? formData.machineId : null,
         description: formData.description.trim(),
         action_taken: formData.actionTaken.trim(),
         requires_follow_up: formData.requiresFollowUp,
@@ -166,48 +188,24 @@ export function EngineeringNotesForm({
       };
 
       if (!navigator.onLine) {
-        useOfflineQueue.getState().enqueue({
-          url: '/api/sync/fallback',
-          method: 'POST',
-          body: JSON.stringify({
-            action: 'createEngineeringNote',
-            payload,
-          }),
-          description: 'Engineering Note',
-        });
-        clearDraft();
-        toast.success('Note saved offline and will sync automatically.');
-
-        // Speculatively generate embeddings in background when online
-        setIsSubmitting(false);
-
+        enqueueOfflineEngineeringNote(payload, clearDraft);
         return;
       }
 
       await createEngineeringNote(payload);
       clearDraft();
-
-      // Speculatively generate embeddings in background
-      if (formData.description && formData.description.trim() !== '') {
-        speculativeEmbedShiftLog(formData.description).catch(() => {});
-      }
-      if (formData.actionTaken && formData.actionTaken.trim() !== '') {
-        speculativeEmbedShiftLog(formData.actionTaken).catch(() => {});
-      }
-
-      // Clear form
+      triggerSpeculativeEmbeddings(formData.description, formData.actionTaken);
       setFormData({
         issueType: '',
         severity: '',
         machineId: '',
-        shiftType: getCurrentShift(),
+        shiftType: defaultShift,
         description: '',
         actionTaken: '',
         requiresFollowUp: false,
       });
       setIsTemplatePreFilled(false);
       toast.success('Engineering issue logged successfully');
-
       router.refresh();
     } catch (_err) {
       toast.error('Failed to save. Please try again.');
@@ -303,7 +301,7 @@ export function EngineeringNotesForm({
                       issueType: '',
                       severity: '',
                       machineId: '',
-                      shiftType: getCurrentShift(),
+                      shiftType: defaultShift,
                       description: '',
                       actionTaken: '',
                       requiresFollowUp: false,

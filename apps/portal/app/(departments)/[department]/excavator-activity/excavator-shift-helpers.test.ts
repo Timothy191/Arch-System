@@ -9,6 +9,7 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
+// cspell:ignore Xhakaza XHAKAZA
 import {
   buildExcavatorLoadTable,
   buildShiftDelayHoursMap,
@@ -93,17 +94,28 @@ describe('excavator-shift-helpers', () => {
       { id: 'op-2', employee_code: 'EMP-102', role: 'ADT Driver' },
       { id: 'op-3', employee_code: 'OP-EX-04', role: null },
       { id: 'op-4', employee_code: 'EMP-104', role: 'Dozer Operator' },
+      {
+        id: 'op-5',
+        employee_code: 'OP-CRW-XHAKAZA',
+        role: 'operator',
+        job_title: 'Excavator Operator',
+      },
     ];
 
-    it('detects excavator operators by role or OP-EX code', () => {
+    it('detects excavator operators by job_title, role, or OP-EX code', () => {
       expect(isExcavatorOperator(operators[0]!)).toBe(true);
       expect(isExcavatorOperator(operators[1]!)).toBe(false);
       expect(isExcavatorOperator(operators[2]!)).toBe(true);
       expect(isExcavatorOperator(operators[3]!)).toBe(false);
+      expect(isExcavatorOperator(operators[4]!)).toBe(true);
     });
 
-    it('filters to excavator operators only', () => {
-      expect(filterExcavatorOperators(operators).map((o) => o.id)).toEqual(['op-1', 'op-3']);
+    it('filters to excavator operators only (including personnel job_title matches)', () => {
+      expect(filterExcavatorOperators(operators).map((o) => o.id)).toEqual([
+        'op-1',
+        'op-3',
+        'op-5',
+      ]);
     });
 
     it('keeps a currently selected non-matching operator visible', () => {
@@ -111,6 +123,7 @@ describe('excavator-shift-helpers', () => {
         'op-2',
         'op-1',
         'op-3',
+        'op-5',
       ]);
     });
 

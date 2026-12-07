@@ -9,6 +9,7 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
+// cspell:ignore Xhakaza XHAKAZA
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import { getMineralRegistry } from '~/features/admin/actions/minerals';
@@ -24,6 +25,23 @@ jest.mock('next/server', () => ({
 
 jest.mock('@repo/utils', () => ({
   getCurrentShift: jest.fn(() => 'night'),
+  getOperationalToday: jest.fn(() => '2026-11-24'),
+}));
+
+jest.mock('~/components/control-room/ControlRoomShiftDateBar', () => ({
+  ControlRoomShiftDateBar: ({
+    shiftDate,
+    shiftType,
+  }: {
+    shiftDate: string;
+    shiftType?: string;
+  }) => (
+    <div
+      data-testid="control-room-shift-date-bar"
+      data-date={shiftDate}
+      data-shift={shiftType ?? ''}
+    />
+  ),
 }));
 
 jest.mock('~/features/admin/actions/minerals', () => ({
@@ -37,6 +55,9 @@ jest.mock('~/features/admin/actions/targets', () => ({
 jest.mock('~/lib/dept-context', () => ({
   getDepartmentContext: jest.fn(),
   requireDepartment: jest.fn(),
+  resolveOperationalShiftType: jest.fn((rawShift: string | undefined, fallback: 'day' | 'night') =>
+    rawShift === 'day' || rawShift === 'night' ? rawShift : fallback
+  ),
 }));
 
 jest.mock('./ExcavatorActivityTelemetryOverview', () => ({
@@ -50,14 +71,19 @@ jest.mock('./ExcavatorActivityTelemetryOverview', () => ({
 jest.mock('./ExcavatorActivityForm', () => ({
   ExcavatorActivityForm: ({
     initialShiftTelemetry,
+    operators,
   }: {
     initialShiftTelemetry?: Record<string, { startSmr: number | null; startSmrSource: string }>;
+    operators?: Array<{ employee_code: string; job_title?: string | null }>;
   }) => (
     <div
       data-testid="excavator-activity-form"
       data-night-start={initialShiftTelemetry?.['ex-10|night']?.startSmr ?? 'none'}
       data-night-source={initialShiftTelemetry?.['ex-10|night']?.startSmrSource ?? 'none'}
       data-day-start={initialShiftTelemetry?.['ex-10|day']?.startSmr ?? 'none'}
+      data-op-titles={(operators ?? [])
+        .map((o) => `${o.employee_code}:${o.job_title ?? ''}`)
+        .join(',')}
     />
   ),
 }));
@@ -112,6 +138,24 @@ describe('/[department]/excavator-activity Page', () => {
             ])
           : makeSelectChain([]);
       }
+      if (table === 'operators') {
+        return makeSelectChain([
+          {
+            id: 'op-crw-1',
+            full_name: 'Xhakaza',
+            employee_code: 'OP-CRW-XHAKAZA',
+            role: 'operator',
+          },
+        ]);
+      }
+      if (table === 'personnel') {
+        return makeSelectChain([
+          {
+            emp_code: 'OP-CRW-XHAKAZA',
+            job_title: 'Excavator Operator',
+          },
+        ]);
+      }
       if (table === 'machine_operations') {
         return makeSelectChain([
           {
@@ -140,5 +184,28 @@ describe('/[department]/excavator-activity Page', () => {
     expect(form).toHaveAttribute('data-day-start', '14500');
     expect(form).toHaveAttribute('data-night-start', '14512.5');
     expect(form).toHaveAttribute('data-night-source', 'previous_shift');
+    expect(form).toHaveAttribute('data-op-titles', 'OP-CRW-XHAKAZA:Excavator Operator');
+  });
+
+  it('forwards ?date and ?shift searchParams to getDepartmentContext and date bar', async () => {
+    (getDepartmentContext as jest.Mock).mockResolvedValueOnce({
+      deptId: 'dept-ctrl',
+      today: '2026-12-06',
+      supabase: { from: () => makeSelectChain([]) },
+    });
+
+    const jsx = await ExcavatorActivityPage({
+      params: Promise.resolve({ department: 'control-room' }),
+      searchParams: Promise.resolve({ date: '2026-12-06', shift: 'day' }),
+    });
+    render(jsx);
+
+    expect(getDepartmentContext).toHaveBeenCalledWith({
+      department: 'control-room',
+      date: '2026-12-06',
+    });
+    const bar = screen.getByTestId('control-room-shift-date-bar');
+    expect(bar).toHaveAttribute('data-date', '2026-12-06');
+    expect(bar).toHaveAttribute('data-shift', 'day');
   });
 });

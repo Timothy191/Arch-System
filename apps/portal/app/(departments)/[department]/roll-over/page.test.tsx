@@ -18,6 +18,12 @@ jest.mock('next/server', () => ({
   connection: jest.fn(async () => undefined),
 }));
 
+jest.mock('~/components/control-room/ControlRoomShiftDateBar', () => ({
+  ControlRoomShiftDateBar: ({ shiftDate }: { shiftDate: string }) => (
+    <div data-testid="control-room-shift-date-bar" data-date={shiftDate} />
+  ),
+}));
+
 jest.mock('@repo/departments/ui', () => ({
   DozerRollForm: ({ departmentId, today }: { departmentId: string; today: string }) => (
     <div data-testid="dozer-roll-form" data-dept={departmentId} data-today={today} />

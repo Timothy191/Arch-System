@@ -10,6 +10,7 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
+import { logger } from '@repo/logger/server';
 import { cacheInvalidateTags } from '@repo/redis';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { revalidatePath } from 'next/cache';
@@ -102,6 +103,18 @@ export interface DepartmentOption {
   id: string;
   name: string;
   display_name: string;
+}
+
+function resolveOperatorRole(
+  jobTitle: string | undefined
+): 'operator' | 'supervisor' | 'trainer' | 'relief' {
+  const normalizedTitle = (jobTitle ?? '').toLowerCase();
+  if (normalizedTitle.includes('supervisor') || normalizedTitle.includes('manager')) {
+    return 'supervisor';
+  }
+  if (normalizedTitle.includes('trainer')) return 'trainer';
+  if (normalizedTitle.includes('relief')) return 'relief';
+  return 'operator';
 }
 
 /**
@@ -302,12 +315,14 @@ export async function provisionNewEmployee(
 
   if (badgeError) {
     // Note: personnel was created, log warning if badge fails
-    console.error('Personnel created but badge registration failed:', badgeError);
+    logger.warn({ err: badgeError, empCode }, 'Personnel created but badge registration failed');
   }
 
   // 3. Synchronize with operators table so personnel is selectable in Control Room, Drilling, Production
+  // Note: operators_role_check constrains role IN ('operator', 'supervisor', 'trainer', 'relief')
   const fullName = `${input.first_name} ${input.surname}`.trim();
   if (empCode && fullName) {
+    const resolvedOperatorRole = resolveOperatorRole(input.job_title);
     const { data: existingOp } = await supabase
       .from('operators')
       .select('id')
@@ -319,7 +334,7 @@ export async function provisionNewEmployee(
         .from('operators')
         .update({
           full_name: fullName,
-          role: input.job_title || 'operator',
+          role: resolvedOperatorRole,
           active: true,
           updated_at: new Date().toISOString(),
         })
@@ -328,7 +343,7 @@ export async function provisionNewEmployee(
       await supabase.from('operators').insert({
         full_name: fullName,
         employee_code: empCode,
-        role: input.job_title || 'operator',
+        role: resolvedOperatorRole,
         active: true,
       });
     }
@@ -525,7 +540,7 @@ export async function updateEmployeeAction(
     }
     await cacheInvalidateTags(tagsToInvalidate);
   } catch (err) {
-    console.warn('[Cache] Non-fatal tag invalidation notice:', err);
+    logger.warn({ err }, '[Cache] Non-fatal tag invalidation notice');
   }
 
   // 4. Revalidate all dependent routes across the board

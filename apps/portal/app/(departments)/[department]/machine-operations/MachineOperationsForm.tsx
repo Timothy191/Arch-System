@@ -92,6 +92,8 @@ export interface EngineeringDelaySummary {
 
 interface MachineOperationsFormProps {
   departmentId: string;
+  shiftDate?: string;
+  initialShift?: 'day' | 'night';
   machines: Machine[];
   operators: Operator[];
   sites: Site[];
@@ -110,8 +112,370 @@ const DOZER_OTHER_ACTIVITY_PRESETS = [
   'Berm Construction',
 ] as const;
 
+interface MachineOpFormData {
+  machineId: string;
+  operatorId: string;
+  siteId: string;
+  shiftType: 'day' | 'night';
+  startTime: string;
+  endTime: string;
+  startSmu: string;
+  endSmu: string;
+  metersDrilled: string;
+  blockDrilled: string;
+  holesDrilled: string;
+  dozerActivityType: 'rollover' | 'other';
+  dozerOtherDetails: string;
+  endsOnBreakdown: boolean;
+  breakdownReason: string;
+}
+
+const DOZER_PUSH_FACTOR_BCM_PER_HOUR = 250;
+
+function parseFiniteFloat(raw: string): number | null {
+  if (!raw.trim()) return null;
+  const parsed = Number.parseFloat(raw);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function validateMetersDrilled(rawMeters: string): string | null {
+  if (!rawMeters.trim()) return 'Enter meters drilled';
+  const metersVal = parseFiniteFloat(rawMeters);
+  if (metersVal === null || metersVal < 0) return 'Meters must be a valid number >= 0';
+  return null;
+}
+
+function validateHolesDrilled(rawHoles: string): string | null {
+  if (!rawHoles.trim()) return 'Enter holes drilled';
+  const holesNum = Number(rawHoles);
+  const invalid = Number.isNaN(holesNum) || holesNum < 0;
+  if (invalid || !Number.isInteger(holesNum)) {
+    return 'Holes must be a valid whole number >= 0';
+  }
+  return null;
+}
+
+function validateDrillRigEntries(formData: MachineOpFormData): Record<string, string> {
+  const drillErrors: Record<string, string> = {};
+  const metersError = validateMetersDrilled(formData.metersDrilled);
+  if (metersError) drillErrors.metersDrilled = metersError;
+  if (!formData.blockDrilled.trim()) {
+    drillErrors.blockDrilled = 'Enter or select block drilled';
+  }
+  const holesError = validateHolesDrilled(formData.holesDrilled);
+  if (holesError) drillErrors.holesDrilled = holesError;
+  return drillErrors;
+}
+
+function validateNumericSmrStrings(formData: MachineOpFormData): Record<string, string> {
+  const errs: Record<string, string> = {};
+  if (!formData.startSmu) {
+    errs.startSmu = 'Enter start SMR';
+  } else if (Number.isNaN(parseFloat(formData.startSmu))) {
+    errs.startSmu = 'Start SMR must be a valid number';
+  }
+  if (formData.endSmu && Number.isNaN(parseFloat(formData.endSmu))) {
+    errs.endSmu = 'Stop SMR must be a valid number';
+  }
+  return errs;
+}
+
+function validateRequiredAndNumericSmr(formData: MachineOpFormData): Record<string, string> {
+  const errs = validateNumericSmrStrings(formData);
+  if (!formData.machineId) errs.machineId = 'Select a machine';
+  if (!formData.operatorId) errs.operatorId = 'Select an operator';
+  if (!formData.siteId) errs.siteId = 'Select a site/location';
+  return errs;
+}
+
+function validateSmrConstraints(params: {
+  formData: MachineOpFormData;
+  selectedMachine: Machine | null;
+  engDelayHours: number;
+  hoursWorked: number | null;
+  maxAllowedShiftHours: number;
+}): Record<string, string> {
+  const errs: Record<string, string> = {};
+  const minAllowedStartSmr =
+    params.selectedMachine?.latest_smu != null ? Number(params.selectedMachine.latest_smu) : null;
+  const smrCheck = validateSmrOdometerEntry({
+    startSmr: parseFiniteFloat(params.formData.startSmu),
+    stopSmr: parseFiniteFloat(params.formData.endSmu),
+    minAllowedStartSmr,
+    maxAllowedShiftHours: params.maxAllowedShiftHours,
+  });
+  if (!smrCheck.valid && smrCheck.error) {
+    const targetErrKey = smrCheck.startSmrError !== null ? 'startSmu' : 'endSmu';
+    errs[targetErrKey] = smrCheck.error;
+  }
+  if (
+    params.engDelayHours > 0 &&
+    params.hoursWorked !== null &&
+    params.hoursWorked > params.maxAllowedShiftHours
+  ) {
+    errs.endSmu = `Engineering logged ${params.engDelayHours.toFixed(1)}h breakdown delay on this 12h shift. Max remaining shift hours: ${params.maxAllowedShiftHours.toFixed(1)}h.`;
+  } else if (params.hoursWorked !== null && params.hoursWorked > 14) {
+    errs.endSmu = 'Hours cannot exceed 14 per shift';
+  }
+  return errs;
+}
+
+function focusTargetElement(target: Element): void {
+  if (typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  const isDirectInput = target.tagName === 'INPUT' || target.tagName === 'SELECT';
+  const focusable = isDirectInput ? target : target.querySelector('input, select');
+  if (focusable && 'focus' in focusable) {
+    const htmlEl = focusable as HTMLElement;
+    if (typeof htmlEl.focus === 'function') htmlEl.focus();
+  }
+}
+
+function focusFirstInvalidField(errors: Record<string, string>): void {
+  const firstField = Object.keys(errors)[0];
+  const firstMsg = (firstField && errors[firstField]) || 'Please fix the errors in the form.';
+  toast.error(`Invalid Operation Entry: ${firstMsg}`, { id: 'machine-ops-submit-denied' });
+  if (typeof document === 'undefined' || !firstField) return;
+  const target = document.querySelector(
+    `[data-field="${firstField}"], #${firstField}Input, [name="${firstField}"]`
+  );
+  if (target) focusTargetElement(target);
+}
+
+function buildClearedOperationForm(
+  formData: MachineOpFormData,
+  fallbackStartTime: string
+): MachineOpFormData {
+  return {
+    machineId: '',
+    operatorId: formData.operatorId,
+    siteId: formData.siteId,
+    shiftType: formData.shiftType,
+    startTime: formData.endTime || fallbackStartTime,
+    endTime: '',
+    startSmu: formData.endSmu || '',
+    endSmu: '',
+    metersDrilled: '',
+    blockDrilled: '',
+    holesDrilled: '',
+    dozerActivityType: 'rollover',
+    dozerOtherDetails: '',
+    endsOnBreakdown: false,
+    breakdownReason: '',
+  };
+}
+
+async function submitValidMachineOperation(params: {
+  supabase: ReturnType<typeof createBrowserSupabaseClient>;
+  departmentId: string;
+  shiftDate: string | undefined;
+  formData: MachineOpFormData;
+  selectedMachine: Machine | null;
+  sites: Site[];
+  operators: Operator[];
+  isDrillRig: boolean;
+  isDozer: boolean;
+}): Promise<{ id: string | null; isDozerRollover: boolean }> {
+  const today = params.shiftDate || getOperationalToday('Africa/Johannesburg');
+  const startSmuVal = params.formData.startSmu ? parseFloat(params.formData.startSmu) : null;
+  const endSmuVal = params.formData.endSmu ? parseFloat(params.formData.endSmu) : null;
+  const insertPayload = buildMachineOperationPayload({
+    departmentId: params.departmentId,
+    today,
+    formData: params.formData,
+    isDrillRig: params.isDrillRig,
+    isDozer: params.isDozer,
+    startSmuVal,
+    endSmuVal,
+  });
+  const data = await upsertMachineOperationRow(
+    params.supabase,
+    params.departmentId,
+    params.formData.machineId,
+    today,
+    params.formData.shiftType,
+    insertPayload
+  );
+  const isDozerRollover = params.isDozer && params.formData.dozerActivityType === 'rollover';
+  await persistDozerRolloverAndBreakdown({
+    supabase: params.supabase,
+    departmentId: params.departmentId,
+    today,
+    formData: params.formData,
+    selectedMachine: params.selectedMachine,
+    sites: params.sites,
+    operators: params.operators,
+    isDozerRollover,
+    startSmuVal,
+    endSmuVal,
+  });
+  return { id: data?.id ?? null, isDozerRollover };
+}
+
+function buildMachineOperationPayload(params: {
+  departmentId: string;
+  today: string;
+  formData: MachineOpFormData;
+  isDrillRig: boolean;
+  isDozer: boolean;
+  startSmuVal: number | null;
+  endSmuVal: number | null;
+}): Record<string, unknown> {
+  const { formData } = params;
+  const payload: Record<string, unknown> = {
+    department_id: params.departmentId,
+    machine_id: formData.machineId,
+    operator_id: formData.operatorId,
+    site_id: formData.siteId,
+    shift_date: params.today,
+    shift_type: formData.shiftType,
+    start_time: formData.startTime,
+    end_time: formData.endTime || null,
+    start_smu: params.startSmuVal,
+    end_smu: params.endSmuVal,
+    operational_status: formData.endsOnBreakdown ? 'BREAKDOWN' : 'ACTIVE',
+  };
+  if (params.isDrillRig) {
+    payload.block_drilled = formData.blockDrilled.trim();
+    payload.meters_drilled = parseFloat(formData.metersDrilled);
+    payload.holes_drilled = parseInt(formData.holesDrilled, 10);
+  } else if (params.isDozer) {
+    const trimmedDetails = formData.dozerOtherDetails.trim();
+    payload.block_drilled =
+      formData.dozerActivityType === 'rollover'
+        ? 'Roll Over'
+        : trimmedDetails
+          ? `Other: ${trimmedDetails}`
+          : 'Other';
+  }
+  return payload;
+}
+
+async function upsertMachineOperationRow(
+  supabase: ReturnType<typeof createBrowserSupabaseClient>,
+  departmentId: string,
+  machineId: string,
+  today: string,
+  shiftType: 'day' | 'night',
+  insertPayload: Record<string, unknown>
+): Promise<{ id: string } | null> {
+  const { data: existingShiftOps } = await supabase
+    .from('machine_operations')
+    .select('id')
+    .eq('department_id', departmentId)
+    .eq('machine_id', machineId)
+    .eq('shift_date', today)
+    .eq('shift_type', shiftType)
+    .order('created_at', { ascending: false })
+    .limit(1);
+
+  const existingOpId = existingShiftOps?.[0]?.id;
+  const { data, error } = existingOpId
+    ? await supabase
+        .from('machine_operations')
+        .update(insertPayload as never)
+        .eq('id', existingOpId)
+        .select()
+        .single()
+    : await supabase
+        .from('machine_operations')
+        .insert(insertPayload as never)
+        .select()
+        .single();
+  if (error) throw error;
+  return data;
+}
+
+async function persistDozerRolloverAndBreakdown(params: {
+  supabase: ReturnType<typeof createBrowserSupabaseClient>;
+  departmentId: string;
+  today: string;
+  formData: MachineOpFormData;
+  selectedMachine: Machine | null;
+  sites: Site[];
+  operators: Operator[];
+  isDozerRollover: boolean;
+  startSmuVal: number | null;
+  endSmuVal: number | null;
+}): Promise<void> {
+  const { supabase, departmentId, today, formData, startSmuVal, endSmuVal } = params;
+  if (
+    params.isDozerRollover &&
+    startSmuVal !== null &&
+    endSmuVal !== null &&
+    endSmuVal >= startSmuVal
+  ) {
+    const selectedSite = params.sites.find((s) => s.id === formData.siteId);
+    const selectedOperator = params.operators.find((op) => op.id === formData.operatorId);
+    await supabase.from('dozer_rollover_logs').insert({
+      department_id: departmentId,
+      shift_date: today,
+      shift_type: formData.shiftType,
+      site_code: selectedSite?.site_code || 'EXT',
+      machine_id: formData.machineId,
+      operator_name: selectedOperator?.full_name || null,
+      start_smu: startSmuVal,
+      end_smu: endSmuVal,
+      push_factor_bcm_per_hour: DOZER_PUSH_FACTOR_BCM_PER_HOUR,
+    } as never);
+  }
+  if (formData.endsOnBreakdown && params.selectedMachine) {
+    await persistMachineBreakdownCarryOver({
+      supabase,
+      departmentId,
+      today,
+      formData,
+      selectedMachine: params.selectedMachine,
+      carryOverSmr: endSmuVal ?? startSmuVal ?? 0,
+    });
+  }
+}
+
+async function persistMachineBreakdownCarryOver(params: {
+  supabase: ReturnType<typeof createBrowserSupabaseClient>;
+  departmentId: string;
+  today: string;
+  formData: MachineOpFormData;
+  selectedMachine: Machine;
+  carryOverSmr: number;
+}): Promise<void> {
+  const { supabase, departmentId, today, formData, selectedMachine, carryOverSmr } = params;
+  const nextShift = computeNextShiftSlot(today, formData.shiftType);
+  const reasonText =
+    formData.breakdownReason.trim() ||
+    'Ended shift on breakdown (auto-carried over into new shift)';
+  await Promise.allSettled([
+    supabase.from('breakdowns').insert({
+      department_id: departmentId,
+      fleet_id: selectedMachine.serial_number || selectedMachine.name,
+      machine_name: selectedMachine.name,
+      machine_type: selectedMachine.machine_type,
+      reason: `${reasonText} [Shift Delay: 12.0h]`,
+      date_in: today,
+      time_in: new Date().toTimeString().slice(0, 8),
+      status: 'active',
+      shared_with_departments: ['control-room', 'engineering'],
+    } as never),
+    supabase.from('machine_operations').insert({
+      department_id: departmentId,
+      machine_id: formData.machineId,
+      operator_id: formData.operatorId || null,
+      site_id: formData.siteId || null,
+      shift_date: nextShift.shiftDate,
+      shift_type: nextShift.shiftType,
+      start_time: nextShift.startTime,
+      start_smu: carryOverSmr,
+      end_smu: carryOverSmr,
+      operational_status: 'BREAKDOWN',
+    } as never),
+  ]);
+}
+
 export function MachineOperationsForm({
   departmentId,
+  shiftDate,
+  initialShift,
   machines,
   operators,
   sites,
@@ -134,7 +498,7 @@ export function MachineOperationsForm({
     machineId: '',
     operatorId: '',
     siteId: '',
-    shiftType: getCurrentShift(),
+    shiftType: initialShift ?? getCurrentShift(),
     startTime: getDefaultStartTime(),
     endTime: '',
     startSmu: '',
@@ -364,27 +728,20 @@ export function MachineOperationsForm({
     const nextEndStr = field === 'endSmu' ? rawValue : formData.endSmu;
     setFormData((prev) => ({ ...prev, [field]: rawValue }));
 
-    const parsedStart = nextStartStr.trim() !== '' ? Number.parseFloat(nextStartStr) : null;
-    const parsedEnd = nextEndStr.trim() !== '' ? Number.parseFloat(nextEndStr) : null;
     const minAllowedStartSmr =
       selectedMachine?.latest_smu != null ? Number(selectedMachine.latest_smu) : null;
-
     const smrCheck = validateSmrOdometerEntry({
-      startSmr: parsedStart !== null && !Number.isNaN(parsedStart) ? parsedStart : null,
-      stopSmr: parsedEnd !== null && !Number.isNaN(parsedEnd) ? parsedEnd : null,
+      startSmr: parseFiniteFloat(nextStartStr),
+      stopSmr: parseFiniteFloat(nextEndStr),
       minAllowedStartSmr,
       maxAllowedShiftHours,
     });
 
     if (!smrCheck.valid && smrCheck.error) {
       const targetErrKey = smrCheck.violatedField === 'startSmr' ? 'startSmu' : 'endSmu';
-      setErrors((prev) => ({
-        ...prev,
-        [targetErrKey]: smrCheck.error!,
-      }));
-      toast.error(`${selectedMachine?.name ? `${selectedMachine.name}: ` : ''}${smrCheck.error}`, {
-        id: 'smr-odometer-constraint',
-      });
+      setErrors((prev) => ({ ...prev, [targetErrKey]: smrCheck.error! }));
+      const prefix = selectedMachine?.name ? `${selectedMachine.name}: ` : '';
+      toast.error(`${prefix}${smrCheck.error}`, { id: 'smr-odometer-constraint' });
       return;
     }
 
@@ -396,80 +753,17 @@ export function MachineOperationsForm({
     });
   };
 
-  // Validation
   const validate = () => {
-    const newErrors: Record<string, string> = {};
-
-    if (!formData.machineId) {
-      newErrors.machineId = 'Select a machine';
-    }
-
-    if (!formData.operatorId) {
-      newErrors.operatorId = 'Select an operator';
-    }
-
-    if (!formData.siteId) {
-      newErrors.siteId = 'Select a site/location';
-    }
-
-    if (!formData.startSmu) {
-      newErrors.startSmu = 'Enter start SMR';
-    } else if (Number.isNaN(parseFloat(formData.startSmu))) {
-      newErrors.startSmu = 'Start SMR must be a valid number';
-    }
-
-    if (formData.endSmu && Number.isNaN(parseFloat(formData.endSmu))) {
-      newErrors.endSmu = 'Stop SMR must be a valid number';
-    }
-
-    const parsedStart = formData.startSmu ? parseFloat(formData.startSmu) : null;
-    const parsedEnd = formData.endSmu ? parseFloat(formData.endSmu) : null;
-    const minAllowedStartSmr =
-      selectedMachine?.latest_smu != null ? Number(selectedMachine.latest_smu) : null;
-
-    const smrCheck = validateSmrOdometerEntry({
-      startSmr: parsedStart !== null && !Number.isNaN(parsedStart) ? parsedStart : null,
-      stopSmr: parsedEnd !== null && !Number.isNaN(parsedEnd) ? parsedEnd : null,
-      minAllowedStartSmr,
+    const baseErrors = validateRequiredAndNumericSmr(formData);
+    const smrErrors = validateSmrConstraints({
+      formData,
+      selectedMachine,
+      engDelayHours,
+      hoursWorked,
       maxAllowedShiftHours,
     });
-
-    if (!smrCheck.valid && smrCheck.error) {
-      const targetErrKey = smrCheck.startSmrError !== null ? 'startSmu' : 'endSmu';
-      newErrors[targetErrKey] = smrCheck.error;
-    }
-
-    if (engDelayHours > 0 && hoursWorked !== null && hoursWorked > maxAllowedShiftHours) {
-      newErrors.endSmu = `Engineering logged ${engDelayHours.toFixed(1)}h breakdown delay on this 12h shift. Max remaining shift hours: ${maxAllowedShiftHours.toFixed(1)}h.`;
-    } else if (hoursWorked !== null && hoursWorked > 14) {
-      newErrors.endSmu = 'Hours cannot exceed 14 per shift';
-    }
-
-    if (isDrillRig) {
-      if (!formData.metersDrilled.trim()) {
-        newErrors.metersDrilled = 'Enter meters drilled';
-      } else if (
-        Number.isNaN(parseFloat(formData.metersDrilled)) ||
-        parseFloat(formData.metersDrilled) < 0
-      ) {
-        newErrors.metersDrilled = 'Meters must be a valid number >= 0';
-      }
-
-      if (!formData.blockDrilled.trim()) {
-        newErrors.blockDrilled = 'Enter or select block drilled';
-      }
-
-      if (!formData.holesDrilled.trim()) {
-        newErrors.holesDrilled = 'Enter holes drilled';
-      } else if (
-        Number.isNaN(Number(formData.holesDrilled)) ||
-        Number(formData.holesDrilled) < 0 ||
-        !Number.isInteger(Number(formData.holesDrilled))
-      ) {
-        newErrors.holesDrilled = 'Holes must be a valid whole number >= 0';
-      }
-    }
-
+    const drillErrors = isDrillRig ? validateDrillRigEntries(formData) : {};
+    const newErrors = { ...baseErrors, ...smrErrors, ...drillErrors };
     setErrors(newErrors);
     return {
       isValid: Object.keys(newErrors).length === 0,
@@ -477,201 +771,42 @@ export function MachineOperationsForm({
     };
   };
 
-  // Handle submit
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
     const validation = validate();
     if (!validation.isValid) {
-      const errorKeys = Object.keys(validation.errors);
-      const firstField = errorKeys[0];
-      const firstMsg =
-        firstField && validation.errors[firstField]
-          ? validation.errors[firstField]
-          : 'Please fix the errors in the form.';
-      toast.error(`Invalid Operation Entry: ${firstMsg}`, {
-        id: 'machine-ops-submit-denied',
-      });
-
-      // Feedback 6: Auto-scroll page to the cell where error occurred and focus
-      if (typeof document !== 'undefined' && firstField) {
-        const targetElement = document.querySelector(
-          `[data-field="${firstField}"], #${firstField}Input, [name="${firstField}"]`
-        );
-        if (targetElement) {
-          if (typeof targetElement.scrollIntoView === 'function') {
-            targetElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-          const focusable =
-            targetElement.tagName === 'INPUT' || targetElement.tagName === 'SELECT'
-              ? targetElement
-              : targetElement.querySelector('input, select');
-          if (
-            focusable &&
-            'focus' in focusable &&
-            typeof (focusable as HTMLElement).focus === 'function'
-          ) {
-            (focusable as HTMLElement).focus();
-          }
-        }
-      }
+      focusFirstInvalidField(validation.errors);
       return;
     }
 
     setIsSubmitting(true);
-
     try {
-      const today = getOperationalToday('Africa/Johannesburg');
-      const startSmuVal = formData.startSmu ? parseFloat(formData.startSmu) : null;
-      const endSmuVal = formData.endSmu ? parseFloat(formData.endSmu) : null;
-
-      const insertPayload: Record<string, unknown> = {
-        department_id: departmentId,
-        machine_id: formData.machineId,
-        operator_id: formData.operatorId,
-        site_id: formData.siteId,
-        shift_date: today,
-        shift_type: formData.shiftType,
-        start_time: formData.startTime,
-        end_time: formData.endTime || null,
-        start_smu: startSmuVal,
-        end_smu: endSmuVal,
-        operational_status: formData.endsOnBreakdown ? 'BREAKDOWN' : 'ACTIVE',
-      };
-
-      if (isDrillRig) {
-        insertPayload.block_drilled = formData.blockDrilled.trim();
-        insertPayload.meters_drilled = parseFloat(formData.metersDrilled);
-        insertPayload.holes_drilled = parseInt(formData.holesDrilled, 10);
-      } else if (isDozer) {
-        insertPayload.block_drilled =
-          formData.dozerActivityType === 'rollover'
-            ? 'Roll Over'
-            : formData.dozerOtherDetails.trim()
-              ? `Other: ${formData.dozerOtherDetails.trim()}`
-              : 'Other';
-      }
-
-      const { data: existingShiftOps } = await supabase
-        .from('machine_operations')
-        .select('id')
-        .eq('department_id', departmentId)
-        .eq('machine_id', formData.machineId)
-        .eq('shift_date', today)
-        .eq('shift_type', formData.shiftType)
-        .order('created_at', { ascending: false })
-        .limit(1);
-
-      const existingOpId = existingShiftOps?.[0]?.id;
-      const { data, error } = existingOpId
-        ? await supabase
-            .from('machine_operations')
-            .update(insertPayload as never)
-            .eq('id', existingOpId)
-            .select()
-            .single()
-        : await supabase
-            .from('machine_operations')
-            .insert(insertPayload as never)
-            .select()
-            .single();
-
-      if (error) throw error;
-
-      const isDozerRollover = isDozer && formData.dozerActivityType === 'rollover';
-
-      if (
-        isDozerRollover &&
-        startSmuVal !== null &&
-        endSmuVal !== null &&
-        endSmuVal >= startSmuVal
-      ) {
-        const selectedSite = sites.find((s) => s.id === formData.siteId);
-        const selectedOperator = operators.find((op) => op.id === formData.operatorId);
-        await supabase.from('dozer_rollover_logs').insert({
-          department_id: departmentId,
-          shift_date: today,
-          shift_type: formData.shiftType,
-          site_code: selectedSite?.site_code || 'EXT',
-          machine_id: formData.machineId,
-          operator_name: selectedOperator?.full_name || null,
-          start_smu: startSmuVal,
-          end_smu: endSmuVal,
-          push_factor_bcm_per_hour: DOZER_PUSH_FACTOR_BCM_PER_HOUR,
-        } as never);
-      }
-
-      // If machine ends shift on breakdown, persist active breakdown + auto-carry over into new shift
-      if (formData.endsOnBreakdown && selectedMachine) {
-        const carryOverSmr = endSmuVal ?? startSmuVal ?? 0;
-        const nextShift = computeNextShiftSlot(today, formData.shiftType);
-        const reasonText =
-          formData.breakdownReason.trim() ||
-          'Ended shift on breakdown (auto-carried over into new shift)';
-
-        await Promise.allSettled([
-          supabase.from('breakdowns').insert({
-            department_id: departmentId,
-            fleet_id: selectedMachine.serial_number || selectedMachine.name,
-            machine_name: selectedMachine.name,
-            machine_type: selectedMachine.machine_type,
-            reason: `${reasonText} [Shift Delay: 12.0h]`,
-            date_in: today,
-            time_in: new Date().toTimeString().slice(0, 8),
-            status: 'active',
-            shared_with_departments: ['control-room', 'engineering'],
-          } as never),
-          supabase.from('machine_operations').insert({
-            department_id: departmentId,
-            machine_id: formData.machineId,
-            operator_id: formData.operatorId || null,
-            site_id: formData.siteId || null,
-            shift_date: nextShift.shiftDate,
-            shift_type: nextShift.shiftType,
-            start_time: nextShift.startTime,
-            start_smu: carryOverSmr,
-            end_smu: carryOverSmr,
-            operational_status: 'BREAKDOWN',
-          } as never),
-        ]);
-      }
-
-      // Store the operation ID and machine ID for delay entries
-      if (data?.id) {
-        setLastOperationId(data.id);
+      const result = await submitValidMachineOperation({
+        supabase,
+        departmentId,
+        shiftDate,
+        formData,
+        selectedMachine,
+        sites,
+        operators,
+        isDrillRig,
+        isDozer,
+      });
+      if (result.id) {
+        setLastOperationId(result.id);
         setLastOperationMachineId(formData.machineId);
         setShowDelaySection(true);
       }
-
-      // Clear form and localStorage
-      setFormData({
-        machineId: '',
-        operatorId: formData.operatorId, // Keep operator for next entry
-        siteId: formData.siteId, // Keep site for next entry
-        shiftType: formData.shiftType,
-        startTime: formData.endTime || getDefaultStartTime(), // End time becomes next start
-        endTime: '',
-        startSmu: formData.endSmu || '', // End SMU carries over to next start SMU
-        endSmu: '',
-        metersDrilled: '',
-        blockDrilled: '',
-        holesDrilled: '',
-        dozerActivityType: 'rollover',
-        dozerOtherDetails: '',
-        endsOnBreakdown: false,
-        breakdownReason: '',
-      });
+      setFormData(buildClearedOperationForm(formData, getDefaultStartTime()));
       localStorage.removeItem(getAutoSaveKey(departmentId));
-
-      toast.success(
-        isDrillRig
-          ? 'Drill operation logged & synced to Drilling Department'
-          : 'Machine operation logged successfully'
-      );
-      // Refresh page to show new data
-      await invalidateShiftSheetCache({ departmentId, wroteDozerRolls: isDozerRollover }).catch(
-        () => {}
-      );
+      const msg = isDrillRig
+        ? 'Drill operation logged & synced to Drilling Department'
+        : 'Machine operation logged successfully';
+      toast.success(msg);
+      await invalidateShiftSheetCache({
+        departmentId,
+        wroteDozerRolls: result.isDozerRollover,
+      }).catch(() => {});
       router.refresh();
     } catch (_err) {
       toast.error('Failed to save. Please try again.');

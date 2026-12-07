@@ -32,8 +32,9 @@ import {
   Pickaxe,
 } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import type { ElementType } from 'react';
+import { withShiftQuery } from '~/lib/shift-query';
 
 interface TabItem {
   name: string;
@@ -114,8 +115,88 @@ const QUICK_NAV_TRIGGER_CLASS = cn(
 const QUICK_NAV_SHINE_CLASS =
   'pointer-events-none absolute inset-0 -translate-x-full animate-[shimmer_3.5s_infinite] bg-gradient-to-r from-transparent via-white/40 to-transparent';
 
+const SHIFT_COMPILATION_PATHS = new Set([
+  '/control-room/shift-compilation',
+  '/control-room/shift-coverage',
+]);
+
+function isQuickTabActive(tab: TabItem, pathname: string | null): boolean {
+  if (pathname === tab.href) return true;
+  return tab.name === 'shift-compilation' && SHIFT_COMPILATION_PATHS.has(pathname ?? '');
+}
+
+function QuickNavTabItem({
+  tab,
+  isActive,
+  href,
+}: {
+  tab: TabItem;
+  isActive: boolean;
+  href: string;
+}) {
+  const Icon = tab.icon;
+  return (
+    <DropdownMenuItem
+      asChild
+      className={cn(
+        'cursor-pointer select-none rounded-lg px-2.5 py-2 outline-none transition-colors duration-150',
+        isActive
+          ? 'bg-[var(--accent-blue)]/10 font-medium text-[var(--accent-blue)]'
+          : 'text-[var(--text-secondary)] hover:bg-black/[0.04] hover:text-[var(--text-heading)]'
+      )}
+    >
+      <Link href={href} className="flex w-full items-start gap-3">
+        <div
+          className={cn(
+            'mt-0.5 shrink-0 rounded-md p-1.5',
+            isActive
+              ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]'
+              : 'bg-black/[0.04] text-[var(--text-secondary)] group-hover:text-[var(--text-heading)]'
+          )}
+        >
+          <Icon className="h-4 w-4" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-1">
+            <span className="truncate font-medium text-[var(--text-heading)] text-xs">
+              {tab.label}
+            </span>
+            {isActive && (
+              <span className="rounded bg-[var(--accent-blue)]/15 px-1.5 py-0.5 font-semibold text-[9px] text-[var(--accent-blue)] uppercase tracking-wider">
+                Active
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-muted)]">
+            {tab.description}
+          </p>
+        </div>
+      </Link>
+    </DropdownMenuItem>
+  );
+}
+
+function QuickNavMenuLabel() {
+  return (
+    <DropdownMenuLabel className="px-2.5 py-2 font-semibold text-[var(--text-heading)] text-xs">
+      <div className="flex items-center justify-between">
+        <span>Control Room Tabs</span>
+        <span className="font-normal text-[10px] text-[var(--text-muted)] uppercase tracking-wider">
+          Navigation
+        </span>
+      </div>
+      <p className="mt-0.5 font-normal text-[11px] text-[var(--text-secondary)]">
+        Quick jump to operational modules
+      </p>
+    </DropdownMenuLabel>
+  );
+}
+
 export function ControlRoomQuickNav() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeDate = searchParams.get('date');
+  const activeShift = searchParams.get('shift');
 
   return (
     <DropdownMenu>
@@ -140,69 +221,17 @@ export function ControlRoomQuickNav() {
         sideOffset={6}
         className="liquid-glass-light gold-steel-border gold-steel-border-slim fade-in-0 zoom-in-95 z-50 w-72 animate-in rounded-xl border border-white/20 bg-[var(--vibrancy-surface)] p-1.5 shadow-window backdrop-blur-xl sm:w-80"
       >
-        <DropdownMenuLabel className="px-2.5 py-2 font-semibold text-[var(--text-heading)] text-xs">
-          <div className="flex items-center justify-between">
-            <span>Control Room Tabs</span>
-            <span className="font-normal text-[10px] text-[var(--text-muted)] uppercase tracking-wider">
-              Navigation
-            </span>
-          </div>
-          <p className="mt-0.5 font-normal text-[11px] text-[var(--text-secondary)]">
-            Quick jump to operational modules
-          </p>
-        </DropdownMenuLabel>
+        <QuickNavMenuLabel />
         <DropdownMenuSeparator className="my-1 bg-[var(--border-subtle)]/60" />
         <div className="space-y-0.5">
-          {CONTROL_ROOM_QUICK_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isActive =
-              pathname === tab.href ||
-              (tab.name === 'dashboard' && pathname === '/control-room') ||
-              (tab.name === 'shift-compilation' &&
-                (pathname === '/control-room/shift-compilation' ||
-                  pathname === '/control-room/shift-coverage'));
-
-            return (
-              <DropdownMenuItem
-                key={tab.name}
-                asChild
-                className={cn(
-                  'cursor-pointer select-none rounded-lg px-2.5 py-2 outline-none transition-colors duration-150',
-                  isActive
-                    ? 'bg-[var(--accent-blue)]/10 font-medium text-[var(--accent-blue)]'
-                    : 'text-[var(--text-secondary)] hover:bg-black/[0.04] hover:text-[var(--text-heading)]'
-                )}
-              >
-                <Link href={tab.href} className="flex w-full items-start gap-3">
-                  <div
-                    className={cn(
-                      'mt-0.5 shrink-0 rounded-md p-1.5',
-                      isActive
-                        ? 'bg-[var(--accent-blue)]/20 text-[var(--accent-blue)]'
-                        : 'bg-black/[0.04] text-[var(--text-secondary)] group-hover:text-[var(--text-heading)]'
-                    )}
-                  >
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="truncate font-medium text-[var(--text-heading)] text-xs">
-                        {tab.label}
-                      </span>
-                      {isActive && (
-                        <span className="rounded bg-[var(--accent-blue)]/15 px-1.5 py-0.5 font-semibold text-[9px] text-[var(--accent-blue)] uppercase tracking-wider">
-                          Active
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-muted)]">
-                      {tab.description}
-                    </p>
-                  </div>
-                </Link>
-              </DropdownMenuItem>
-            );
-          })}
+          {CONTROL_ROOM_QUICK_TABS.map((tab) => (
+            <QuickNavTabItem
+              key={tab.name}
+              tab={tab}
+              isActive={isQuickTabActive(tab, pathname)}
+              href={withShiftQuery(tab.href, activeDate, activeShift)}
+            />
+          ))}
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

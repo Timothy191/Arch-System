@@ -12,6 +12,7 @@
 // THIS SOFTWARE AND ALL ASSOCIATED DOCUMENTATION ARE THE SOLE PROPERTY OF TIMOTHY
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
+import { logger } from '@repo/logger/server';
 import { cacheInvalidateTags } from '@repo/redis';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { revalidatePath } from 'next/cache';
@@ -27,6 +28,10 @@ import {
   provisionNewEmployee,
   updateEmployeeAction,
 } from './employee-provisioning';
+
+jest.mock('@repo/logger/server', () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
 
 jest.mock('@repo/supabase/server', () => ({
   createServerSupabaseClient: jest.fn(),
@@ -69,6 +74,110 @@ interface MockDbConfig {
   existingOperator?: { id: string } | null;
   existingBadge?: { id: string; qr_code: string; is_active: boolean } | null;
   updatedBadge?: { id: string; qr_code: string; is_active: boolean } | null;
+}
+
+function createPersonnelTableMock(config: MockDbConfig) {
+  return {
+    select: jest.fn().mockReturnValue({
+      order: jest.fn().mockReturnValue({
+        limit: jest.fn().mockResolvedValue({
+          data: config.personnelList ?? [],
+          error: null,
+        }),
+      }),
+      eq: jest.fn().mockReturnValue({
+        maybeSingle: jest.fn().mockResolvedValue({
+          data: config.existingPersonnelConflict ?? null,
+          error: null,
+        }),
+        neq: jest.fn().mockReturnValue({
+          maybeSingle: jest.fn().mockResolvedValue({
+            data: config.existingPersonnelConflict ?? null,
+            error: null,
+          }),
+        }),
+      }),
+    }),
+    insert: jest.fn((payload: Record<string, unknown>) => ({
+      select: jest.fn().mockReturnValue({
+        single: jest.fn().mockResolvedValue({
+          data:
+            config.personnelWriteError || config.insertedPersonnel === null
+              ? null
+              : (config.insertedPersonnel ?? { id: EMP_UUID, ...payload }),
+          error: config.personnelWriteError ?? null,
+        }),
+      }),
+    })),
+    update: jest.fn((payload: Record<string, unknown>) => ({
+      eq: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          single: jest.fn().mockResolvedValue({
+            data:
+              config.personnelWriteError || config.insertedPersonnel === null
+                ? null
+                : (config.insertedPersonnel ?? {
+                    id: EMP_UUID,
+                    emp_code: 'EMP-10001',
+                    ...payload,
+                  }),
+            error: config.personnelWriteError ?? null,
+          }),
+        }),
+      }),
+    })),
+  };
+}
+
+function createBadgesTableMock(
+  config: MockDbConfig,
+  badgesInserts: Array<Record<string, unknown>>,
+  badgesUpdates: Array<Record<string, unknown>>
+) {
+  return {
+    select: jest.fn().mockReturnValue({
+      eq: jest.fn().mockReturnValue({
+        maybeSingle: jest.fn().mockResolvedValue({
+          data: config.existingBadge ?? null,
+          error: null,
+        }),
+      }),
+    }),
+    insert: jest.fn((payload: Record<string, unknown>) => {
+      badgesInserts.push(payload);
+      return {
+        select: jest.fn().mockReturnValue({
+          single: jest.fn().mockResolvedValue({
+            data: config.badgeWriteError
+              ? null
+              : (config.insertedBadge ?? {
+                  id: BADGE_UUID,
+                  qr_code: payload.qr_code,
+                  is_active: true,
+                }),
+            error: config.badgeWriteError ?? null,
+          }),
+        }),
+      };
+    }),
+    update: jest.fn((payload: Record<string, unknown>) => {
+      badgesUpdates.push(payload);
+      return {
+        eq: jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({
+            single: jest.fn().mockResolvedValue({
+              data: config.updatedBadge ?? {
+                id: BADGE_UUID,
+                qr_code: (payload.qr_code as string) ?? 'QR-EXISTING',
+                is_active: true,
+              },
+              error: null,
+            }),
+          }),
+        }),
+      };
+    }),
+  };
 }
 
 function buildSupabaseMock(config: MockDbConfig = {}) {
@@ -125,106 +234,11 @@ function buildSupabaseMock(config: MockDbConfig = {}) {
       }
 
       if (table === 'personnel') {
-        return {
-          select: jest.fn().mockReturnValue({
-            order: jest.fn().mockReturnValue({
-              limit: jest.fn().mockResolvedValue({
-                data: config.personnelList ?? [],
-                error: null,
-              }),
-            }),
-            eq: jest.fn().mockReturnValue({
-              maybeSingle: jest.fn().mockResolvedValue({
-                data: config.existingPersonnelConflict ?? null,
-                error: null,
-              }),
-              neq: jest.fn().mockReturnValue({
-                maybeSingle: jest.fn().mockResolvedValue({
-                  data: config.existingPersonnelConflict ?? null,
-                  error: null,
-                }),
-              }),
-            }),
-          }),
-          insert: jest.fn((payload: Record<string, unknown>) => ({
-            select: jest.fn().mockReturnValue({
-              single: jest.fn().mockResolvedValue({
-                data:
-                  config.personnelWriteError || config.insertedPersonnel === null
-                    ? null
-                    : (config.insertedPersonnel ?? {
-                        id: EMP_UUID,
-                        ...payload,
-                      }),
-                error: config.personnelWriteError ?? null,
-              }),
-            }),
-          })),
-          update: jest.fn((payload: Record<string, unknown>) => ({
-            eq: jest.fn().mockReturnValue({
-              select: jest.fn().mockReturnValue({
-                single: jest.fn().mockResolvedValue({
-                  data:
-                    config.personnelWriteError || config.insertedPersonnel === null
-                      ? null
-                      : (config.insertedPersonnel ?? {
-                          id: EMP_UUID,
-                          emp_code: 'EMP-10001',
-                          ...payload,
-                        }),
-                  error: config.personnelWriteError ?? null,
-                }),
-              }),
-            }),
-          })),
-        };
+        return createPersonnelTableMock(config);
       }
 
       if (table === 'badges') {
-        return {
-          select: jest.fn().mockReturnValue({
-            eq: jest.fn().mockReturnValue({
-              maybeSingle: jest.fn().mockResolvedValue({
-                data: config.existingBadge ?? null,
-                error: null,
-              }),
-            }),
-          }),
-          insert: jest.fn((payload: Record<string, unknown>) => {
-            badgesInserts.push(payload);
-            return {
-              select: jest.fn().mockReturnValue({
-                single: jest.fn().mockResolvedValue({
-                  data: config.badgeWriteError
-                    ? null
-                    : (config.insertedBadge ?? {
-                        id: BADGE_UUID,
-                        qr_code: payload.qr_code,
-                        is_active: true,
-                      }),
-                  error: config.badgeWriteError ?? null,
-                }),
-              }),
-            };
-          }),
-          update: jest.fn((payload: Record<string, unknown>) => {
-            badgesUpdates.push(payload);
-            return {
-              eq: jest.fn().mockReturnValue({
-                select: jest.fn().mockReturnValue({
-                  single: jest.fn().mockResolvedValue({
-                    data: config.updatedBadge ?? {
-                      id: BADGE_UUID,
-                      qr_code: (payload.qr_code as string) ?? 'QR-EXISTING',
-                      is_active: true,
-                    },
-                    error: null,
-                  }),
-                }),
-              }),
-            };
-          }),
-        };
+        return createBadgesTableMock(config, badgesInserts, badgesUpdates);
       }
 
       if (table === 'operators') {
@@ -472,14 +486,40 @@ describe('employee-provisioning server actions', () => {
         personnelWriteError: { message: 'insert rejected' },
       });
 
-      await expect(
-        provisionNewEmployee({
+      let caughtError: unknown = null;
+      try {
+        await provisionNewEmployee({
           first_name: 'Err',
           surname: 'User',
           id_number: '9001010000082',
           job_title: 'Operator',
-        })
-      ).rejects.toThrow(DatabaseError);
+        });
+      } catch (err) {
+        caughtError = err;
+      }
+      expect(caughtError).toBeInstanceOf(DatabaseError);
+    });
+
+    it('logs structured warning when badge insert fails non-fatally', async () => {
+      buildSupabaseMock({
+        employeeRole: 'supervisor',
+        badgeWriteError: { message: 'badge insert failed' },
+      });
+
+      const result = await provisionNewEmployee({
+        first_name: 'Sam',
+        surname: 'Mokoena',
+        id_number: '9101010000089',
+        job_title: 'Excavator Operator',
+        emp_code: 'OP-CRW-09',
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data.badge).toBeNull();
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ empCode: 'OP-CRW-09' }),
+        'Personnel created but badge registration failed'
+      );
     });
   });
 

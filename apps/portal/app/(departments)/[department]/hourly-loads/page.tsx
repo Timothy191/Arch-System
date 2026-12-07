@@ -12,26 +12,37 @@
 import { GlassCard } from '@repo/ui/GlassCard';
 import { Logo } from '@repo/ui/Logo';
 import { PageHeader } from '@repo/ui/PageHeader';
-import { getCurrentShift } from '@repo/utils';
+import { getCurrentShift, getOperationalToday } from '@repo/utils';
 import { connection } from 'next/server';
 import { withAsyncSpan } from '@/lib/observability/tracing';
+import { ControlRoomShiftDateBar } from '~/components/control-room/ControlRoomShiftDateBar';
 import { getMineralRegistry } from '~/features/admin/actions/minerals';
-import { getDepartmentContext, requireDepartment } from '~/lib/dept-context';
+import {
+  getDepartmentContext,
+  requireDepartment,
+  resolveOperationalShiftType,
+} from '~/lib/dept-context';
 import { HourlyLoadsGrid } from './HourlyLoadsGrid';
 import { HAUL_TRUCK_MACHINE_TYPES } from './loads-utils';
 
 export default async function HourlyLoadsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ department: string }>;
+  searchParams?: Promise<{ date?: string; shift?: string }>;
 }) {
   await connection();
   const { department } = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : {};
   requireDepartment(department, 'control-room');
 
+  const operationalToday = getOperationalToday();
   const { deptId, supabase, today } = await getDepartmentContext({
     department,
+    date: resolvedSearchParams.date,
   });
+  const initialShift = resolveOperationalShiftType(resolvedSearchParams.shift, getCurrentShift());
 
   // Parallel fetch of fleet dump trucks, excavators, today's loads, sites, mine blocks, excavator activities, active breakdowns, and mineral registry
   const [
@@ -102,6 +113,7 @@ export default async function HourlyLoadsPage({
         supabase
           .from('machine_operations')
           .select('machine_id, end_smu')
+          .lte('shift_date', today)
           .not('end_smu', 'is', null)
           .order('shift_date', { ascending: false })
           .order('end_smu', { ascending: false })
@@ -142,16 +154,24 @@ export default async function HourlyLoadsPage({
         />
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
           <PageHeader title="Hourly Loads Sheet" showDate={false} />
-          <div className="gold-steel-border gold-steel-border-slim inline-flex items-center gap-2 rounded-full border border-accent-gold/50 bg-white/90 px-3 py-1 font-mono font-semibold text-[var(--accent-blue)] text-xs shadow-2xs">
-            <Logo variant="gold" className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              {(machines || []).length} Haulers · {(excavators || []).length} Excavators
-            </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ControlRoomShiftDateBar
+              shiftDate={today}
+              shiftType={initialShift}
+              operationalToday={operationalToday}
+            />
+            <div className="gold-steel-border gold-steel-border-slim inline-flex items-center gap-2 rounded-full border border-accent-gold/50 bg-white/90 px-3 py-1 font-mono font-semibold text-[var(--accent-blue)] text-xs shadow-2xs">
+              <Logo variant="gold" className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {(machines || []).length} Haulers · {(excavators || []).length} Excavators
+              </span>
+            </div>
           </div>
         </div>
       </GlassCard>
 
       <HourlyLoadsGrid
+        key={`${today}:${initialShift}`}
         departmentId={deptId}
         machines={machines || []}
         excavators={excavators || []}
@@ -165,7 +185,7 @@ export default async function HourlyLoadsPage({
         latestSmrByMachine={latestSmrByMachine}
         mineralRegistry={mineralRegistry}
         today={today}
-        initialShift={getCurrentShift()}
+        initialShift={initialShift}
       />
 
       <div className="flex items-center gap-6 text-[var(--text-muted)] text-xs">

@@ -49,6 +49,46 @@ export interface WeatherNaturalDelayMonitorState {
   lastCheckedAt: Date | null;
 }
 
+function computeStalledMinutes(
+  loads: Array<{ created_at?: string | null }> | null,
+  shiftDate: string,
+  shiftType: 'day' | 'night',
+  now: Date
+): number {
+  const latestCreatedAt = loads?.[0]?.created_at;
+  if (latestCreatedAt) {
+    const lastLoadTime = new Date(latestCreatedAt);
+    return Math.max(0, Math.floor((now.getTime() - lastLoadTime.getTime()) / 60_000));
+  }
+  const shiftStartHour = shiftType === 'day' ? '06' : '18';
+  const shiftStartTime = new Date(`${shiftDate}T${shiftStartHour}:00:00+02:00`);
+  return Math.max(0, Math.floor((now.getTime() - shiftStartTime.getTime()) / 60_000));
+}
+
+function evaluateRainDelayAlert(
+  isRaining: boolean,
+  weatherCode: number | null,
+  stalledMinutes: number,
+  lastLoggedHoursRef: { current: number },
+  onAutoLog?: (hours: number, reason: string) => void
+): string | null {
+  if (!isRaining) {
+    lastLoggedHoursRef.current = 0;
+    return null;
+  }
+  if (stalledMinutes < ONE_HOUR_MINUTES) {
+    return null;
+  }
+  const targetAutoHours = stalledMinutes >= TWO_HOURS_MINUTES ? 2.0 : 1.0;
+  const alertMessage = `Rain/mist detected (WMO ${weatherCode}) and hourly loads stalled for ${stalledMinutes}m — Auto-logged ${targetAutoHours.toFixed(1)}h Natural Delay`;
+  if (targetAutoHours > lastLoggedHoursRef.current) {
+    lastLoggedHoursRef.current = targetAutoHours;
+    onAutoLog?.(targetAutoHours, alertMessage);
+    toast.warning(alertMessage);
+  }
+  return alertMessage;
+}
+
 export function useWeatherNaturalDelayMonitor({
   departmentId,
   shiftDate,
@@ -81,52 +121,24 @@ export function useWeatherNaturalDelayMonitor({
         const weatherCode = weather?.weatherCode ?? null;
         const isRaining = weatherCode !== null && RAIN_MIST_WMO_CODES.has(weatherCode);
 
-        let stalledMinutes = 0;
         const supabase = createBrowserSupabaseClient();
         const { data: loads } = await supabase
           .from('hourly_loads')
-          .select('id, created_at, load_count')
+          .select('id, created_at, total_loads')
           .eq('department_id', departmentId)
-          .eq('shift_date', shiftDate)
+          .eq('load_date', shiftDate)
           .eq('shift_type', shiftType)
           .order('created_at', { ascending: false })
           .limit(1);
 
-        const now = new Date();
-        if (loads && loads.length > 0 && loads[0]?.created_at) {
-          const lastLoadTime = new Date(loads[0].created_at);
-          stalledMinutes = Math.max(
-            0,
-            Math.floor((now.getTime() - lastLoadTime.getTime()) / 60_000)
-          );
-        } else {
-          // If no load records for this shift yet, estimate elapsed shift minutes
-          const shiftStartHour = shiftType === 'day' ? 6 : 18;
-          const shiftStartTime = new Date(
-            `${shiftDate}T${String(shiftStartHour).padStart(2, '0')}:00:00+02:00`
-          );
-          stalledMinutes = Math.max(
-            0,
-            Math.floor((now.getTime() - shiftStartTime.getTime()) / 60_000)
-          );
-        }
-
-        let alertMessage: string | null = null;
-        let targetAutoHours = 0;
-
-        if (isRaining && stalledMinutes >= ONE_HOUR_MINUTES) {
-          targetAutoHours = stalledMinutes >= TWO_HOURS_MINUTES ? 2.0 : 1.0;
-          alertMessage = `Rain/mist detected (WMO ${weatherCode}) and hourly loads stalled for ${stalledMinutes}m — Auto-logged ${targetAutoHours.toFixed(1)}h Natural Delay`;
-
-          if (targetAutoHours > lastLoggedHoursRef.current) {
-            lastLoggedHoursRef.current = targetAutoHours;
-            onAutoLogRef.current?.(targetAutoHours, alertMessage);
-            toast.warning(alertMessage);
-          }
-        } else if (!isRaining && lastLoggedHoursRef.current > 0) {
-          // Hourly loads or weather resumed
-          lastLoggedHoursRef.current = 0;
-        }
+        const stalledMinutes = computeStalledMinutes(loads, shiftDate, shiftType, new Date());
+        const alertMessage = evaluateRainDelayAlert(
+          isRaining,
+          weatherCode,
+          stalledMinutes,
+          lastLoggedHoursRef,
+          onAutoLogRef.current
+        );
 
         if (isMounted) {
           startTransition(() => {

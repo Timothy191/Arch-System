@@ -11,9 +11,11 @@
 
 import { Divider } from '@repo/ui/Divider';
 import { GlassCard } from '@repo/ui/GlassCard';
+import { getOperationalToday } from '@repo/utils';
 import dynamic from 'next/dynamic';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
+import { ControlRoomShiftDateBar } from '~/components/control-room/ControlRoomShiftDateBar';
 import { ErrorBoundary } from '~/components/ErrorBoundary';
 import { getDepartmentContext } from '~/lib/dept-context';
 import { ControlRoomSummaryGridClient } from '../[department]/ControlRoomSummaryGridClient';
@@ -65,9 +67,18 @@ function SummaryGridSkeleton() {
   );
 }
 
-export default async function ControlRoomPage() {
+export default async function ControlRoomPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ date?: string }>;
+}) {
   await connection();
-  const { deptId, today } = await getDepartmentContext({ department: 'control-room' });
+  const resolvedSearchParams = searchParams ? await searchParams : {};
+  const operationalToday = getOperationalToday();
+  const { deptId, today } = await getDepartmentContext({
+    department: 'control-room',
+    date: resolvedSearchParams.date,
+  });
 
   return (
     <ErrorBoundary context="Control Room Dashboard">
@@ -79,7 +90,8 @@ export default async function ControlRoomPage() {
               title="Control Room Dashboard"
               subtitle="Live SCADA monitoring, production metrics, and shift dispatch."
             />
-            <div className="flex items-center gap-3 self-start sm:self-auto">
+            <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+              <ControlRoomShiftDateBar shiftDate={today} operationalToday={operationalToday} />
               <ControlRoomQuickNav />
             </div>
           </div>

@@ -9,11 +9,17 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
-import { getCurrentShift } from '@repo/utils';
+import { createServiceRoleClient } from '@repo/supabase/service-role';
+import { getCurrentShift, getOperationalToday } from '@repo/utils';
 import { connection } from 'next/server';
+import { ControlRoomShiftDateBar } from '~/components/control-room/ControlRoomShiftDateBar';
 import { getMineralRegistry } from '~/features/admin/actions/minerals';
 import { getOperationalTargets } from '~/features/admin/actions/targets';
-import { getDepartmentContext, requireDepartment } from '~/lib/dept-context';
+import {
+  getDepartmentContext,
+  requireDepartment,
+  resolveOperationalShiftType,
+} from '~/lib/dept-context';
 import { HAUL_TRUCK_MACHINE_TYPES, parseExcavatorMaterial } from '../hourly-loads/loads-utils';
 import { ExcavatorActivityForm } from './ExcavatorActivityForm';
 import { ExcavatorActivityList } from './ExcavatorActivityList';
@@ -29,22 +35,37 @@ const RECENT_SMR_OPS_LIMIT = 200;
 
 export default async function ExcavatorActivityPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ department: string }>;
+  searchParams?: Promise<{ date?: string; shift?: string }>;
 }) {
   await connection();
   const { department: deptSlug } = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : {};
   requireDepartment(deptSlug, 'control-room');
 
+  const operationalToday = getOperationalToday();
   const { deptId, supabase, today } = await getDepartmentContext({
     department: deptSlug,
+    date: resolvedSearchParams.date,
   });
+  const initialShift = resolveOperationalShiftType(resolvedSearchParams.shift, getCurrentShift());
+
+  const serviceSupabase = (() => {
+    try {
+      return createServiceRoleClient();
+    } catch {
+      return supabase;
+    }
+  })();
 
   // Parallel fetch of independent reference data, today's activity, mineral registry, and targets
   const [
     { data: excavators },
     { data: dumpers },
-    { data: operators },
+    { data: rawOperators },
+    { data: activePersonnel },
     { data: sites },
     { data: mineBlocks },
     { data: todayActivity },
@@ -68,6 +89,7 @@ export default async function ExcavatorActivityPage({
       .select('id, full_name, employee_code, role')
       .eq('active', true)
       .order('full_name'),
+    serviceSupabase.from('personnel').select('emp_code, job_title').eq('status', 'Active'),
     supabase.from('sites').select('id, name, site_code, active').eq('active', true).order('name'),
     supabase
       .from('mine_blocks')
@@ -85,6 +107,17 @@ export default async function ExcavatorActivityPage({
     getMineralRegistry(),
     getOperationalTargets(),
   ]);
+
+  const jobTitleByCode = new Map<string, string>();
+  for (const person of activePersonnel ?? []) {
+    if (person.emp_code && person.job_title) {
+      jobTitleByCode.set(person.emp_code.trim().toUpperCase(), person.job_title);
+    }
+  }
+  const operators = (rawOperators ?? []).map((op) => ({
+    ...op,
+    job_title: jobTitleByCode.get(op.employee_code.trim().toUpperCase()) ?? null,
+  }));
 
   const excavatorIds = (excavators ?? []).map((e) => e.id);
   const activityIds = todayActivity?.map((a) => a.id) || [];
@@ -168,6 +201,14 @@ export default async function ExcavatorActivityPage({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-end">
+        <ControlRoomShiftDateBar
+          shiftDate={today}
+          shiftType={initialShift}
+          operationalToday={operationalToday}
+        />
+      </div>
+
       <ExcavatorActivityTelemetryOverview
         totalBcm={totalBcm}
         totalLoads={totalLoads}
@@ -182,6 +223,7 @@ export default async function ExcavatorActivityPage({
       />
 
       <ExcavatorActivityForm
+        key={`${today}:${initialShift}`}
         departmentId={deptId}
         excavators={excavators || []}
         dumpers={dumpers || []}
@@ -195,7 +237,7 @@ export default async function ExcavatorActivityPage({
         shiftDelayHours={shiftDelayHours}
         mineralRegistry={mineralRegistry}
         today={today}
-        initialShift={getCurrentShift()}
+        initialShift={initialShift}
       />
 
       {todayActivity && todayActivity.length > 0 && (

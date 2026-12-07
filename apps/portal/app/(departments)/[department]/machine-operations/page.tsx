@@ -11,12 +11,17 @@
 
 import { GlassCard } from '@repo/ui/GlassCard';
 import { Logo } from '@repo/ui/Logo';
-import { getCurrentShift } from '@repo/utils';
+import { formatDate, getCurrentShift, getOperationalToday } from '@repo/utils';
 import dynamic from 'next/dynamic';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
+import { ControlRoomShiftDateBar } from '~/components/control-room/ControlRoomShiftDateBar';
 import { Interactive3DMachineStage } from '~/components/visualization/Interactive3DMachineStage';
-import { getDepartmentContext, requireDepartment } from '~/lib/dept-context';
+import {
+  getDepartmentContext,
+  requireDepartment,
+  resolveOperationalShiftType,
+} from '~/lib/dept-context';
 import { type BreakdownDelaySource, breakdownShiftDelayHours } from '~/lib/shift-completeness';
 import { MachineOperationsKpiStrip } from './MachineOperationsKpiStrip';
 
@@ -39,15 +44,21 @@ const MachineOperationsFilterableTable = dynamic(
 
 export default async function MachineOperationsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ department: string }>;
+  searchParams?: Promise<{ date?: string; shift?: string }>;
 }) {
   await connection();
   const { department: deptSlug } = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : {};
   requireDepartment(deptSlug, 'control-room');
+  const operationalToday = getOperationalToday();
   const { deptId, supabase, today } = await getDepartmentContext({
     department: deptSlug,
+    date: resolvedSearchParams.date,
   });
+  const currentShift = resolveOperationalShiftType(resolvedSearchParams.shift, getCurrentShift());
 
   // Parallel fetch of independent data
   const [
@@ -70,6 +81,7 @@ export default async function MachineOperationsPage({
     supabase
       .from('machine_operations')
       .select('machine_id, end_smu, shift_date, shift_type')
+      .lte('shift_date', today)
       .not('end_smu', 'is', null)
       .order('shift_date', { ascending: false })
       .order('end_smu', { ascending: false })
@@ -154,7 +166,6 @@ export default async function MachineOperationsPage({
     0
   );
 
-  const currentShift = getCurrentShift();
   const latestSMRMap = new Map<string, number>();
   const previousShiftStopSmrMap = new Map<string, number>();
   (
@@ -264,16 +275,18 @@ export default async function MachineOperationsPage({
   return (
     <div className="space-y-6">
       <GlassCard>
-        <div className="flex items-center justify-between">
-          <h2 className="font-medium text-2xl text-[var(--text-heading)]">Machine Operations</h2>
-          <p className="text-[var(--text-muted)] text-sm">
-            {new Date().toLocaleDateString('en-ZA', {
-              weekday: 'long',
-              year: 'numeric',
-              month: 'long',
-              day: 'numeric',
-            })}
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-medium text-2xl text-[var(--text-heading)]">Machine Operations</h2>
+            <p className="text-[var(--text-muted)] text-sm">
+              {formatDate(today, 'Africa/Johannesburg')}
+            </p>
+          </div>
+          <ControlRoomShiftDateBar
+            shiftDate={today}
+            shiftType={currentShift}
+            operationalToday={operationalToday}
+          />
         </div>
       </GlassCard>
 
@@ -297,7 +310,10 @@ export default async function MachineOperationsPage({
           fallback={<div className="h-64 animate-pulse rounded-2xl bg-[var(--bg-tertiary)]" />}
         >
           <MachineOperationsForm
+            key={`${today}:${currentShift}`}
             departmentId={deptId}
+            shiftDate={today}
+            initialShift={currentShift}
             machines={machinesWithSmu}
             operators={operators || []}
             sites={sites || []}
@@ -345,7 +361,10 @@ export default async function MachineOperationsPage({
           }
         >
           <MachineOperationsFilterableTable
+            key={`${today}:${currentShift}`}
             departmentId={deptId}
+            shiftDate={today}
+            initialShift={currentShift}
             machines={machinesWithSmu}
             operations={todayOperations || []}
             todayLoads={todayLoads || []}

@@ -34,6 +34,64 @@ interface SupervisorApprovalPanelProps {
   currentRole?: string | null;
 }
 
+function isSelfApprovalAttempt(
+  currentEmployeeId: string | null | undefined,
+  submitterId: string | null | undefined
+): boolean {
+  return Boolean(currentEmployeeId && submitterId && currentEmployeeId === submitterId);
+}
+
+function resolveApprovalErrorMessage(data: { code?: string; error?: string }): string {
+  if (data.error) return data.error;
+  return data.code === 'SEPARATION_OF_DUTIES_VIOLATION'
+    ? 'Submitter cannot approve their own shift closeout.'
+    : 'Failed to approve shift report.';
+}
+
+async function submitShiftApprovalRequest(
+  reportId: string,
+  approvalNote: string | undefined
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const response = await fetch('/api/control-room/shift-closeout/approve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reportId, approvalNote }),
+    });
+    const data = (await response.json().catch(() => ({}))) as {
+      success?: boolean;
+      code?: string;
+      error?: string;
+    };
+    if (!response.ok || !data.success) {
+      return { ok: false, error: resolveApprovalErrorMessage(data) };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error during shift approval.' };
+  }
+}
+
+function markReportApproved(
+  reports: ShiftReportSummary[],
+  reportId: string,
+  approverId: string | null | undefined,
+  note: string | undefined
+): ShiftReportSummary[] {
+  const approvedAt = new Date().toISOString();
+  return reports.map((r) =>
+    r.id === reportId
+      ? {
+          ...r,
+          status: 'approved',
+          approvedAt,
+          approverId,
+          approvalNote: note || r.approvalNote,
+        }
+      : r
+  );
+}
+
 export function SupervisorApprovalPanel({
   reports: initialReports,
   currentEmployeeId,
@@ -50,56 +108,25 @@ export function SupervisorApprovalPanel({
   }
 
   const handleApprove = async (reportId: string, submitterId?: string | null) => {
-    if (currentEmployeeId && submitterId && currentEmployeeId === submitterId) {
+    if (isSelfApprovalAttempt(currentEmployeeId, submitterId)) {
       toast.error(
         'Separation of duties violation: Submitter cannot approve their own shift closeout.'
       );
       return;
     }
 
+    const trimmedNote = notes[reportId]?.trim() || undefined;
     setApprovingId(reportId);
-    try {
-      const response = await fetch('/api/control-room/shift-closeout/approve', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          reportId,
-          approvalNote: notes[reportId]?.trim() || undefined,
-        }),
-      });
+    const result = await submitShiftApprovalRequest(reportId, trimmedNote);
+    setApprovingId(null);
 
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok || !data.success) {
-        if (data.code === 'SEPARATION_OF_DUTIES_VIOLATION') {
-          toast.error(data.error || 'Submitter cannot approve their own shift closeout.');
-        } else {
-          toast.error(data.error || 'Failed to approve shift report.');
-        }
-        return;
-      }
-
-      toast.success('Shift closeout report successfully approved and locked.');
-      setReports((prev) =>
-        prev.map((r) =>
-          r.id === reportId
-            ? {
-                ...r,
-                status: 'approved',
-                approvedAt: new Date().toISOString(),
-                approverId: currentEmployeeId,
-                approvalNote: notes[reportId]?.trim() || r.approvalNote,
-              }
-            : r
-        )
-      );
-    } catch (_err) {
-      toast.error('Network error during shift approval.');
-    } finally {
-      setApprovingId(null);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
     }
+
+    toast.success('Shift closeout report successfully approved and locked.');
+    setReports((prev) => markReportApproved(prev, reportId, currentEmployeeId, trimmedNote));
   };
 
   const pendingReports = reports.filter((r) => r.status === 'submitted');
@@ -240,7 +267,9 @@ export function SupervisorApprovalPanel({
                     )}
                     {report.approvedAt && (
                       <span className="text-gray-400">
-                        {new Date(report.approvedAt).toLocaleDateString('en-ZA')}
+                        {new Date(report.approvedAt).toLocaleDateString('en-ZA', {
+                          timeZone: 'Africa/Johannesburg',
+                        })}
                       </span>
                     )}
                   </div>

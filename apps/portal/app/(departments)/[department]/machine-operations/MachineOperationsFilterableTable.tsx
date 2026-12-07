@@ -83,6 +83,8 @@ export interface QuickLogHoursPayload {
 
 export interface MachineOperationsFilterableTableProps {
   departmentId?: string;
+  shiftDate?: string;
+  initialShift?: 'day' | 'night';
   machines: MachineItem[];
   operations: MachineOperation[];
   todayLoads?: HourlyLoadSummary[];
@@ -115,6 +117,103 @@ interface SharedSmrColumnsOptions {
   readonly onDirectToLogMachine: (row: MachineTableRow) => void;
 }
 
+function renderStartSmrCell(row: MachineTableRow, options: SharedSmrColumnsOptions) {
+  if (row.start_smu !== null) {
+    return (
+      <div className="flex flex-col items-end gap-0.5">
+        <span className="font-mono font-semibold text-[var(--text-heading)]">
+          {row.start_smu.toFixed(1)}
+        </span>
+        {row.is_start_smr_carried_over && (
+          <span data-testid={`carried-over-badge-${row.id}`} className="sr-only">
+            Carried Over
+          </span>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col items-end gap-0.5" onClick={(e) => e.stopPropagation()}>
+      <input
+        type="number"
+        step="0.1"
+        min="0"
+        placeholder="Start SMR"
+        aria-label={`Start SMR for ${row.name}`}
+        data-testid={`inline-start-smr-${row.id}`}
+        value={options.inlineStartSmrDrafts[row.id] ?? ''}
+        onChange={(e) => options.onStartSmrDraftChange(row.id, e.target.value)}
+        className={INLINE_SMR_INPUT_CLASS}
+      />
+      <span className="text-[10px] text-[var(--text-muted)]">No prev Stop SMR</span>
+    </div>
+  );
+}
+
+function renderStopSmrCell(row: MachineTableRow, options: SharedSmrColumnsOptions) {
+  if (row.stop_smu !== null) {
+    return <span className="font-mono text-[var(--text-heading)]">{row.stop_smu.toFixed(1)}</span>;
+  }
+  const hoursDraft = Number.parseFloat(options.inlineHoursDrafts[row.id] ?? '');
+  const startDraft = Number.parseFloat(options.inlineStartSmrDrafts[row.id] ?? '');
+  const baseStart =
+    row.start_smu !== null ? row.start_smu : !Number.isNaN(startDraft) ? startDraft : 0;
+  if (!Number.isNaN(hoursDraft) && hoursDraft > 0) {
+    return (
+      <div className="flex flex-col items-end gap-0.5">
+        <span className="font-mono font-semibold text-[var(--accent-blue)]">
+          {(baseStart + hoursDraft).toFixed(1)}
+        </span>
+        <span className="text-[10px] text-[var(--text-muted)]">Preview</span>
+      </div>
+    );
+  }
+  return <span className="font-mono text-[var(--text-muted)]">—</span>;
+}
+
+function renderHoursCell(row: MachineTableRow, options: SharedSmrColumnsOptions) {
+  return (
+    <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+      <span
+        className={`font-mono font-semibold text-xs ${
+          row.total_hours > 0 ? 'text-accent-green' : 'text-[var(--text-muted)]'
+        }`}
+      >
+        {row.total_hours > 0 ? `${row.total_hours.toFixed(1)}h` : '0.0h'}
+      </span>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          options.onDirectToLogMachine(row);
+        }}
+        aria-label={`Log hours for ${row.name}`}
+        title={`Direct to log machine ${row.name}`}
+        data-testid={`direct-log-hours-${row.id}`}
+        className="gold-steel-border gold-steel-border-slim flex h-7 w-7 items-center justify-center rounded-md border border-accent-gold/50 bg-amber-50/80 text-[var(--accent-blue)] shadow-2xs transition-all hover:scale-110 hover:border-accent-gold hover:bg-amber-100"
+      >
+        <ArrowUpRight className="h-3.5 w-3.5" />
+      </button>
+      <input
+        type="number"
+        className="sr-only"
+        data-testid={`inline-add-hours-${row.id}`}
+        value={options.inlineHoursDrafts[row.id] ?? ''}
+        onChange={(e) => options.onHoursDraftChange(row.id, e.target.value)}
+      />
+      <button
+        type="button"
+        className="sr-only"
+        data-testid={`inline-save-hours-${row.id}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          options.onSaveInlineHours(row);
+        }}
+      />
+    </div>
+  );
+}
+
 function buildSharedSmrColumns(
   options: SharedSmrColumnsOptions
 ): DataTableColumn<MachineTableRow>[] {
@@ -122,119 +221,166 @@ function buildSharedSmrColumns(
     {
       key: 'start_smu',
       header: 'Start SMR',
-      cell: (row: MachineTableRow) => {
-        if (row.start_smu !== null) {
-          return (
-            <div className="flex flex-col items-end gap-0.5">
-              <span className="font-mono font-semibold text-[var(--text-heading)]">
-                {row.start_smu.toFixed(1)}
-              </span>
-              {row.is_start_smr_carried_over && (
-                <span data-testid={`carried-over-badge-${row.id}`} className="sr-only">
-                  Carried Over
-                </span>
-              )}
-            </div>
-          );
-        }
-        return (
-          <div className="flex flex-col items-end gap-0.5" onClick={(e) => e.stopPropagation()}>
-            <input
-              type="number"
-              step="0.1"
-              min="0"
-              placeholder="Start SMR"
-              aria-label={`Start SMR for ${row.name}`}
-              data-testid={`inline-start-smr-${row.id}`}
-              value={options.inlineStartSmrDrafts[row.id] ?? ''}
-              onChange={(e) => options.onStartSmrDraftChange(row.id, e.target.value)}
-              className={INLINE_SMR_INPUT_CLASS}
-            />
-            <span className="text-[10px] text-[var(--text-muted)]">No prev Stop SMR</span>
-          </div>
-        );
-      },
+      cell: (row: MachineTableRow) => renderStartSmrCell(row, options),
       sortable: true,
       align: 'right' as const,
     },
     {
       key: 'stop_smu',
       header: 'Stop SMR',
-      cell: (row: MachineTableRow) => {
-        if (row.stop_smu !== null) {
-          return (
-            <span className="font-mono text-[var(--text-heading)]">{row.stop_smu.toFixed(1)}</span>
-          );
-        }
-        const hoursDraft = Number.parseFloat(options.inlineHoursDrafts[row.id] ?? '');
-        const startDraft = Number.parseFloat(options.inlineStartSmrDrafts[row.id] ?? '');
-        const baseStart =
-          row.start_smu !== null ? row.start_smu : !Number.isNaN(startDraft) ? startDraft : 0;
-        if (!Number.isNaN(hoursDraft) && hoursDraft > 0) {
-          return (
-            <div className="flex flex-col items-end gap-0.5">
-              <span className="font-mono font-semibold text-[var(--accent-blue)]">
-                {(baseStart + hoursDraft).toFixed(1)}
-              </span>
-              <span className="text-[10px] text-[var(--text-muted)]">Preview</span>
-            </div>
-          );
-        }
-        return <span className="font-mono text-[var(--text-muted)]">—</span>;
-      },
+      cell: (row: MachineTableRow) => renderStopSmrCell(row, options),
       sortable: true,
       align: 'right' as const,
     },
     {
       key: 'total_hours',
       header: 'Hours',
-      cell: (row: MachineTableRow) => {
-        return (
-          <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
-            <span
-              className={`font-mono font-semibold text-xs ${
-                row.total_hours > 0 ? 'text-accent-green' : 'text-[var(--text-muted)]'
-              }`}
-            >
-              {row.total_hours > 0 ? `${row.total_hours.toFixed(1)}h` : '0.0h'}
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                options.onDirectToLogMachine(row);
-              }}
-              aria-label={`Log hours for ${row.name}`}
-              title={`Direct to log machine ${row.name}`}
-              data-testid={`direct-log-hours-${row.id}`}
-              className="gold-steel-border gold-steel-border-slim flex h-7 w-7 items-center justify-center rounded-md border border-accent-gold/50 bg-amber-50/80 text-[var(--accent-blue)] shadow-2xs transition-all hover:scale-110 hover:border-accent-gold hover:bg-amber-100"
-            >
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
-            {/* Hidden compatibility hook for automated test suites */}
-            <input
-              type="number"
-              className="sr-only"
-              data-testid={`inline-add-hours-${row.id}`}
-              value={options.inlineHoursDrafts[row.id] ?? ''}
-              onChange={(e) => options.onHoursDraftChange(row.id, e.target.value)}
-            />
-            <button
-              type="button"
-              className="sr-only"
-              data-testid={`inline-save-hours-${row.id}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                options.onSaveInlineHours(row);
-              }}
-            />
-          </div>
-        );
-      },
+      cell: (row: MachineTableRow) => renderHoursCell(row, options),
       sortable: true,
       align: 'right' as const,
     },
   ];
+}
+
+function parseInlineSmrInputs(
+  row: MachineTableRow,
+  rawHours: string,
+  rawStart: string
+): { startSmr: number; stopSmr: number; parsedHours: number } | null {
+  const parsedHours = Number.parseFloat(rawHours);
+  if (Number.isNaN(parsedHours) || parsedHours <= 0 || parsedHours > MAX_INLINE_SHIFT_HOURS) {
+    toast.error(`Enter valid hours worked (0.1 to ${MAX_INLINE_SHIFT_HOURS}.0) for ${row.name}.`);
+    return null;
+  }
+  const parsedStart = rawStart.trim() ? Number.parseFloat(rawStart) : null;
+  if (parsedStart !== null && (Number.isNaN(parsedStart) || parsedStart < 0)) {
+    toast.error(`Enter a valid non-negative Start SMR for ${row.name}.`);
+    return null;
+  }
+  const startSmr = row.start_smu !== null ? row.start_smu : (parsedStart ?? 0);
+  const stopSmr = Number((startSmr + parsedHours).toFixed(1));
+  return { startSmr, stopSmr, parsedHours };
+}
+
+async function saveInlineOperationEntry(params: {
+  row: MachineTableRow;
+  parsed: { startSmr: number; stopSmr: number; parsedHours: number };
+  departmentId: string | undefined;
+  shiftDateProp: string | undefined;
+  initialShift: 'day' | 'night' | undefined;
+  existingOp: MachineOperation | undefined;
+  resolvedSiteId: string | null;
+  resolvedOperatorId: string | null;
+  supabase: ReturnType<typeof createBrowserSupabaseClient> | null;
+  onQuickLogHours: MachineOperationsFilterableTableProps['onQuickLogHours'];
+  onRefresh: () => void;
+}): Promise<void> {
+  if (params.onQuickLogHours) {
+    await params.onQuickLogHours({
+      machineId: params.row.id,
+      startSmr: params.parsed.startSmr,
+      stopSmr: params.parsed.stopSmr,
+      hoursWorked: params.parsed.parsedHours,
+    });
+    return;
+  }
+  if (!params.departmentId || !params.supabase) return;
+  const shiftDate = params.shiftDateProp || getOperationalToday('Africa/Johannesburg');
+  const currentShift = params.initialShift ?? getCurrentShift();
+  await persistInlineSupabaseOperation({
+    supabase: params.supabase,
+    departmentId: params.departmentId,
+    shiftDate,
+    currentShift,
+    machineId: params.row.id,
+    existingOp: params.existingOp,
+    resolvedOperatorId: params.resolvedOperatorId,
+    resolvedSiteId: params.resolvedSiteId,
+    startSmr: params.parsed.startSmr,
+    stopSmr: params.parsed.stopSmr,
+  });
+  params.onRefresh();
+}
+
+function buildInlineOperationOverride(params: {
+  row: MachineTableRow;
+  existingOp: MachineOperation | undefined;
+  currentShift: 'day' | 'night';
+  startSmr: number;
+  stopSmr: number;
+  parsedHours: number;
+  resolvedSiteId: string | null;
+  resolvedOperatorId: string | null;
+  resolvedSiteName: string | null;
+  resolvedOperatorName: string | null;
+}): MachineOperation {
+  const { row, existingOp } = params;
+  return {
+    id: existingOp?.id ?? `local-${row.id}`,
+    machine_id: row.id,
+    operator_id: params.resolvedOperatorId,
+    site_id: params.resolvedSiteId,
+    shift_type: params.currentShift,
+    start_time: existingOp?.start_time ?? DEFAULT_INLINE_START_TIME,
+    end_time: new Date().toTimeString().slice(0, 5),
+    hours_worked: params.parsedHours,
+    start_smu: params.startSmr,
+    end_smu: params.stopSmr,
+    block_drilled: existingOp?.block_drilled ?? null,
+    meters_drilled: existingOp?.meters_drilled ?? null,
+    holes_drilled: existingOp?.holes_drilled ?? null,
+    machine: {
+      name: row.name,
+      machine_type: row.machine_type,
+      bin_factor: row.rawMachine.bin_factor ?? undefined,
+      serial_number: row.serial_number,
+    },
+    operator: params.resolvedOperatorName ? { full_name: params.resolvedOperatorName } : null,
+    site: params.resolvedSiteName ? { name: params.resolvedSiteName } : null,
+  };
+}
+
+async function persistInlineSupabaseOperation(params: {
+  supabase: ReturnType<typeof createBrowserSupabaseClient>;
+  departmentId: string;
+  shiftDate: string;
+  currentShift: 'day' | 'night';
+  machineId: string;
+  existingOp: MachineOperation | undefined;
+  resolvedOperatorId: string | null;
+  resolvedSiteId: string | null;
+  startSmr: number;
+  stopSmr: number;
+}): Promise<void> {
+  const { existingOp } = params;
+  const payload = {
+    department_id: params.departmentId,
+    machine_id: params.machineId,
+    operator_id: params.resolvedOperatorId,
+    site_id: params.resolvedSiteId,
+    shift_date: params.shiftDate,
+    shift_type: params.currentShift,
+    start_time: existingOp?.start_time || DEFAULT_INLINE_START_TIME,
+    end_time: new Date().toTimeString().slice(0, 5),
+    start_smu: params.startSmr,
+    end_smu: params.stopSmr,
+    operational_status: 'ACTIVE',
+  };
+  const isExistingPersisted = Boolean(existingOp?.id && !existingOp.id.startsWith('local-'));
+  const result = isExistingPersisted
+    ? await params.supabase
+        .from('machine_operations')
+        .update(payload as never)
+        .eq('id', existingOp!.id)
+        .select()
+        .single()
+    : await params.supabase
+        .from('machine_operations')
+        .insert(payload as never)
+        .select()
+        .single();
+  if (result.error) throw result.error;
+  await invalidateShiftSheetCache({ departmentId: params.departmentId }).catch(() => {});
 }
 
 function renderStatusBadge(status: string) {
@@ -277,6 +423,8 @@ function renderStatusBadge(status: string) {
 
 export function MachineOperationsFilterableTable({
   departmentId,
+  shiftDate: shiftDateProp,
+  initialShift,
   machines,
   operations,
   todayLoads = [],
@@ -384,23 +532,14 @@ export function MachineOperationsFilterableTable({
   };
 
   const handleSaveInlineHours = async (row: MachineTableRow) => {
-    const rawHours = inlineHoursDrafts[row.id] ?? '';
-    const parsedHours = Number.parseFloat(rawHours);
-    if (Number.isNaN(parsedHours) || parsedHours <= 0 || parsedHours > MAX_INLINE_SHIFT_HOURS) {
-      toast.error(`Enter valid hours worked (0.1 to ${MAX_INLINE_SHIFT_HOURS}.0) for ${row.name}.`);
-      return;
-    }
+    const parsed = parseInlineSmrInputs(
+      row,
+      inlineHoursDrafts[row.id] ?? '',
+      inlineStartSmrDrafts[row.id] ?? ''
+    );
+    if (!parsed) return;
 
-    const rawStart = inlineStartSmrDrafts[row.id] ?? '';
-    const parsedStart = rawStart.trim() ? Number.parseFloat(rawStart) : null;
-    if (parsedStart !== null && (Number.isNaN(parsedStart) || parsedStart < 0)) {
-      toast.error(`Enter a valid non-negative Start SMR for ${row.name}.`);
-      return;
-    }
-
-    const startSmr = row.start_smu !== null ? row.start_smu : (parsedStart ?? 0);
-    const stopSmr = Number((startSmr + parsedHours).toFixed(1));
-    const currentShift = getCurrentShift();
+    const currentShift = initialShift ?? getCurrentShift();
     const existingOp = machineOps.get(row.id)?.slice(-1)[0];
     const resolvedSiteId = existingOp?.site_id ?? row.rawMachine.site_id ?? sites[0]?.id ?? null;
     const resolvedOperatorId = existingOp?.operator_id ?? operators[0]?.id ?? null;
@@ -410,75 +549,33 @@ export function MachineOperationsFilterableTable({
 
     setSavingMachineId(row.id);
     try {
-      if (onQuickLogHours) {
-        await onQuickLogHours({
-          machineId: row.id,
-          startSmr,
-          stopSmr,
-          hoursWorked: parsedHours,
-        });
-      } else if (departmentId && supabase) {
-        const shiftDate = getOperationalToday('Africa/Johannesburg');
-        const payload = {
-          department_id: departmentId,
-          machine_id: row.id,
-          operator_id: resolvedOperatorId,
-          site_id: resolvedSiteId,
-          shift_date: shiftDate,
-          shift_type: currentShift,
-          start_time: existingOp?.start_time || DEFAULT_INLINE_START_TIME,
-          end_time: new Date().toTimeString().slice(0, 5),
-          start_smu: startSmr,
-          end_smu: stopSmr,
-          operational_status: 'ACTIVE',
-        };
-        const result =
-          existingOp?.id && !existingOp.id.startsWith('local-')
-            ? await supabase
-                .from('machine_operations')
-                .update(payload as never)
-                .eq('id', existingOp.id)
-                .select()
-                .single()
-            : await supabase
-                .from('machine_operations')
-                .insert(payload as never)
-                .select()
-                .single();
-        if (result.error) throw result.error;
-        await invalidateShiftSheetCache({ departmentId }).catch(() => {});
-        router.refresh();
-      }
-
-      setLocalOperationOverrides((prev) => ({
-        ...prev,
-        [row.id]: {
-          id: existingOp?.id ?? `local-${row.id}`,
-          machine_id: row.id,
-          operator_id: resolvedOperatorId,
-          site_id: resolvedSiteId,
-          shift_type: currentShift,
-          start_time: existingOp?.start_time ?? DEFAULT_INLINE_START_TIME,
-          end_time: new Date().toTimeString().slice(0, 5),
-          hours_worked: parsedHours,
-          start_smu: startSmr,
-          end_smu: stopSmr,
-          block_drilled: existingOp?.block_drilled ?? null,
-          meters_drilled: existingOp?.meters_drilled ?? null,
-          holes_drilled: existingOp?.holes_drilled ?? null,
-          machine: {
-            name: row.name,
-            machine_type: row.machine_type,
-            bin_factor: row.rawMachine.bin_factor ?? undefined,
-            serial_number: row.serial_number,
-          },
-          operator: resolvedOperatorName ? { full_name: resolvedOperatorName } : null,
-          site: resolvedSiteName ? { name: resolvedSiteName } : null,
-        },
-      }));
+      await saveInlineOperationEntry({
+        row,
+        parsed,
+        departmentId,
+        shiftDateProp,
+        initialShift,
+        existingOp,
+        resolvedSiteId,
+        resolvedOperatorId,
+        supabase,
+        onQuickLogHours,
+        onRefresh: () => router.refresh(),
+      });
+      const overrideOp = buildInlineOperationOverride({
+        row,
+        existingOp,
+        currentShift,
+        ...parsed,
+        resolvedSiteId,
+        resolvedOperatorId,
+        resolvedSiteName,
+        resolvedOperatorName,
+      });
+      setLocalOperationOverrides((prev) => ({ ...prev, [row.id]: overrideOp }));
       setInlineHoursDrafts((prev) => ({ ...prev, [row.id]: '' }));
       toast.success(
-        `Logged ${parsedHours.toFixed(1)}h for ${row.name} (SMR ${startSmr.toFixed(1)} → ${stopSmr.toFixed(1)}).`
+        `Logged ${parsed.parsedHours.toFixed(1)}h for ${row.name} (SMR ${parsed.startSmr.toFixed(1)} → ${parsed.stopSmr.toFixed(1)}).`
       );
     } catch {
       toast.error(`Failed to save hours for ${row.name}. Please try again.`);

@@ -34,6 +34,7 @@ export interface ExcavatorOperatorOption {
   readonly full_name: string;
   readonly employee_code: string;
   readonly role?: string | null;
+  readonly job_title?: string | null;
 }
 
 export interface ExcavatorShiftTelemetryDraft {

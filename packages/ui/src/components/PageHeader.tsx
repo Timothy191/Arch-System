@@ -25,6 +25,7 @@ export function PageHeader({ title, showDate = true }: PageHeaderProps) {
             year: 'numeric',
             month: 'long',
             day: 'numeric',
+            timeZone: 'Africa/Johannesburg',
           })}
         </p>
       )}

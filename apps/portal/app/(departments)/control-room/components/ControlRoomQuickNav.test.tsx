@@ -12,8 +12,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ControlRoomQuickNav } from './ControlRoomQuickNav';
 
+let mockSearch = '';
+
 jest.mock('next/navigation', () => ({
   usePathname: jest.fn(() => '/control-room'),
+  useSearchParams: jest.fn(() => new URLSearchParams(mockSearch)),
 }));
 
 describe('ControlRoomQuickNav', () => {
@@ -42,11 +45,25 @@ describe('ControlRoomQuickNav', () => {
   });
 
   it('marks active tab correctly based on pathname', () => {
+    mockSearch = '';
     render(<ControlRoomQuickNav />);
     const trigger = screen.getByTestId('control-room-quick-nav-trigger');
     fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' });
 
     // /control-room is active
     expect(screen.getByText('Active')).toBeInTheDocument();
+  });
+
+  it('preserves active ?date and ?shift query parameters across quick navigation links', () => {
+    mockSearch = 'date=2026-12-06&shift=night';
+    render(<ControlRoomQuickNav />);
+    const trigger = screen.getByTestId('control-room-quick-nav-trigger');
+    fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' });
+
+    const hourlyLoadsLink = screen.getByRole('menuitem', { name: /^Hourly Loads/i });
+    expect(hourlyLoadsLink).toHaveAttribute(
+      'href',
+      '/control-room/hourly-loads?date=2026-12-06&shift=night'
+    );
   });
 });

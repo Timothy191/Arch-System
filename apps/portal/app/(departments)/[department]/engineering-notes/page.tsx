@@ -11,7 +11,7 @@
 
 import { KPICard, KPIGrid } from '@repo/ui/KPI';
 import { PageHeader } from '@repo/ui/PageHeader';
-import { getCurrentShift } from '@repo/utils';
+import { getCurrentShift, getOperationalToday } from '@repo/utils';
 import { connection } from 'next/server';
 import type { BreakdownControlRoomView } from '@/features/departments';
 import {
@@ -20,7 +20,12 @@ import {
   createZeroOverviewDelays,
   OVERVIEW_DELAY_BY_CATEGORY,
 } from '@/lib/shift-sheet-buckets';
-import { getDepartmentContext, requireDepartment } from '~/lib/dept-context';
+import { ControlRoomShiftDateBar } from '~/components/control-room/ControlRoomShiftDateBar';
+import {
+  getDepartmentContext,
+  requireDepartment,
+  resolveOperationalShiftType,
+} from '~/lib/dept-context';
 import { getDeptId } from '~/lib/dept-registry';
 import { breakdownShiftDelayHours } from '~/lib/shift-completeness';
 import { EngineeringNotesForm } from './EngineeringNotesForm';
@@ -96,36 +101,204 @@ function inferShiftFromTime(timeStr: string | null | undefined): 'day' | 'night'
   return hour >= 6 && hour < 18 ? 'day' : 'night';
 }
 
+const BREAKDOWN_ISSUE_KEYWORDS: ReadonlyArray<{ type: string; keywords: readonly string[] }> = [
+  { type: 'electrical', keywords: ['electric', 'alternator', 'starter', 'sensor', 'wiring'] },
+  { type: 'hydraulic', keywords: ['hydraul', 'hose', 'pump', 'cylinder', 'seal'] },
+  { type: 'structural', keywords: ['frame', 'chassis', 'bucket', 'blade', 'boom'] },
+];
+
 function inferBreakdownIssueType(reason: string, machineType: string): string {
   const combined = `${reason} ${machineType}`.toLowerCase();
-  if (
-    combined.includes('electric') ||
-    combined.includes('alternator') ||
-    combined.includes('starter') ||
-    combined.includes('sensor') ||
-    combined.includes('wiring')
-  ) {
-    return 'electrical';
+  const matched = BREAKDOWN_ISSUE_KEYWORDS.find((entry) =>
+    entry.keywords.some((kw) => combined.includes(kw))
+  );
+  return matched ? matched.type : 'mechanical';
+}
+
+interface OverviewMachineRow {
+  id: string;
+  name: string;
+  machine_type: string;
+  serial_number?: string | null;
+  site_id?: string | null;
+  sites?: unknown;
+}
+
+interface RawMachineOpRow {
+  id: string;
+  machine_id: string;
+  operator_id: string | null;
+  shift_type: string;
+  start_smu: number | null;
+  end_smu: number | null;
+  hours_worked: number | null;
+  operator?: { full_name: string } | Array<{ full_name: string }> | null;
+  delay_entries?: Array<{
+    id: string;
+    status: string | null;
+    duration_hours: number | null;
+    manual_duration_hours: number | null;
+    is_manual_override: boolean | null;
+    description: string | null;
+    deleted_at: string | null;
+    delay_category?: { name: string } | Array<{ name: string }> | null;
+  }> | null;
+}
+
+interface PrevOpSummaryRow {
+  id: string;
+  machine_id: string;
+  end_smu: number | null;
+  operational_status?: string | null;
+  shift_date?: string | null;
+  shift_type?: string | null;
+}
+
+function findMachineForBreakdown(
+  machines: readonly OverviewMachineRow[],
+  bd: BreakdownRow
+): OverviewMachineRow | undefined {
+  const bdName = bd.machine_name?.toLowerCase() ?? '';
+  const bdFleet = bd.fleet_id.toLowerCase();
+  return machines.find((m) => {
+    const mName = m.name.toLowerCase();
+    return (
+      m.id === bd.fleet_id ||
+      m.serial_number === bd.fleet_id ||
+      (bdName !== '' && mName === bdName) ||
+      mName === bdFleet
+    );
+  });
+}
+
+function buildCarryOverInfo(
+  bd: BreakdownRow,
+  today: string,
+  currentShift: 'day' | 'night'
+): CarryOverBreakdownInfo {
+  const isFromPreviousShift =
+    bd.date_in < today || (bd.date_in === today && inferShiftFromTime(bd.time_in) !== currentShift);
+  const parsedDelay = breakdownShiftDelayHours(bd);
+  const fallbackHours = isFromPreviousShift ? 12 : 2;
+  return {
+    id: bd.id,
+    reason: bd.reason.replace(/\s*\[Shift Delay:\s*[\d.]+h\]/i, '').trim(),
+    dateIn: bd.date_in,
+    timeIn: bd.time_in ?? null,
+    delayHours: parsedDelay > 0 ? parsedDelay : fallbackHours,
+    isFromPreviousShift,
+  };
+}
+
+function buildActiveBreakdownByMachineMap(
+  mergedBreakdowns: readonly BreakdownRow[],
+  machines: readonly OverviewMachineRow[],
+  latestPrevOpByMachine: ReadonlyMap<string, PrevOpSummaryRow>,
+  today: string,
+  currentShift: 'day' | 'night'
+): Map<string, CarryOverBreakdownInfo> {
+  const map = new Map<string, CarryOverBreakdownInfo>();
+  for (const bd of mergedBreakdowns) {
+    if (bd.status !== 'active') continue;
+    const matched = findMachineForBreakdown(machines, bd);
+    if (matched && !map.has(matched.id)) {
+      map.set(matched.id, buildCarryOverInfo(bd, today, currentShift));
+    }
   }
-  if (
-    combined.includes('hydraul') ||
-    combined.includes('hose') ||
-    combined.includes('pump') ||
-    combined.includes('cylinder') ||
-    combined.includes('seal')
-  ) {
-    return 'hydraulic';
+  for (const [machineId, prevOp] of latestPrevOpByMachine.entries()) {
+    if (prevOp.operational_status === 'BREAKDOWN' && !map.has(machineId)) {
+      map.set(machineId, {
+        id: `prev-op-bd-${prevOp.id}`,
+        reason: 'Ended previous shift on breakdown (auto-carried over)',
+        dateIn: prevOp.shift_date ?? today,
+        timeIn: null,
+        delayHours: 12,
+        isFromPreviousShift: true,
+      });
+    }
   }
-  if (
-    combined.includes('frame') ||
-    combined.includes('chassis') ||
-    combined.includes('bucket') ||
-    combined.includes('blade') ||
-    combined.includes('boom')
-  ) {
-    return 'structural';
+  return map;
+}
+
+function resolveDelayEntryHours(
+  entry: NonNullable<RawMachineOpRow['delay_entries']>[number]
+): number {
+  const raw =
+    entry.is_manual_override && entry.manual_duration_hours !== null
+      ? entry.manual_duration_hours
+      : entry.duration_hours;
+  return Number(raw ?? 0);
+}
+
+function collectOperationDelays(delayEntries: RawMachineOpRow['delay_entries']) {
+  const delays = createZeroOverviewDelays();
+  const comments = new Set<string>();
+  let hasAnyDelayEntry = false;
+
+  for (const entry of delayEntries ?? []) {
+    if (entry.deleted_at) continue;
+    const catObj = Array.isArray(entry.delay_category)
+      ? entry.delay_category[0]
+      : entry.delay_category;
+    const bucketKey = OVERVIEW_DELAY_BY_CATEGORY[(catObj?.name ?? '').trim().toLowerCase()];
+    const hours = resolveDelayEntryHours(entry);
+    if (bucketKey && Number.isFinite(hours) && hours > 0) {
+      delays[bucketKey] = Number((delays[bucketKey] + hours).toFixed(2));
+      hasAnyDelayEntry = true;
+    }
+    const trimmedDesc = entry.description?.trim();
+    if (trimmedDesc) comments.add(trimmedDesc);
   }
-  return 'mechanical';
+  return { delays, comments, hasAnyDelayEntry };
+}
+
+function resolveSiteName(machine: OverviewMachineRow): string | null {
+  const sitesRaw = machine.sites;
+  const siteObj = Array.isArray(sitesRaw)
+    ? (sitesRaw[0] as { name?: string } | undefined)
+    : (sitesRaw as { name?: string } | null | undefined);
+  return siteObj?.name ?? null;
+}
+
+function buildExistingOverviewRow(
+  m: OverviewMachineRow,
+  existingOp: RawMachineOpRow,
+  defaultStartSmr: number,
+  carryOver: CarryOverBreakdownInfo | null
+): MachineOverviewInitialRow {
+  const { delays, comments, hasAnyDelayEntry } = collectOperationDelays(existingOp.delay_entries);
+  const opRel = Array.isArray(existingOp.operator) ? existingOp.operator[0] : existingOp.operator;
+  const startSmr = existingOp.start_smu !== null ? Number(existingOp.start_smu) : defaultStartSmr;
+  const stopSmr = existingOp.end_smu !== null ? Number(existingOp.end_smu) : startSmr;
+  const baseDelays = hasAnyDelayEntry ? delays : createStandardOverviewDelays();
+  const finalDelays =
+    carryOver && baseDelays.breakdown === 0
+      ? buildCarryOverBreakdownDelays({
+          carryOverDelayHours: carryOver.delayHours,
+          startSmr,
+          stopSmr,
+          baseDelays,
+        })
+      : baseDelays;
+
+  return {
+    machineId: m.id,
+    machineName: m.name,
+    machineType: m.machine_type,
+    serialNumber: m.serial_number ?? null,
+    siteId: m.site_id ?? null,
+    siteName: resolveSiteName(m),
+    startSmr,
+    stopSmr,
+    previousClosingSmr: defaultStartSmr,
+    operatorId: existingOp.operator_id ?? null,
+    operatorName: opRel?.full_name ?? null,
+    delays: finalDelays,
+    comment:
+      [...comments].join(' · ') || (carryOver ? `[Carry-Over Breakdown] ${carryOver.reason}` : ''),
+    hasExistingOperation: true,
+    carryOverBreakdown: carryOver,
+  };
 }
 
 export default async function EngineeringNotesPage({
@@ -133,23 +306,25 @@ export default async function EngineeringNotesPage({
   searchParams,
 }: {
   params: Promise<{ department: string }>;
-  searchParams?: Promise<{ tab?: string; shift?: string }>;
+  searchParams?: Promise<{ date?: string; tab?: string; shift?: string }>;
 }) {
   await connection();
   const { department } = await params;
   const resolvedSearchParams = searchParams ? await searchParams : {};
   requireDepartment(department, ['control-room', 'engineering']);
 
+  const operationalToday = getOperationalToday();
   const { deptId, supabase, today } = await getDepartmentContext({
     department,
+    date: resolvedSearchParams.date,
   });
 
   const engDeptId = department === 'engineering' ? deptId : await getDeptId('engineering');
 
-  const currentShift: 'day' | 'night' =
-    resolvedSearchParams.shift === 'day' || resolvedSearchParams.shift === 'night'
-      ? resolvedSearchParams.shift
-      : getCurrentShift();
+  const currentShift: 'day' | 'night' = resolveOperationalShiftType(
+    resolvedSearchParams.shift,
+    getCurrentShift()
+  );
   const initialTab: 'overview' | 'notes' =
     resolvedSearchParams.tab === 'notes' ? 'notes' : 'overview';
 
@@ -193,6 +368,7 @@ export default async function EngineeringNotesPage({
     supabase
       .from('machine_operations')
       .select('id, machine_id, end_smu, operational_status, shift_date, shift_type')
+      .lte('shift_date', today)
       .not('end_smu', 'is', null)
       .order('shift_date', { ascending: false })
       .order('end_smu', { ascending: false })
@@ -453,68 +629,15 @@ export default async function EngineeringNotesPage({
   }
 
   // Build active (unbooked-out) carry-over breakdown lookup by machine id / serial / name
-  const activeBreakdownByMachineId = new Map<string, CarryOverBreakdownInfo>();
-  for (const bd of mergedBreakdowns) {
-    if (bd.status !== 'active') continue;
-    const matchedMachine = (machines || []).find(
-      (m) =>
-        m.id === bd.fleet_id ||
-        m.serial_number === bd.fleet_id ||
-        (bd.machine_name && m.name.toLowerCase() === bd.machine_name.toLowerCase()) ||
-        m.name.toLowerCase() === bd.fleet_id.toLowerCase()
-    );
-    if (!matchedMachine || activeBreakdownByMachineId.has(matchedMachine.id)) continue;
-
-    const isFromPreviousShift =
-      bd.date_in < today ||
-      (bd.date_in === today && inferShiftFromTime(bd.time_in) !== currentShift);
-    const parsedDelay = breakdownShiftDelayHours(bd);
-    activeBreakdownByMachineId.set(matchedMachine.id, {
-      id: bd.id,
-      reason: bd.reason.replace(/\s*\[Shift Delay:\s*[\d.]+h\]/i, '').trim(),
-      dateIn: bd.date_in,
-      timeIn: bd.time_in ?? null,
-      delayHours: parsedDelay > 0 ? parsedDelay : isFromPreviousShift ? 12 : 2,
-      isFromPreviousShift,
-    });
-  }
-
-  // Also auto-carry over any machine whose most recent previous shift operation ended with operational_status = 'BREAKDOWN'
-  for (const [machineId, prevOp] of latestPrevOpByMachine.entries()) {
-    if (prevOp.operational_status === 'BREAKDOWN' && !activeBreakdownByMachineId.has(machineId)) {
-      activeBreakdownByMachineId.set(machineId, {
-        id: `prev-op-bd-${prevOp.id}`,
-        reason: 'Ended previous shift on breakdown (auto-carried over)',
-        dateIn: prevOp.shift_date ?? today,
-        timeIn: null,
-        delayHours: 12,
-        isFromPreviousShift: true,
-      });
-    }
-  }
+  const activeBreakdownByMachineId = buildActiveBreakdownByMachineMap(
+    mergedBreakdowns,
+    (machines || []) as OverviewMachineRow[],
+    latestPrevOpByMachine,
+    today,
+    currentShift
+  );
 
   // Build current shift operation lookup by machine_id
-  interface RawMachineOpRow {
-    id: string;
-    machine_id: string;
-    operator_id: string | null;
-    shift_type: string;
-    start_smu: number | null;
-    end_smu: number | null;
-    hours_worked: number | null;
-    operator?: { full_name: string } | Array<{ full_name: string }> | null;
-    delay_entries?: Array<{
-      id: string;
-      status: string | null;
-      duration_hours: number | null;
-      manual_duration_hours: number | null;
-      is_manual_override: boolean | null;
-      description: string | null;
-      deleted_at: string | null;
-      delay_category?: { name: string } | Array<{ name: string }> | null;
-    }> | null;
-  }
-
   const opByMachineId = new Map<string, RawMachineOpRow>();
   for (const op of (todayOperations ?? []) as unknown as RawMachineOpRow[]) {
     if (!opByMachineId.has(op.machine_id)) {
@@ -522,107 +645,43 @@ export default async function EngineeringNotesPage({
     }
   }
 
-  const overviewRows: MachineOverviewInitialRow[] = (machines ?? []).map((m) => {
-    const existingOp = opByMachineId.get(m.id);
-    const carryOver = activeBreakdownByMachineId.get(m.id) ?? null;
-    const defaultStartSmr = latestSmrByMachine.get(m.id) ?? 0;
-    const sitesRaw = (m as { sites?: unknown }).sites;
-    const siteObj = Array.isArray(sitesRaw)
-      ? (sitesRaw[0] as { name?: string } | undefined)
-      : (sitesRaw as { name?: string } | null | undefined);
-    const siteName = siteObj?.name ?? null;
+  const overviewRows: MachineOverviewInitialRow[] = ((machines ?? []) as OverviewMachineRow[]).map(
+    (m) => {
+      const existingOp = opByMachineId.get(m.id);
+      const carryOver = activeBreakdownByMachineId.get(m.id) ?? null;
+      const defaultStartSmr = latestSmrByMachine.get(m.id) ?? 0;
 
-    if (existingOp) {
-      const delays = createZeroOverviewDelays();
-      const comments = new Set<string>();
-      let hasAnyDelayEntry = false;
-
-      for (const entry of existingOp.delay_entries ?? []) {
-        if (entry.deleted_at) continue;
-        const catObj = Array.isArray(entry.delay_category)
-          ? entry.delay_category[0]
-          : entry.delay_category;
-        const catKey = (catObj?.name ?? '').trim().toLowerCase();
-        const bucketKey = OVERVIEW_DELAY_BY_CATEGORY[catKey];
-        const hours =
-          entry.is_manual_override && entry.manual_duration_hours !== null
-            ? Number(entry.manual_duration_hours)
-            : Number(entry.duration_hours ?? 0);
-
-        if (bucketKey && Number.isFinite(hours) && hours > 0) {
-          delays[bucketKey] = Number((delays[bucketKey] + hours).toFixed(2));
-          hasAnyDelayEntry = true;
-        }
-        if (entry.description?.trim()) {
-          comments.add(entry.description.trim());
-        }
+      if (existingOp) {
+        return buildExistingOverviewRow(m, existingOp, defaultStartSmr, carryOver);
       }
 
-      const opRel = Array.isArray(existingOp.operator)
-        ? existingOp.operator[0]
-        : existingOp.operator;
-      const startSmr =
-        existingOp.start_smu !== null ? Number(existingOp.start_smu) : defaultStartSmr;
-      const stopSmr = existingOp.end_smu !== null ? Number(existingOp.end_smu) : startSmr;
-
-      const baseDelays = hasAnyDelayEntry ? delays : createStandardOverviewDelays();
-      const finalDelays =
-        carryOver && baseDelays.breakdown === 0
-          ? buildCarryOverBreakdownDelays({
-              carryOverDelayHours: carryOver.delayHours,
-              startSmr,
-              stopSmr,
-              baseDelays,
-            })
-          : baseDelays;
+      const initialDelays = carryOver
+        ? buildCarryOverBreakdownDelays({
+            carryOverDelayHours: carryOver.delayHours,
+            startSmr: defaultStartSmr,
+            stopSmr: defaultStartSmr,
+          })
+        : createStandardOverviewDelays();
 
       return {
         machineId: m.id,
         machineName: m.name,
         machineType: m.machine_type,
         serialNumber: m.serial_number ?? null,
-        siteId: (m as { site_id?: string | null }).site_id ?? null,
-        siteName,
-        startSmr,
-        stopSmr,
+        siteId: m.site_id ?? null,
+        siteName: resolveSiteName(m),
+        startSmr: defaultStartSmr,
+        stopSmr: defaultStartSmr,
         previousClosingSmr: defaultStartSmr,
-        operatorId: existingOp.operator_id ?? null,
-        operatorName: opRel?.full_name ?? null,
-        delays: finalDelays,
-        comment:
-          [...comments].join(' · ') ||
-          (carryOver ? `[Carry-Over Breakdown] ${carryOver.reason}` : ''),
-        hasExistingOperation: true,
+        operatorId: null,
+        operatorName: null,
+        delays: initialDelays,
+        comment: carryOver ? `[Carry-Over Breakdown] ${carryOver.reason}` : '',
+        hasExistingOperation: false,
         carryOverBreakdown: carryOver,
       };
     }
-
-    const initialDelays = carryOver
-      ? buildCarryOverBreakdownDelays({
-          carryOverDelayHours: carryOver.delayHours,
-          startSmr: defaultStartSmr,
-          stopSmr: defaultStartSmr,
-        })
-      : createStandardOverviewDelays();
-
-    return {
-      machineId: m.id,
-      machineName: m.name,
-      machineType: m.machine_type,
-      serialNumber: m.serial_number ?? null,
-      siteId: (m as { site_id?: string | null }).site_id ?? null,
-      siteName,
-      startSmr: defaultStartSmr,
-      stopSmr: defaultStartSmr,
-      previousClosingSmr: defaultStartSmr,
-      operatorId: null,
-      operatorName: null,
-      delays: initialDelays,
-      comment: carryOver ? `[Carry-Over Breakdown] ${carryOver.reason}` : '',
-      hasExistingOperation: false,
-      carryOverBreakdown: carryOver,
-    };
-  });
+  );
 
   const operatorOptions: OverviewOperatorOption[] = (operators ?? []).map((op) => ({
     id: op.id,
@@ -632,7 +691,17 @@ export default async function EngineeringNotesPage({
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Delays" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-[200px] flex-1">
+          <PageHeader title="Delays" showDate={false} />
+        </div>
+        <ControlRoomShiftDateBar
+          shiftDate={today}
+          shiftType={currentShift}
+          operationalToday={operationalToday}
+          showShiftSelector
+        />
+      </div>
 
       <EngineeringNotesTabsClient
         initialTab={initialTab}
@@ -640,6 +709,7 @@ export default async function EngineeringNotesPage({
         notesCount={combinedFeed.length}
         overviewContent={
           <EngineeringOverviewTable
+            key={`${today}:${currentShift}`}
             departmentId={deptId}
             shiftDate={today}
             initialShiftType={currentShift}
@@ -659,7 +729,10 @@ export default async function EngineeringNotesPage({
             </KPIGrid>
 
             <EngineeringNotesForm
+              key={`${today}:${currentShift}`}
               departmentId={deptId}
+              noteDate={today}
+              initialShiftType={currentShift}
               machines={machines || []}
               breakdownDrafts={breakdownDrafts}
             />

@@ -28,7 +28,9 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type { ElementType } from 'react';
+import { withShiftQuery } from '~/lib/shift-query';
 
 export interface ControlRoomSubtabsProps {
   readonly departmentSlug?: string;
@@ -116,6 +118,9 @@ export function ControlRoomSubtabs({
 }: ControlRoomSubtabsProps) {
   const activePage = CONTROL_ROOM_PAGES.find((page) => page.id === activeTab) ?? DEFAULT_PAGE;
   const ActiveIcon = activePage.icon;
+  const searchParams = useSearchParams?.() ?? null;
+  const activeDate = searchParams?.get('date') ?? null;
+  const activeShift = searchParams?.get('shift') ?? null;
 
   return (
     <div
@@ -129,7 +134,7 @@ export function ControlRoomSubtabs({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Link
-            href={activePage.getPath(departmentSlug)}
+            href={withShiftQuery(activePage.getPath(departmentSlug), activeDate, activeShift)}
             aria-current="page"
             className={SUBTAB_TRIGGER_CLASS}
             data-testid="control-room-subtabs-trigger"
@@ -156,7 +161,7 @@ export function ControlRoomSubtabs({
             {CONTROL_ROOM_PAGES.map((page) => {
               const Icon = page.icon;
               const isActive = page.id === activeTab;
-              const href = page.getPath(departmentSlug);
+              const href = withShiftQuery(page.getPath(departmentSlug), activeDate, activeShift);
 
               return (
                 <DropdownMenuItem

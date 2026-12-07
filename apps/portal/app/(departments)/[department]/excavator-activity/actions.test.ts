@@ -170,10 +170,12 @@ describe('excavator-activity saveExcavatorShiftTelemetry action', () => {
       expect.objectContaining({
         start_smu: 14500.5,
         end_smu: 14511.25,
-        hours_worked: 10.75,
         operator_id: OPERATOR_ID,
         operator_name: 'Thabo Mokoena',
       })
+    );
+    expect(opUpdateChain.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({ hours_worked: expect.anything() })
     );
     expect(cacheInvalidateTags).toHaveBeenCalled();
     expect(revalidatePath).toHaveBeenCalledWith('/control-room/excavator-activity');
@@ -239,8 +241,11 @@ describe('excavator-activity saveExcavatorShiftTelemetry action', () => {
         start_time: '06:00',
         start_smu: 9000,
         end_smu: 9009.5,
-        hours_worked: 9.5,
+        operational_status: 'ACTIVE',
       })
+    );
+    expect(opInsertChain.insert).not.toHaveBeenCalledWith(
+      expect.objectContaining({ hours_worked: expect.anything() })
     );
   });
 

@@ -14,15 +14,16 @@ import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { GlassCard } from '@repo/ui/components/GlassCard';
 import { Divider } from '@repo/ui/Divider';
-import { getCurrentShift } from '@repo/utils';
+import { getCurrentShift, getOperationalToday } from '@repo/utils';
 import { ArrowLeft } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Suspense } from 'react';
+import { connection } from 'next/server';
+import { ControlRoomShiftDateBar } from '~/components/control-room/ControlRoomShiftDateBar';
 import { ErrorBoundary } from '~/components/ErrorBoundary';
 import { getFleetOpeningSmrSnapshot } from '~/lib/control-room-fleet-smr';
 import { getShiftReport, persistChecklistReport } from '~/lib/control-room-shift-report';
-import { getDepartmentContext } from '~/lib/dept-context';
+import { getDepartmentContext, resolveOperationalShiftType } from '~/lib/dept-context';
 import { ControlRoomQuickNav } from '../components/ControlRoomQuickNav';
 import { ControlRoomSubtabs } from '../components/ControlRoomSubtabs';
 import { ShiftCloseoutForm } from '../components/ShiftCloseoutForm';
@@ -33,9 +34,13 @@ export const metadata: Metadata = {
   description: 'Atomic shift closeout and equipment SMR reconciliation.',
 };
 
-async function ShiftCloseoutSection() {
-  const { deptId, today } = await getDepartmentContext({ department: 'control-room' });
-  const currentShift = getCurrentShift();
+async function loadShiftCloseoutViewModel(queryDate?: string, queryShift?: string) {
+  const operationalToday = getOperationalToday();
+  const { deptId, today } = await getDepartmentContext({
+    department: 'control-room',
+    date: queryDate,
+  });
+  const currentShift = resolveOperationalShiftType(queryShift, getCurrentShift());
   const supabase = await createServerSupabaseClient();
   const [principal, { closeoutFleet: fleetData }, { data: recentReportsData }, existingReport] =
     await Promise.all([
@@ -65,52 +70,42 @@ async function ShiftCloseoutSection() {
     createdAt: r.created_at,
   }));
 
-  const isSupervisorOrAdmin =
-    principal?.employee?.role && ['supervisor', 'admin'].includes(principal.employee.role);
-
-  return (
-    <div className="space-y-8">
-      {isSupervisorOrAdmin && (
-        <SupervisorApprovalPanel
-          reports={recentReports}
-          currentEmployeeId={principal?.employee?.id}
-          currentRole={principal?.employee?.role}
-        />
-      )}
-      <ShiftCloseoutForm deptId={deptId} shiftDate={today} initialFleet={fleetData} />
-      <ControlRoomChecklistWidget
-        departmentId={deptId}
-        departmentSlug="control-room"
-        date={today}
-        shift={currentShift}
-        initialReport={existingReport}
-        onSubmitReport={persistChecklistReport}
-        initialOperatorName={
-          (principal?.user?.user_metadata?.full_name as string | undefined) ||
-          principal?.user?.email ||
-          undefined
-        }
-      />
-    </div>
+  const isSupervisorOrAdmin = Boolean(
+    principal?.employee?.role && ['supervisor', 'admin'].includes(principal.employee.role)
   );
+
+  return {
+    operationalToday,
+    deptId,
+    today,
+    currentShift,
+    principal,
+    fleetData,
+    recentReports,
+    existingReport,
+    isSupervisorOrAdmin,
+  };
 }
 
-function ShiftCloseoutSkeleton() {
-  return (
-    <GlassCard variant="spotlight" className="max-w-5xl animate-pulse p-6">
-      <div className="mb-6 flex items-center justify-between">
-        <div className="space-y-2">
-          <div className="h-6 w-64 rounded-md bg-[var(--bg-secondary)]" />
-          <div className="h-4 w-96 rounded-md bg-[var(--bg-secondary)]/60" />
-        </div>
-      </div>
-      <div className="mb-4 h-10 w-48 rounded-lg bg-[var(--bg-secondary)]" />
-      <div className="h-64 w-full rounded-xl bg-[var(--bg-secondary)]/40" />
-    </GlassCard>
-  );
-}
+export default async function ShiftCloseoutPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ date?: string; shift?: string }>;
+}) {
+  await connection();
+  const resolvedSearchParams = searchParams ? await searchParams : {};
+  const {
+    operationalToday,
+    deptId,
+    today,
+    currentShift,
+    principal,
+    fleetData,
+    recentReports,
+    existingReport,
+    isSupervisorOrAdmin,
+  } = await loadShiftCloseoutViewModel(resolvedSearchParams.date, resolvedSearchParams.shift);
 
-export default function ShiftCloseoutPage() {
   return (
     <ErrorBoundary context="Control Room Shift Closeout">
       <div className="space-y-6">
@@ -133,7 +128,13 @@ export default function ShiftCloseoutPage() {
                 Dynamic opening SMR resolution, machine hours allocation, and atomic shift handover.
               </p>
             </div>
-            <div className="flex items-center gap-3 self-start sm:self-auto">
+            <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+              <ControlRoomShiftDateBar
+                shiftDate={today}
+                shiftType={currentShift}
+                operationalToday={operationalToday}
+                showShiftSelector
+              />
               <ControlRoomQuickNav />
             </div>
           </div>
@@ -143,9 +144,36 @@ export default function ShiftCloseoutPage() {
 
         <Divider variant="dotted" label="END OF SHIFT PROCEDURES" />
 
-        <Suspense fallback={<ShiftCloseoutSkeleton />}>
-          <ShiftCloseoutSection />
-        </Suspense>
+        <div className="space-y-8">
+          {isSupervisorOrAdmin && (
+            <SupervisorApprovalPanel
+              reports={recentReports}
+              currentEmployeeId={principal?.employee?.id}
+              currentRole={principal?.employee?.role}
+            />
+          )}
+          <ShiftCloseoutForm
+            key={`${today}:${currentShift}`}
+            deptId={deptId}
+            shiftDate={today}
+            initialShiftType={currentShift}
+            initialFleet={fleetData}
+          />
+          <ControlRoomChecklistWidget
+            key={`chk:${today}:${currentShift}`}
+            departmentId={deptId}
+            departmentSlug="control-room"
+            date={today}
+            shift={currentShift}
+            initialReport={existingReport}
+            onSubmitReport={persistChecklistReport}
+            initialOperatorName={
+              (principal?.user?.user_metadata?.full_name as string | undefined) ||
+              principal?.user?.email ||
+              undefined
+            }
+          />
+        </div>
       </div>
     </ErrorBoundary>
   );

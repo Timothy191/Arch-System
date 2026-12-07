@@ -21,7 +21,9 @@ import {
 import { cn } from '@repo/ui/lib/utils';
 import { CheckSquare, ChevronDown, ClipboardCheck, Clock, Cpu, Sparkles } from 'lucide-react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type { ElementType } from 'react';
+import { withShiftQuery } from '~/lib/shift-query';
 
 interface ActionItem {
   id: string;
@@ -86,11 +88,46 @@ const ACTION_ICON_BOX_CLASS = cn(
   'text-[var(--accent-blue)] transition-colors group-hover:bg-[var(--accent-blue)]/20'
 );
 
+function ActionMenuItem({
+  action,
+  activeDate,
+  activeShift,
+}: {
+  action: ActionItem;
+  activeDate: string | null;
+  activeShift: string | null;
+}) {
+  const Icon = action.icon;
+  return (
+    <DropdownMenuItem asChild className={ACTION_ITEM_CLASS}>
+      <Link
+        href={withShiftQuery(action.href, activeDate, activeShift)}
+        className="flex w-full items-start gap-3"
+      >
+        <div className={ACTION_ICON_BOX_CLASS}>
+          <Icon className="h-4 w-4" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <span className="truncate font-medium text-[var(--text-heading)] text-xs">
+            {action.label}
+          </span>
+          <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-muted)]">
+            {action.description}
+          </p>
+        </div>
+      </Link>
+    </DropdownMenuItem>
+  );
+}
+
 /**
  * Quick Action Dropdown for Control Room operational workflows.
  * Replaces the static 4-button quick action row with a consolidated liquid-glass menu.
  */
 export function ControlRoomActionDropdown() {
+  const searchParams = useSearchParams();
+  const activeDate = searchParams.get('date');
+  const activeShift = searchParams.get('shift');
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -119,26 +156,14 @@ export function ControlRoomActionDropdown() {
         </DropdownMenuLabel>
         <DropdownMenuSeparator className="my-1 bg-[var(--border-subtle)]/60" />
         <div className="space-y-0.5">
-          {CONTROL_ROOM_ACTIONS.map((action) => {
-            const Icon = action.icon;
-            return (
-              <DropdownMenuItem key={action.id} asChild className={ACTION_ITEM_CLASS}>
-                <Link href={action.href} className="flex w-full items-start gap-3">
-                  <div className={ACTION_ICON_BOX_CLASS}>
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <span className="truncate font-medium text-[var(--text-heading)] text-xs">
-                      {action.label}
-                    </span>
-                    <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-muted)]">
-                      {action.description}
-                    </p>
-                  </div>
-                </Link>
-              </DropdownMenuItem>
-            );
-          })}
+          {CONTROL_ROOM_ACTIONS.map((action) => (
+            <ActionMenuItem
+              key={action.id}
+              action={action}
+              activeDate={activeDate}
+              activeShift={activeShift}
+            />
+          ))}
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

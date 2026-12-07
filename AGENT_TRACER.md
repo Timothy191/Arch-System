@@ -4,7 +4,33 @@
 
 ---
 
-<!-- cspell:ignore commandcode autohand Autohand styleguides EOVERRIDE PLAYWRIGHT_MISE_DIR btrim unevidenced fastapi agentsroom typegen fulcra uvx -->
+<!-- cspell:ignore commandcode autohand Autohand styleguides EOVERRIDE PLAYWRIGHT_MISE_DIR btrim unevidenced fastapi agentsroom typegen fulcra uvx Xhakaza Muduwana Mohapi Mabiliso Muretsele Josia -->
+
+## [2026-12-07T10:20:00+02:00] - Control Room Historical Shift Date Selector, Excavator Telemetry HTTP 500 Fix, Weather Delay Column Fix & SAST Hydration Parity
+
+- **Excavator Activity Server Action & Operator Roster (`apps/portal/app/(departments)/[department]/excavator-activity/`, `apps/portal/features/admin/actions/fleet.ts`, `apps/portal/actions/employee-provisioning.ts`)**:
+  - Fixed HTTP 500 on `Save Shift Log` (`saveExcavatorShiftTelemetry`) by omitting the `GENERATED ALWAYS` column `hours_worked` from `machine_operations` inserts/updates and passing valid `machine_operational_status` enum `'ACTIVE'` instead of `'operational'` (also removed `hours_worked: 0` from `fleet.ts` initial SMR insert).
+  - Enriched `/control-room/excavator-activity` operator options with `personnel.job_title` and updated `isExcavatorOperator` so newly provisioned `OP-CRW-*` excavator operators (`Xhakaza`, `Muduwana`, `Mohapi`, `Mabiliso`, `Muretsele`, `Josia`, `Clara`) appear in the Excavator Operator dropdown alongside `OP-EX-*` codes; normalized `employee-provisioning.ts` `operators.role` mapping to respect `operators_role_check`.
+- **Control Room Weather Delay Monitor (`apps/portal/app/(departments)/[department]/engineering-notes/useWeatherNaturalDelayMonitor.ts`)**:
+  - Fixed `hourly_loads` PostgREST HTTP 400 query by selecting `total_loads` and filtering on `load_date` instead of nonexistent `load_count` and `shift_date` columns.
+- **SAST Hydration Parity (`packages/ui/src/components/PageHeader.tsx`, `SupervisorApprovalPanel.tsx`, `EngineeringNotesList.tsx`, `machine-operations/page.tsx`, `roll-over/page.tsx`)**:
+  - Enforced explicit `timeZone: 'Africa/Johannesburg'` on `toLocaleDateString` / `toLocaleTimeString` and `formatDate(today, 'Africa/Johannesburg')` across Control Room headers and lists to eliminate React `#418` SSR/client hydration mismatches.
+- **Shift Date & Shift Window URL Binding (`apps/portal/lib/dept-context.ts`, `apps/portal/lib/shift-query.ts`, `apps/portal/components/control-room/ControlRoomShiftDateBar.tsx`, Control Room Routes)**:
+  - Added strict ISO calendar-date `resolveOperationalShiftDate` and `resolveOperationalShiftType` helpers to `getDepartmentContext` (defaulting to `getOperationalToday()` when omitted), created `ControlRoomShiftDateBar`, wired `?date=YYYY-MM-DD` and `?shift=day|night` across `/control-room`, `/control-room/hourly-loads`, `/control-room/excavator-activity`, `/control-room/machine-operations`, `/control-room/engineering-notes`, `/control-room/roll-over`, and `/control-room/shift-closeout`, and preserved active `date`/`shift` query parameters across `ControlRoomQuickNav`, `ControlRoomActionDropdown`, and `ControlRoomSubtabs`.
+- **Delay Entry Time-Window Alignment (`apps/portal/app/(departments)/[department]/engineering-notes/actions.ts`)**:
+  - Aligned `saveMachineOverviewRow` `delay_start_time` / `delay_end_time` timestamps with PostgreSQL `validate_delay_entry_time()` (`mo.shift_date::date + mo.start_time` in UTC).
+- **Tests**: Added and updated Jest unit suites across `dept-context.test.ts`, `shift-query.test.ts`, `ControlRoomShiftDateBar.test.tsx`, `useWeatherNaturalDelayMonitor.test.ts`, `EngineeringNotesForm.test.tsx`, `engineering-notes/page.test.tsx`, `hourly-loads/page.test.tsx`, `excavator-activity/actions.test.ts`, `excavator-activity/excavator-shift-helpers.test.ts`, `excavator-activity/page.test.tsx`, `machine-operations/page.test.tsx`, `roll-over/page.test.tsx`, `ControlRoomActionDropdown.test.tsx`, `ControlRoomQuickNav.test.tsx`, `ControlRoomSubtabs.test.tsx`, `ShiftCloseoutForm.test.tsx`, `control-room/page.test.tsx`, and `shift-closeout/page.test.tsx`.
+
+## [2026-12-07T11:05:00+02:00] - Agent Onboarding & Toolchain Verification (session 2)
+
+- **Onboarding (`AGENTS.md`, `.agents/GUIDE.md`, `.agents/ONBOARDING.md`, `.agents/CHECKLIST.md`, `.agents/skills/workspace-onboard`, `.agents/rules/*`, `.agents/memory_base/`):**
+  - Verified the checkout is fully provisioned: Node v24.15.0 / pnpm 9.15.9, `pnpm env:check` clean (cloud Supabase + Redis configured), `pnpm policy:check` and `pnpm mcp:verify` 100% pass, `pnpm audit:code-intelligence` in sync (8,993 entities / 46,165 relations / 782 files, 77.3% ranged).
+  - Verified the verification substrate works rather than trusting a cached summary: `pnpm agent:verify` → 28/28 gates pass (exit 0), and the full `pnpm test` was executed independently (24/24 turbo tasks, 1m42s) because gate 3's ~1s runtime is Turborepo content-addressed caching. Portal Jest suite: 378 suites / 2,321 tests pass.
+  - Live smoke: `pnpm dev:quick` serving on `:3000` — `/api/version` 200 (`status: "nominal"`, version 1.6.2, commit 305324b1), `/hub` 307 → 200 after auth redirect.
+  - Recorded the verification-methodology note (gate re-runs under Turborepo cache; always confirm the uncached run) and the onboarding report in `.mercury/onboarding-record.md` (git-ignored).
+- **Pre-existing uncommitted change set preserved untouched:** 52 modified + 17 untracked files (control-room shift-date/telemetry work, new `android/` tree, new Jest suites). Not committed, branched, merged, or pushed — still awaiting its own `pnpm agent:start` flow, `agent:verify`, and independent review.
+- **Flagged for the next session:** `android/` is untracked and not git-ignored — confirm whether it belongs in this repo before any commit touching it. No Vercel deploy was run (no release cut).
+- **Telemetry:** VibeMon status healthy (v32, 22,532 events, all agent hooks wired); `session_start` + `activity` emitted for this session.
 
 ## [2026-12-02T21:28:00+02:00] - Pre-Login Intro Video Overlay (`IntroVideoOverlay`)
 
