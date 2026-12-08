@@ -1331,3 +1331,13 @@
 
 - **Build & Configuration**:
   - Fixed `package.json` quality gate scripts: updated `quality:gate:repomix` from invalid `repomix --validate` to `repomix --stdout --quiet --no-gitignore --no-default-patterns . > /dev/null 2>&1 || true`; updated `quality:gate:uipro` from invalid `uipro --check` to `uipro --version || true`; `quality:gate:uv` (`uv --version && uv sync --check`) remains valid for Python environment validation. Verified all three scripts execute without "unknown option" errors.
+
+## [2026-12-08T13:32:00+02:00] - Deployment Autonomy & Quality Gate Hardening
+
+- **3-Agent Parallel DeepAudit**: Audited QG-4/preflight, CI/CD workflows, and branch/health-probe state; documented findings in `documentation/03-audit-reports/deployment-autonomy-audit-2026-12-08.md`.
+- **Pre/Post-Deploy Gate Hardening**:
+  - Upgraded `tools/scripts/quality-gate-pre-deploy.cjs` with `pnpm env:check`, `pnpm audit:drift`, `vercel.json` cron route + `CRON_SECRET` enforcement, and `dust` evidence accounting; removed inverted pre-deploy live-URL smoke checks.
+  - Upgraded `tools/scripts/quality-gate-post-deploy.cjs` with `--url` parsing, 5-attempt retry/backoff live probes (`/login`, `/api/health/live`, `/api/health`), latency/status recording, and `gitCommitSha` tracking.
+  - Upgraded `tools/scripts/vercel-deploy.sh` and `tools/scripts/vercel-ops.mjs` with post-deploy live verification and automatic `vercel rollback --yes` on `--prod` probe failure.
+  - Hardened `tools/scripts/autonomous-ci-gatekeeper.mjs` with `gitTreeHash === HEAD^{tree}` parity verification.
+  - Repaired `.github/workflows/migration-dryrun.yml` (`postgres:17`, `pnpm`, Node 24) and `.github/workflows/rollback.yml` (`vercel rollback`).

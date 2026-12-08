@@ -59,3 +59,5 @@ incident record. If the watch process is orphaned, stop it and run `watch --once
 confirm current status. If the gate fails due to a git diff unavailable in a shallow
 checkout, fetch the base branch or pass `--root` to a full checkout; the gate falls back to
 `HEAD~1` but a missing base weakens change-sync coverage.
+
+- **2026-12-08**: Hardened QG-4 (`quality-gate-pre-deploy.cjs`), `quality-gate-post-deploy.cjs`, `vercel-deploy.sh` auto-rollback, and `autonomous-ci-gatekeeper.mjs` `gitTreeHash` parity (see `documentation/03-audit-reports/deployment-autonomy-audit-2026-12-08.md`).

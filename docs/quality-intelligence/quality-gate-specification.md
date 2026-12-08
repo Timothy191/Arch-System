@@ -221,12 +221,20 @@ Developer Workflow
 │ QG-4: Pre-deploy (tools/scripts/vercel-deploy.sh)           │
 │   • vercel-preflight (6 tiers), portal build,               │
 │     quality:run --mode release, quality:release,            │
-│     live E2E, performance budgets, bundle size,             │
-│     observability, agent governance, AI hallucination,      │
-│     code-intelligence, production smoke, dust budget        │
+│     env:check, audit:drift, vercel.json cron/CRON_SECRET,   │
+│     live E2E (when RUN_LIVE_E2E=1), performance budgets,    │
+│     bundle size, observability, agent governance,           │
+│     AI hallucination, code-intelligence, dust budget        │
 │   Exit non-zero → deploy BLOCKED                            │
 └─────────────────────────────────────────────────────────────┘
     │ (deploy to Vercel production)
+    ▼
+┌─────────────────────────────────────────────────────────────┐
+│ QG-POST-DEPLOY (tools/scripts/quality-gate-post-deploy.cjs) │
+│   • Retry-tolerant live probes: /login, /api/health/live,   │
+│     /api/health, zero 5xx responses                         │
+│   Exit non-zero (--prod) → auto `vercel rollback --yes`     │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 ---

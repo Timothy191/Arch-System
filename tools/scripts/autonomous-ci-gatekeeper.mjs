@@ -163,6 +163,16 @@ function readFreshEvidence() {
     );
   }
 
+  const headTreeRes = runCommand('git', ['rev-parse', 'HEAD^{tree}']);
+  if (headTreeRes.status === 0) {
+    const headTree = headTreeRes.stdout.trim();
+    if (evidence.gitTreeHash && evidence.gitTreeHash !== headTree) {
+      throw new Error(
+        `Evidence gitTreeHash (${evidence.gitTreeHash.slice(0, 8)}) does not match HEAD^{tree} (${headTree.slice(0, 8)}). Re-run 'pnpm agent:verify'.`
+      );
+    }
+  }
+
   return evidence;
 }
 
@@ -175,9 +185,10 @@ function publishFromEvidence({ sha, isDryRun }) {
     evidence.failedGates === 0;
 
   const state = isPassing ? 'success' : 'failure';
+  const totalGates = evidence.totalGates ?? 28;
   const summary = isPassing
-    ? `Local 28-gate agent:verify passed (${evidence.passedGates}/${evidence.totalGates}, runId=${evidence.runId})`
-    : `Local 28-gate agent:verify failed (${evidence.failedGates} failed, runId=${evidence.runId})`;
+    ? `Local ${totalGates}-gate agent:verify passed (${evidence.passedGates}/${totalGates}, runId=${evidence.runId})`
+    : `Local ${totalGates}-gate agent:verify failed (${evidence.failedGates} failed, runId=${evidence.runId})`;
 
   for (const context of REQUIRED_CONTEXTS) {
     postCommitStatus({

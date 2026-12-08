@@ -163,6 +163,33 @@ async function main() {
       break;
     }
 
+    case 'rollback': {
+      console.log(
+        chalk.bold(chalk.yellow('⏪ [ROLLBACK] Rolling back production deployment on Vercel...'))
+      );
+      await runVercel(['rollback', '--yes', ...extraArgs]);
+      console.log(chalk.green('✅ Production rollback completed.'));
+      break;
+    }
+
+    case 'verify': {
+      const urlArg =
+        extraArgs.find((a) => a.startsWith('--url=')) || '--url=https://arch-system.vercel.app';
+      console.log(
+        chalk.bold(chalk.blue(`🔍 [VERIFY] Running post-deploy live probes (${urlArg})...`))
+      );
+      const verifyPath = path.resolve(__dirname, 'quality-gate-post-deploy.cjs');
+      const verifier = spawn('node', [verifyPath, urlArg], { stdio: 'inherit' });
+      await new Promise((resolve, reject) => {
+        verifier.on('close', (code) => {
+          if (code === 0) resolve();
+          else reject(new Error(`Post-deploy verification exited with code ${code}`));
+        });
+        verifier.on('error', reject);
+      });
+      break;
+    }
+
     default:
       console.log(
         chalk.bold(
@@ -172,6 +199,8 @@ Usage: node tools/scripts/vercel-ops.mjs <command> [options]
 Commands:
   build [--prod]             Simulate Vercel cloud build locally into .vercel/output
   deploy-prebuilt [--prod]   Deploy prebuilt artifacts directly without rebuilding
+  rollback                   Roll back the latest production deployment on Vercel
+  verify [--url=<url>]       Run post-deploy live health & smoke probes
   invalidate --tag <tag>     Invalidate specific Next.js 16 cache tag on Vercel CDN
   purge                      Purge full CDN and Data cache
   comments [--json]          List and review Vercel Toolbar comments

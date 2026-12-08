@@ -14,4 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: bash scripts/deploy.sh production --rollback
+      - name: Rollback Vercel production deployment
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "${VERCEL_TOKEN}" ]; then
+            echo "❌ VERCEL_TOKEN secret is not configured; cannot execute Vercel rollback."
+            exit 1
+          fi
+          npx --yes vercel@61.0.0 rollback --yes --token="${VERCEL_TOKEN}"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
 # ==============================================================================
 # Vercel Deployment Runner for Arch-System Monorepo
@@ -47,10 +47,35 @@ if [ ! -f ".vercel/project.json" ]; then
   vercel link --yes
 fi
 
-# Step 3: Trigger deployment
+# Step 3: Trigger deployment and capture URL
 echo "🚀 Step 2: Triggering Vercel deployment (${DEPLOY_FLAGS})..."
-vercel deploy ${DEPLOY_FLAGS}
+DEPLOY_LOG=$(mktemp)
+trap 'rm -f "${DEPLOY_LOG}"' EXIT
+vercel deploy ${DEPLOY_FLAGS} 2>&1 | tee "${DEPLOY_LOG}"
+
+DEPLOY_URL=$(grep -Eo 'https://[^[:space:]]+\.vercel\.app' "${DEPLOY_LOG}" | tail -n 1 || true)
+if [ "${MODE}" = "production" ]; then
+  VERIFY_URL="${PRODUCTION_URL:-https://arch-system.vercel.app}"
+else
+  VERIFY_URL="${DEPLOY_URL:-}"
+fi
+
+# Step 4: Post-deploy live verification & autonomous rollback
+if [ -n "${VERIFY_URL}" ]; then
+  echo "🔍 Step 3: Running post-deploy live verification against ${VERIFY_URL}..."
+  if ! node tools/scripts/quality-gate-post-deploy.cjs --url="${VERIFY_URL}"; then
+    echo "❌ [VERCEL DEPLOY] Post-deploy verification failed for ${VERIFY_URL}."
+    if [ "${MODE}" = "production" ] && [ "${AUTO_ROLLBACK:-1}" = "1" ]; then
+      echo "⏪ [AUTO-ROLLBACK] Reverting production deployment via 'vercel rollback --yes'..."
+      vercel rollback --yes || echo "⚠️  [AUTO-ROLLBACK] Automatic rollback command failed; manual intervention required."
+    fi
+    exit 1
+  fi
+fi
 
 echo "========================================================"
-echo "✅ [VERCEL DEPLOY] Deployment initiated successfully."
+echo "✅ [VERCEL DEPLOY] Deployment & post-deploy verification succeeded."
+if [ -n "${DEPLOY_URL}" ]; then
+  echo "🌐 Deployed URL: ${DEPLOY_URL}"
+fi
 echo "========================================================"
