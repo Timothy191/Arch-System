@@ -31,6 +31,7 @@ const EXACT_ALIAS_OVERRIDES: Record<string, { canonical: string; rule: string }>
   CKN04: { canonical: 'CKN-004', rule: 'compactor-pad3' },
   'CKN-04': { canonical: 'CKN-004', rule: 'compactor-pad3' },
   'CMH LPX012': { canonical: 'CMH-LPX012', rule: 'space-to-hyphen' },
+  'CMH LPX105': { canonical: 'LPX-105', rule: 'confirmed-cmh-lpx105' },
   'CMH LPX05': { canonical: 'CMH-LPX05', rule: 'space-to-hyphen' },
   'CMH LPX278': { canonical: 'CMH-LPX278', rule: 'space-to-hyphen' },
   'CPC LP05': { canonical: 'CPC-LP05', rule: 'space-to-hyphen' },

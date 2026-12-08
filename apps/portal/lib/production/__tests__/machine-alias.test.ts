@@ -26,6 +26,7 @@ describe('canonicalizeMachineCode', () => {
     ['WB04', 'WB-004'],
     ['DR06', 'DR-06'],
     ['GR25', 'G-25'],
+    ['CMH LPX105', 'LPX-105'],
   ])('maps %s -> %s', (raw, expected) => {
     expect(canonicalizeMachineCode(raw).canonical).toBe(expected);
   });

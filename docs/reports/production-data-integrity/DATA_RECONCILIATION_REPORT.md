@@ -12,6 +12,7 @@
 
 ## Unresolved Exceptions (Preserved, Not Fabricated)
 
-- **Decreasing SMU readings (4)**: `BD-35` (19194→19106), `DT-69` (38693→38604), `BD-33` (17234→17143), `DT-14` (29777→29677) — flagged `validation_status = 'FAILED'`.
-- **Unregistered identifiers**: `TLB12`, `CMH LPX105` — not guessed or auto-created.
+- **Decreasing SMU readings (4)**: `BD-35` (19194→19106), `DT-69` (38693→38604), `BD-33` (17234→17143), `DT-14` (29777→29677) — confirmed to keep as-is with `validation_status = 'FAILED'`.
+- **Unregistered identifier**: `TLB12` — left unregistered pending fleet admin confirmation.
+- **Confirmed alias**: `CMH LPX105` → `LPX-105` (mapped in `machine-alias.ts`).
 - **Incomplete drilling metrics**: `holes` and `meters_drilled` retained as `null` (`validation_status = 'WARNING'`).
