@@ -180,7 +180,11 @@ run(
         continue;
       }
       const src = fs.readFileSync(routePath, 'utf8');
-      if (!src.includes('CRON_SECRET') && !src.includes('authorization')) {
+      if (
+        !src.includes('CRON_SECRET') &&
+        !src.includes('authorization') &&
+        !src.includes('authorizeCronRequest')
+      ) {
         unauthRoutes.push(cron.path);
       }
     }
