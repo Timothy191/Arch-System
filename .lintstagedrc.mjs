@@ -36,7 +36,7 @@ export default {
     const commands = [];
     // Run syncpack fix-mismatches for all package.json files at once
     commands.push('pnpm syncpack fix-mismatches --config config/tools/.syncpackrc.js');
-    // Then prettier each file
+    // Then format and lint each package.json with Biome
     for (const file of filtered) {
       commands.push(`pnpm biome check --write --no-errors-on-unmatched ${file}`);
     }
@@ -128,7 +128,9 @@ export default {
         f.endsWith('.json') &&
         !f.endsWith('package.json') &&
         !f.endsWith('vercel.json') &&
-        !f.includes('.generated.')
+        !f.includes('.generated.') &&
+        !f.includes('/.agents/memory_base/') &&
+        !f.startsWith('.agents/memory_base/')
     );
     if (filtered.length === 0) return [];
     const commands = [];

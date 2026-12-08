@@ -1,98 +1,131 @@
 {
   "mcpServers": {
-    "codemap": {
-      "command": "/home/tim/.local/bin/codemap",
-      "args": ["mcp", "--root", "."],
-      "description": "Codebase structural intelligence: SQLite symbols, imports, AST calls, and design tokens",
-      "type": "stdio"
-    },
-    "skills-mcp": {
-      "command": "node",
-      "args": ["../skills-mcp/dist/index.js"],
-      "description": "On-demand Skill Registry & Ephemeral Skill Injection MCP Server",
-      "type": "stdio"
-    },
-    "memory-gateway-mcp": {
-      "command": "node",
-      "args": ["../memory-gateway-mcp/dist/index.js"],
-      "description": "Federated multi-tier memory gateway bridging retrospectives, swarm SQLite, and session remember logs",
-      "type": "stdio"
-    },
-    "slim-tooling-mcp": {
-      "command": "node",
-      "args": ["../slim-tooling-mcp/dist/index.js"],
-      "description": "Token-saving tooling and codemod utilities MCP server",
-      "type": "stdio"
-    },
     "context7": {
-      "command": "/usr/bin/npx",
+      "description": "Context7: Up-to-date documentation and code examples for libraries and frameworks",
+      "command": "npx",
       "args": ["-y", "@upstash/context7-mcp"],
       "cwd": "/tmp",
-      "description": "Context7: Up-to-date documentation and code examples for libraries and frameworks",
+      "type": "stdio"
+    },
+    "codemap": {
+      "description": "Codebase structural intelligence: SQLite symbols, imports, AST calls, and design tokens",
+      "command": "${HOME}/.local/bin/codemap",
+      "args": ["mcp", "--root", "${REPO_ROOT}"],
       "type": "stdio"
     },
     "chrome-devtools": {
-      "command": "/usr/bin/npx",
+      "description": "Chrome DevTools MCP for browser inspection and automation",
+      "command": "npx",
       "args": ["-y", "chrome-devtools-mcp@1.12.0"],
       "cwd": "/tmp",
-      "description": "Chrome DevTools MCP for browser inspection and automation",
       "type": "stdio"
-    },
-    "agent-lsp": {
-      "command": "/home/tim/.local/bin/agent-lsp",
-      "args": ["--merge-config", "/home/tim/Fork/Arch-System/.agents/lsp-config.json"],
-      "description": "Multi-language LSP-to-MCP bridge with unified Arch-System language server overlay",
-      "type": "stdio"
-    },
-    "next-devtools": {
-      "command": "/usr/bin/npx",
-      "args": ["-y", "next-devtools-mcp@latest"],
-      "cwd": "/tmp",
-      "description": "Official Vercel Next.js 16+ DevTools MCP connector for live runtime errors, routes, and logs",
-      "type": "stdio"
-    },
-    "fallow": {
-      "command": "/home/tim/Fork/Arch-System/node_modules/.bin/fallow-mcp",
-      "args": [],
-      "description": "Fallow MIT codebase intelligence MCP server (dead code, complexity, duplication, architecture)",
-      "type": "stdio"
-    },
-    "frontend-checklist": {
-      "url": "https://mcp.frontendchecklist.io",
-      "description": "Front-End Checklist: 385 quality-gated frontend best practice rules for automated code review",
-      "type": "remote"
     },
     "supabase": {
-      "url": "https://mcp.supabase.com/mcp?project_ref=mrwhtxbhrzyttlsyuofc&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching",
       "description": "Supabase Official Remote MCP Server: Database migrations, RLS, schema introspection, and Edge Functions",
       "type": "remote",
-      "headers": {
-        "Authorization": "Bearer ${SUPABASE_MCP_TOKEN}"
+      "url": "https://mcp.supabase.com/mcp?project_ref=mrwhtxbhrzyttlsyuofc&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching"
+    },
+    "upstash": {
+      "description": "Upstash Remote MCP Server: Serverless Redis, QStash, Vector, Search, Box, and Blob",
+      "type": "remote",
+      "url": "https://mcp.upstash.com/mcp",
+      "env": {
+        "UPSTASH_REDIS_REST_URL": "${UPSTASH_REDIS_REST_URL}",
+        "UPSTASH_REDIS_REST_TOKEN": "${UPSTASH_REDIS_REST_TOKEN}",
+        "UPSTASH_BOX_API_KEY": "${UPSTASH_BOX_API_KEY}"
       }
     },
+    "redis": {
+      "description": "Redis cache inspection and key-value operations",
+      "command": "npx",
+      "args": ["-y", "easy-redis-mcp@1.1.4"],
+      "type": "stdio",
+      "env": {
+        "REDIS_URL": "redis://127.0.0.1:6379/0"
+      }
+    },
+    "skills-mcp": {
+      "description": "Anti-bloat on-demand skill, context & persona registry MCP server",
+      "command": "node",
+      "args": ["${WORKSPACE_PARENT}/skills-mcp/dist/index.js"],
+      "type": "stdio"
+    },
+    "memory-gateway-mcp": {
+      "description": "Federated multi-tier memory gateway bridging retrospectives, swarm SQLite, and session remember logs",
+      "command": "node",
+      "args": ["${WORKSPACE_PARENT}/memory-gateway-mcp/dist/index.js"],
+      "type": "stdio"
+    },
+    "slim-tooling-mcp": {
+      "description": "Virtual Tool Router & Proxy Gateway preventing tool definition bloat across MCP servers",
+      "command": "node",
+      "args": ["${WORKSPACE_PARENT}/slim-tooling-mcp/dist/index.js"],
+      "type": "stdio"
+    },
     "vibemon": {
-      "url": "https://vibemon.dev/api/mcp",
       "description": "VibeMon Remote MCP Server: Multi-agent session pulse, team TODOs, work links, and Work State v1 handoffs",
       "type": "remote",
-      "headers": {
-        "Authorization": "Bearer ${VIBEMON_API_KEY}"
+      "url": "https://vibemon.dev/api/mcp",
+      "env": {
+        "VIBEMON_API_KEY": "${VIBEMON_API_KEY}"
       }
     },
     "vercel": {
-      "url": "https://mcp.vercel.com",
-      "description": "Vercel Official Remote MCP Server: Deployment logs, build diagnostics, preview URLs, and project status",
+      "description": "Vercel Official Remote MCP Server: Deployment logs, build diagnostics, preview URLs, and project status for arch-system",
       "type": "remote",
-      "headers": {
-        "Authorization": "Bearer ${VERCEL_TOKEN}"
-      }
+      "url": "https://mcp.vercel.com"
     },
     "sentry": {
-      "url": "https://mcp.sentry.dev/mcp",
       "description": "Sentry Official Remote MCP Server: Production/preview stack traces, issue grouping, and release regression triage",
       "type": "remote",
-      "headers": {
-        "Authorization": "Bearer ${SENTRY_AUTH_TOKEN}"
+      "url": "https://mcp.sentry.dev/mcp",
+      "env": {
+        "SENTRY_AUTH_TOKEN": "${SENTRY_AUTH_TOKEN}"
       }
+    },
+    "postgres-readonly": {
+      "description": "Read-Only PostgreSQL MCP Server: Safe EXPLAIN (ANALYZE, BUFFERS), index inspection, and RLS query tuning against read replica",
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-postgres", "${SUPABASE_READ_REPLICA_URL}"]
+    },
+    "prometheus": {
+      "description": "Prometheus MCP Server: Query Golden Signals, prom-client metrics, latency histograms, and cache hit ratios",
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "prometheus-mcp-server"],
+      "env": {
+        "PROMETHEUS_URL": "${PROMETHEUS_URL:-http://127.0.0.1:9090}"
+      }
+    },
+    "grafana": {
+      "description": "Grafana MCP Server: Dashboard inspection, alert rules, and Prometheus/OTel metric exploration",
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@grafana/mcp-grafana"],
+      "env": {
+        "GRAFANA_URL": "${GRAFANA_URL:-http://127.0.0.1:3005}",
+        "GRAFANA_API_KEY": "${GRAFANA_API_KEY}"
+      }
+    },
+    "agent-lsp": {
+      "description": "Multi-language LSP-to-MCP bridge (TypeScript, JavaScript, JSON, CSS, Tailwind CSS, HTML, YAML, Markdown, Bash, SQL, Dockerfile, Python, Rust, Go, Lua, C/C++, Biome)",
+      "type": "stdio",
+      "command": "${HOME}/.local/bin/agent-lsp",
+      "args": ["--merge-config", "${REPO_ROOT}/.agents/lsp-config.json"]
+    },
+    "next-devtools": {
+      "description": "Official Vercel Next.js 16+ DevTools MCP connector for live runtime errors, routes, and logs",
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "next-devtools-mcp@latest"],
+      "cwd": "/tmp"
+    },
+    "fallow": {
+      "description": "Fallow MIT codebase intelligence MCP server (dead code, complexity, duplication, architecture, health)",
+      "type": "stdio",
+      "command": "${REPO_ROOT}/node_modules/.bin/fallow-mcp",
+      "args": []
     }
   }
 }
