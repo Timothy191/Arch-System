@@ -83,6 +83,12 @@ jobs:
             pnpm test
           fi
 
+      - name: Install uv and pre-commit
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/uv" tool install pre-commit
+
       - name: Run QG-3 Pre-Merge Quality Gate
         run: pnpm quality:gate:pre-merge
 

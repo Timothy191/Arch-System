@@ -88,5 +88,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Install uv and sync eval environment
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/uv" sync --frozen
+        working-directory: packages/eval
+
       - name: Run DeepEval evaluation gate
         run: pnpm --filter @repo/eval test:eval -- --ci --runInBand
