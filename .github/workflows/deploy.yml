@@ -148,7 +148,7 @@ jobs:
           COMPOSE_DOCKER_CLI_BUILD: 1
 
       - name: Teardown Staging Compose Stack
-        if: always()
+        if: always() && (vars.DEPLOY_TARGET == 'docker' || vars.DEPLOY_TARGET == 'staging-compose' || vars.DEPLOY_TARGET == '')
         run: |
           ./scripts/staging-local.sh stop || true
 
@@ -171,7 +171,7 @@ jobs:
     name: Deploy to Production
     needs: [quality-check, deploy-staging]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.environment == 'production'
+    if: always() && needs.quality-check.result == 'success' && (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped') && (startsWith(github.ref, 'refs/tags/v') || inputs.environment == 'production')
 
     environment:
       name: production
@@ -192,8 +192,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Build for production
+      # Build for non-Vercel/non-Docker targets
       - name: Build
+        if: vars.DEPLOY_TARGET != 'vercel' && vars.DEPLOY_TARGET != 'docker'
         run: pnpm turbo run build --filter=portal
 
       # Option 1: Vercel Production
@@ -202,6 +203,8 @@ jobs:
         run: |
           pnpm deploy:vercel:prod
         env:
+          VERCEL_PREBUILT: '1'
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL || 'https://arch-system.vercel.app' }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
@@ -256,10 +259,8 @@ jobs:
             docker compose up -d --no-deps --build portal
 
       - name: Production Health Check
-        run: |
-          sleep 15
-          curl -f ${{ vars.PRODUCTION_URL }}/api/health || exit 1
-          curl -f ${{ vars.PRODUCTION_URL }}/login || exit 1
+        if: vars.DEPLOY_TARGET != 'vercel'
+        run: node tools/scripts/quality-gate-post-deploy.cjs --url="${{ vars.PRODUCTION_URL || 'https://arch-system.vercel.app' }}"
 
       - name: Print Deployment HUD Certificate
         run: |
@@ -273,7 +274,7 @@ jobs:
       # Pushes the production build output as a versioned GitHub Release
       # asset so the built artifact is archived alongside the source tag.
       - name: Publish Build Artifacts
-        if: always() && startsWith(github.ref, 'refs/tags/v')
+        if: success() && startsWith(github.ref, 'refs/tags/v')
         run: |
           tar -czf arch-systems-build-${{ github.ref_name }}.tar.gz \
             -C apps/portal/.next/standalone . \
@@ -297,7 +298,7 @@ jobs:
       # on the same repo). Disabled by default — set DEPLOY_PUSH_BRANCH
       # in the production environment variables to enable.
       - name: Push Build to Deployment Branch
-        if: always() && vars.DEPLOY_PUSH_BRANCH != ''
+        if: success() && vars.DEPLOY_PUSH_BRANCH != ''
         run: |
           SHORT_SHA="${{ github.sha }}"
           DEPLOY_BRANCH="deployments/${SHORT_SHA}"

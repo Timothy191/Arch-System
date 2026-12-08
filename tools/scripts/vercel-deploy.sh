@@ -10,6 +10,7 @@ set -euo pipefail
 
 MODE="preview"
 DEPLOY_FLAGS="--yes"
+PREBUILT="${VERCEL_PREBUILT:-0}"
 
 for arg in "$@"; do
   case $arg in
@@ -21,6 +22,10 @@ for arg in "$@"; do
     --preview)
       MODE="preview"
       DEPLOY_FLAGS="--yes"
+      shift
+      ;;
+    --prebuilt)
+      PREBUILT="1"
       shift
       ;;
   esac
@@ -47,7 +52,17 @@ if [ ! -f ".vercel/project.json" ]; then
   vercel link --yes
 fi
 
-# Step 3: Trigger deployment and capture URL
+# Step 3: Optional prebuilt build + trigger deployment and capture URL
+if [ "${PREBUILT}" = "1" ]; then
+  echo "🛠️  Step 2a: Building prebuilt Vercel output (${MODE})..."
+  BUILD_FLAGS="--yes"
+  if [ "${MODE}" = "production" ]; then
+    BUILD_FLAGS="--prod --yes"
+  fi
+  vercel build ${BUILD_FLAGS}
+  DEPLOY_FLAGS="--prebuilt ${DEPLOY_FLAGS}"
+fi
+
 echo "🚀 Step 2: Triggering Vercel deployment (${DEPLOY_FLAGS})..."
 DEPLOY_LOG=$(mktemp)
 trap 'rm -f "${DEPLOY_LOG}"' EXIT
