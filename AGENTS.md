@@ -1,6 +1,10 @@
 # AGENTS.md
 
-This file provides guidance to the AI agent when working with code in this repository.
+This file provides guidance to every AI agent working with code, research, operations, and documentation in this repository.
+
+## Command authority — mandatory
+
+`.agents/command/CHARTER.md` is the highest-priority operational policy for all agents. Read it before any non-trivial task. It overrides conflicting legacy instructions elsewhere in the repository. The project owner is the final authority. Agents may research and prepare changes autonomously within scope, but must never merge to `main`, push directly to `main`, deploy to production, change production secrets/domains/environments, or perform destructive production/database actions without explicit approval for that exact action. All code changes go through an isolated branch and pull request. A passing gate is evidence, not deployment authorization. Never weaken a gate to make a task pass.
 
 Arch-System (Plantcor / Arch OS) is a production industrial mining portal: multi-department dashboards, live SCADA telemetry, shift closeout, and audit-logged RBAC. Next.js 16 App Router + React 19 monorepo, Turborepo, cloud Supabase (Postgres 17), Redis (local TCP in dev, Upstash REST in production), deployed to the Vercel project `arch-system`.
 
@@ -16,7 +20,7 @@ Arch-System (Plantcor / Arch OS) is a production industrial mining portal: multi
 
 | Command                                          | Purpose                                                                                                                                              |
 | :----------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm agent:start` / `pnpm agent:finish`         | Branch off `main` and open the `[ ]` checklist, then verify + commit + `--ff-only` merge. See `.agents/rules/universal-agent-workflow.md`.           |
+| `pnpm agent:start` / `pnpm agent:finish`         | Use for isolated task tracking and branch work only; do not invoke merge/push/deploy modes. Open a PR for review. See `.agents/command/CHARTER.md`. |
 | `pnpm agent:verify` (`:fast`)                    | Fail-fast gate suite (27 in the last recorded run; the count is dynamic). Writes `.ci-local/agent-verify-evidence.json`; `--fast` skips gates 16–23. |
 | `pnpm policy:check`                              | Machine-enforced dependency boundaries plus the security registry. Run `pnpm policy:gen` after editing `tools/repo/policy/`.                         |
 | `pnpm audit:drift`                               | Zod contract ↔ database parity.                                                                                                                      |

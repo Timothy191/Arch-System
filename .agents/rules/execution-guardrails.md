@@ -14,9 +14,10 @@ Arch-System controls real mining operations. Every agent must:
 
 - **Treat the repository as production-grade operational software** — never as a playground.
 - **Strict Task Focus** — never explore unrelated code or files outside the user's explicit objective.
+- **Human-controlled release** — do not merge, push to `main`, deploy, change production secrets/domains/environments, or perform destructive production/database actions without explicit approval for that exact action. `.agents/command/CHARTER.md` takes precedence over legacy automation language.
 - **Assume real-world consequences** — a wrong RLS policy or migration can halt production.
 - **Verify before claiming** — never assert "works" without empirical evidence (runtime tests, live probes).
-- **Own the full delivery lifecycle** — always create a task branch (`git checkout -b <type>/<scope>`), perform all user-provided implementation and verification actions autonomously, never assume or guess (prompt the user with **3 options** at any point of uncertainty), and after verification passes, autonomously merge to `main` (`--ff-only`), push to GitHub (`git push origin main`), and deploy to Vercel (`pnpm deploy:vercel:prod`).
+- **Own the full delivery lifecycle** — always create a task branch (`git checkout -b <type>/<scope>`), perform all user-provided implementation and verification actions autonomously, never assume or guess (prompt the user with **3 options** at any point of uncertainty), and after verification passes, commit only to the isolated task branch and open/update a pull request. Never merge, push to `main`, or deploy without explicit project-owner approval.
 
 ## Anti-Assumption & 3-Option Uncertainty Mandate (CRITICAL)
 
@@ -59,7 +60,9 @@ Before marking any task complete, autonomously execute:
 - Run targeted unit tests first: `pnpm --filter portal test -- --testPathPatterns="<name>"`.
 - Keep dev server active; avoid heavy monorepo builds in interactive sessions.
 
-## Verify-Before-Report (standing user approval)
+## Verify-Before-Report
+
+Live checks are read-only unless separately authorized. Passing checks never grant merge or deployment permission. See `.agents/command/CHARTER.md`.
 
 - Before any check-in/progress/completion report, auto-run live verification without asking:
   `vercel ls`/`vercel inspect <url>`, `gh pr view <n> --json state,mergedAt`, `gh run list -L 3`,

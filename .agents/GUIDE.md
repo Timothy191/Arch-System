@@ -11,7 +11,9 @@ alwaysApply: true
 # Unified Agent Operations Guide
 
 **Canonical Location:** `.agents/GUIDE.md`
-**Governing SSoT:** `AGENTS.md` (root) — architecture, domain, personas, data flow.
+**Governing SSoT:** `AGENTS.md` (root) — architecture, domain, personas, data flow. `.agents/command/CHARTER.md` governs authority, council, evidence, plugins and approvals.
+
+> **Release safety:** Any legacy text in this guide that suggests autonomous merge, direct main push, or production deployment is superseded by `.agents/command/CHARTER.md`. Agents must use branch + PR and wait for explicit project-owner approval.
 **Provider-Specific Redirects:** `CLAUDE.md`, `GEMINI.md`, `.cursorrules` — thin pointers to the root `AGENTS.md` canonical guide.
 
 > All agents — Claude Code, Gemini/Antigravity, Cursor, Copilot, Cline, Windsurf, Codex, Aider, or any future IDE agent — MUST read this guide and the root `AGENTS.md` before operating. Provider-specific settings (e.g. `.claude/settings.json`) remain at their required locations but contain no behavioral rules.
