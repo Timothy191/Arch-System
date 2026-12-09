@@ -315,8 +315,9 @@ async function performTireInspection(options: {
   return targetTireId;
 }
 
-async function requireTireOperator(supabase: ServerSupabaseClient, action: string) {
-  const principal = await getAuthenticatedEmployee(supabase);
+type AuthenticatedPrincipal = Awaited<ReturnType<typeof getAuthenticatedEmployee>>;
+
+async function requireTireOperator(principal: AuthenticatedPrincipal, action: string) {
   if (!principal) {
     throw new AuthError('Unauthorized', {
       context: { action },
@@ -475,7 +476,10 @@ export async function logTireActivity(
   rawInput: LogTireActivityInput
 ): Promise<LogTireActivityResult> {
   const supabase = await createServerSupabaseClient();
-  const { principal, employee } = await requireTireOperator(supabase, 'logTireActivity');
+  const { principal, employee } = await requireTireOperator(
+    await getAuthenticatedEmployee(supabase),
+    'logTireActivity'
+  );
 
   const parsed = tireActivitySchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -524,7 +528,10 @@ export async function updateTireRepairStatus(
   rawInput: UpdateTireRepairStatusInput
 ): Promise<UpdateTireRepairStatusResult> {
   const supabase = await createServerSupabaseClient();
-  const { principal, employee } = await requireTireOperator(supabase, 'updateTireRepairStatus');
+  const { principal, employee } = await requireTireOperator(
+    await getAuthenticatedEmployee(supabase),
+    'updateTireRepairStatus'
+  );
 
   const parsed = tireRepairUpdateSchema.safeParse(rawInput);
   if (!parsed.success) {
