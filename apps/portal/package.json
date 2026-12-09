@@ -85,7 +85,7 @@
   },
   "private": true,
   "scripts": {
-    "prebuild": "node ../../scripts/sync-assets-smart.cjs && node ../../scripts/patch-glass-css.mjs",
+    "prebuild": "node ../../tools/scripts/version-manager.mjs sync && node ../../scripts/sync-assets-smart.cjs && node ../../scripts/patch-glass-css.mjs",
     "build": "node scripts/generate-openapi-spec.js && next build",
     "build:analyze": "ANALYZE=true next build",
     "analyze:turbopack": "next analyze --output --snapshot latest && next analyze export --snapshot latest > ../../.ci-local/bundle-graph.jsonl",

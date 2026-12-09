@@ -39,19 +39,18 @@ const PORTAL_VERSION_GEN_PATH = path.join(REPO_ROOT, 'apps/portal/lib/version.ge
 const CHANGELOG_PATH = path.join(REPO_ROOT, 'CHANGELOG.md');
 
 function getGitInfo() {
+  const opts = { cwd: REPO_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] };
   try {
-    const full = execSync('git rev-parse HEAD', { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
-    const short = execSync('git rev-parse --short HEAD', {
-      cwd: REPO_ROOT,
-      encoding: 'utf8',
-    }).trim();
-    const branch =
-      execSync('git branch --show-current', { cwd: REPO_ROOT, encoding: 'utf8' }).trim() || 'main';
+    const full = execSync('git rev-parse HEAD', opts).trim();
+    const short = execSync('git rev-parse --short HEAD', opts).trim();
+    const branch = execSync('git branch --show-current', opts).trim() || 'main';
     return { full, short, branch };
   } catch {
+    const envSha = process.env.VERCEL_GIT_COMMIT_SHA;
+    if (!envSha) return null;
     return {
-      full: process.env.VERCEL_GIT_COMMIT_SHA || 'unknown_sha',
-      short: (process.env.VERCEL_GIT_COMMIT_SHA || 'unknown').slice(0, 7),
+      full: envSha,
+      short: envSha.slice(0, 7),
       branch: process.env.VERCEL_GIT_COMMIT_REF || 'main',
     };
   }
@@ -114,6 +113,12 @@ export function syncVersion(options = {}) {
   const rootPkg = readJson(ROOT_PKG_PATH);
   const targetVersion = options.targetVersion || rootPkg.version || '2.0.0';
   const git = getGitInfo();
+  if (!git) {
+    console.log(
+      'ℹ️  Version sync skipped — no git metadata (remote build without VERCEL_GIT_COMMIT_SHA); keeping committed stamp.'
+    );
+    return existsSync(VERSION_JSON_PATH) ? readJson(VERSION_JSON_PATH) : null;
+  }
   const existingVersionData = existsSync(VERSION_JSON_PATH) ? readJson(VERSION_JSON_PATH) : null;
   const isUnchanged =
     !options.force &&
@@ -225,8 +230,12 @@ export function printStatus() {
   console.log('--- Arch-System Automated Version Status ---');
   console.log(`Root Version:      v${rootPkg.version}`);
   console.log(`Portal Version:    v${portalVersion}`);
-  console.log(`Git Commit:        ${git.short} (${git.full})`);
-  console.log(`Git Branch:        ${git.branch}`);
+  if (git) {
+    console.log(`Git Commit:        ${git.short} (${git.full})`);
+    console.log(`Git Branch:        ${git.branch}`);
+  } else {
+    console.log('Git Commit:        unavailable (no git metadata or VERCEL_GIT_COMMIT_SHA)');
+  }
   console.log(`In Sync:           ${rootPkg.version === portalVersion ? 'YES ✅' : 'NO ❌'}`);
   console.log('--------------------------------------------');
 }
