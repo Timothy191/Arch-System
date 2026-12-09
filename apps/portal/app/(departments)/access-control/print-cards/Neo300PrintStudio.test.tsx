@@ -144,4 +144,58 @@ describe('Neo300PrintStudio Coy Number & Expiry Dates workflow', () => {
     expect(screen.getByTestId('employee-row-qr-emp-1')).toHaveTextContent('NO QR');
     expect(screen.queryByText('EMP-OP-DT-77')).not.toBeInTheDocument();
   });
+
+  it('renders employee identification metadata inside the employee QR badge card', () => {
+    render(
+      <Neo300PrintStudio
+        initialPrinter={printer}
+        initialEmployees={initialEmployees}
+        initialJobs={jobs}
+        departments={departments}
+      />
+    );
+
+    const card = screen.getByTestId('employee-badge-emp-1');
+    expect(card).toHaveAttribute('aria-pressed', 'true');
+    expect(card).toHaveTextContent('Alice ADT');
+    expect(card).toHaveTextContent('COY: OP-DT-77');
+    expect(card).toHaveTextContent('Production');
+    expect(card).toHaveTextContent('Ready');
+    expect(card).toHaveTextContent('EMP-OP-DT-77');
+  });
+
+  it('renders only employee QR badges in the Employees tab and fleet badges only in fleet tabs', () => {
+    render(
+      <Neo300PrintStudio
+        initialPrinter={printer}
+        initialEmployees={initialEmployees}
+        initialJobs={jobs}
+        departments={departments}
+        initialFleetBadges={[
+          {
+            id: 'f-1',
+            code: 'DT-77',
+            vehicle_type: 'Coal Haul Truck',
+            make_model: 'CAT 777G',
+            registration_number: 'NA-777',
+            status: 'active',
+            category: 'coal-trucks',
+            qr_code: 'FLT-DT-77',
+            rfid_code: null,
+            has_card: true,
+          },
+        ]}
+      />
+    );
+
+    expect(screen.getByTestId('employee-badge-emp-1')).toBeInTheDocument();
+    expect(screen.queryByText(/DT-77 • Coal Haul Truck/i)).not.toBeInTheDocument();
+
+    const coalTab = screen.getByRole('tab', { name: 'Coal Trucks' });
+    fireEvent.mouseDown(coalTab);
+    fireEvent.click(coalTab);
+
+    expect(screen.getByText(/DT-77 • Coal Haul Truck/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('employee-badge-emp-1')).not.toBeInTheDocument();
+  });
 });

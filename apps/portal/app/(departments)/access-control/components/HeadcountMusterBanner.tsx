@@ -23,6 +23,7 @@ import {
   Users,
 } from 'lucide-react';
 import Link from 'next/link';
+import { MusterStatCarousel, type MusterStatSlide } from './MusterStatCarousel';
 
 interface HeadcountMusterBannerProps {
   totalSouls?: number;
@@ -33,9 +34,6 @@ interface HeadcountMusterBannerProps {
   blastStatus?: 'ALL_CLEAR' | 'STANDBY_BLAST_SCHEDULED' | 'MUSTER_EVACUATION_ACTIVE';
   siteName?: string;
 }
-
-const MUSTER_PILL_BASE_CLASS =
-  'flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-medium text-[var(--text-heading)] shadow-lg transition-all hover:shadow-xl active:scale-95';
 
 export function HeadcountMusterBanner({
   totalSouls = 0,
@@ -49,11 +47,63 @@ export function HeadcountMusterBanner({
   const isEmergency = blastStatus === 'MUSTER_EVACUATION_ACTIVE';
   const isStandby = blastStatus === 'STANDBY_BLAST_SCHEDULED';
 
+  const statSlides: MusterStatSlide[] = [
+    {
+      key: 'personnel',
+      label: 'Personnel',
+      unit: 'employees on site',
+      value: employeesCount,
+      icon: HardHat,
+      tone: {
+        frame: 'border-blue-500/40 bg-blue-500/10',
+        icon: 'border-blue-500/30 bg-blue-500/10 text-blue-600',
+        dot: 'bg-blue-500',
+        value: 'text-blue-700',
+      },
+    },
+    {
+      key: 'contractors',
+      label: 'Contractors',
+      unit: 'contractor crew on site',
+      value: contractorsCount,
+      icon: Shield,
+      tone: {
+        frame: 'border-amber-500/40 bg-amber-500/10',
+        icon: 'border-amber-500/30 bg-amber-500/10 text-amber-600',
+        dot: 'bg-amber-500',
+        value: 'text-amber-700',
+      },
+    },
+    {
+      key: 'visitors',
+      label: 'Visitors',
+      unit: 'signed-in visitors',
+      value: visitorsCount,
+      icon: Users,
+      tone: {
+        frame: 'border-teal-500/40 bg-teal-500/10',
+        icon: 'border-teal-500/30 bg-teal-500/10 text-teal-600',
+        dot: 'bg-teal-500',
+        value: 'text-teal-700',
+      },
+    },
+    {
+      key: 'fleet',
+      label: 'Fleet / Trucks',
+      unit: 'vehicles active in field',
+      value: vehiclesCount,
+      icon: Truck,
+      tone: {
+        frame: 'border-indigo-500/40 bg-indigo-500/10',
+        icon: 'border-indigo-500/30 bg-indigo-500/10 text-indigo-600',
+        dot: 'bg-indigo-500',
+        value: 'text-indigo-700',
+      },
+    },
+  ];
+
   return (
-    <GlassCard
-      variant="window"
-      className="relative overflow-hidden border-l-4 border-l-[var(--accent-blue)] p-4 sm:p-5"
-    >
+    <GlassCard className="relative overflow-hidden border-l-4 border-l-[var(--accent-blue)] p-4 sm:p-5">
       <div className="flex flex-col items-start justify-between gap-4 xl:flex-row xl:items-center">
         {/* Left: Real-Time Headcount & Status */}
         <div className="flex items-start gap-4 sm:items-center">
@@ -81,43 +131,9 @@ export function HeadcountMusterBanner({
           </div>
         </div>
 
-        {/* Center: Breakdown Pills */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {/* Personnel - bright bold with 3D effect */}
-          <div
-            className={`${MUSTER_PILL_BASE_CLASS} border-blue-500/40 bg-blue-500/10 shadow-blue-500/20 hover:shadow-blue-500/30`}
-          >
-            <HardHat className="h-3.5 w-3.5 text-blue-600" />
-            <span>Personnel:</span>
-            <strong className="font-mono text-[var(--text-heading)]">{employeesCount}</strong>
-          </div>
-
-          {/* Contractors - bright bold with 3D effect */}
-          <div
-            className={`${MUSTER_PILL_BASE_CLASS} border-amber-500/40 bg-amber-500/10 shadow-amber-500/20 hover:shadow-amber-500/30`}
-          >
-            <Shield className="h-3.5 w-3.5 text-amber-600" />
-            <span>Contractors:</span>
-            <strong className="font-mono text-[var(--text-heading)]">{contractorsCount}</strong>
-          </div>
-
-          {/* Visitors - bright bold with 3D effect */}
-          <div
-            className={`${MUSTER_PILL_BASE_CLASS} border-teal-500/40 bg-teal-500/10 shadow-teal-500/20 hover:shadow-teal-500/30`}
-          >
-            <Users className="h-3.5 w-3.5 text-teal-600" />
-            <span>Visitors:</span>
-            <strong className="font-mono text-[var(--text-heading)]">{visitorsCount}</strong>
-          </div>
-
-          {/* Fleet / Trucks - bright bold with 3D effect */}
-          <div
-            className={`${MUSTER_PILL_BASE_CLASS} border-indigo-500/40 bg-indigo-500/10 shadow-indigo-500/20 hover:shadow-indigo-500/30`}
-          >
-            <Truck className="h-3.5 w-3.5 text-indigo-600" />
-            <span>Fleet / Trucks:</span>
-            <strong className="font-mono text-[var(--text-heading)]">{vehiclesCount}</strong>
-          </div>
+        {/* Center: Sequential Headcount Breakdown */}
+        <div className="w-full min-w-0 flex-1 xl:max-w-md">
+          <MusterStatCarousel slides={statSlides} />
         </div>
 
         {/* Right: Blast Status & Muster Action */}

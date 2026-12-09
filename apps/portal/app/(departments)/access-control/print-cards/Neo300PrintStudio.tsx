@@ -27,7 +27,6 @@ import {
 import Link from 'next/link';
 import { useMemo, useState, useTransition } from 'react';
 import { toast } from 'sonner';
-import { QRCodeSection } from '../components/QRCodeSection';
 import type {
   CardPrintJob,
   CardStudioDepartment,
@@ -44,6 +43,7 @@ import {
   sendNeo300PrintJob,
   upsertEmployeeForCardPrinting,
 } from './actions';
+import { EmployeeBadgeCard } from './EmployeeBadgeCard';
 import { Neo300EmployeeEditorModal } from './Neo300EmployeeEditorModal';
 import { Neo300PrinterQueuePanel } from './Neo300PrinterQueuePanel';
 
@@ -61,7 +61,6 @@ const FLEET_TAB_CONFIG: ReadonlyArray<{
 
 const DIRECTORY_CARD_BASE =
   'flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 transition-all';
-const DIRECTORY_CARD_SELECTED = 'border-blue-500/50 bg-blue-600/12 shadow-sm';
 const DIRECTORY_CARD_DEFAULT =
   'border-[var(--border-default)] bg-[var(--bg-secondary)]/30 hover:bg-[var(--bg-secondary)]/60';
 const SEARCH_INPUT_CLASS =
@@ -547,57 +546,14 @@ export function Neo300PrintStudio({
                 </div>
 
                 <div className="max-h-[460px] space-y-2 overflow-y-auto pr-1">
-                  {employees.map((emp) => {
-                    const isSelected = selectedEmp?.id === emp.id;
-                    return (
-                      <div
-                        key={emp.id}
-                        onClick={() => setSelectedEmp(emp)}
-                        className={`${DIRECTORY_CARD_BASE} ${
-                          isSelected ? DIRECTORY_CARD_SELECTED : DIRECTORY_CARD_DEFAULT
-                        }`}
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div
-                            data-testid={`employee-row-qr-${emp.id}`}
-                            className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-accent-gold/55 bg-white p-0.5 shadow-2xs"
-                          >
-                            {emp.qr_code ? (
-                              <QRCodeSection data={emp.qr_code} size={38} />
-                            ) : (
-                              <span className="px-1 text-center font-mono text-[8px] text-[var(--text-muted)]">
-                                NO QR
-                              </span>
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-[var(--text-heading)] text-sm">
-                              {emp.first_name} {emp.surname}
-                            </p>
-                            <p className="truncate text-[var(--text-muted)] text-xs">
-                              COY: {emp.coy_number || emp.emp_code} • {emp.job_title || 'Personnel'}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 flex-col items-end gap-1">
-                          {emp.qr_code ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-700">
-                              <QrCode className="h-3 w-3" />
-                              Ready
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] text-amber-700">
-                              New Card
-                            </span>
-                          )}
-                          <span className="max-w-[90px] truncate text-[10px] text-[var(--text-muted)]">
-                            {emp.department_name}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {employees.map((emp) => (
+                    <EmployeeBadgeCard
+                      key={emp.id}
+                      employee={emp}
+                      isSelected={selectedEmp?.id === emp.id}
+                      onSelect={setSelectedEmp}
+                    />
+                  ))}
 
                   {employees.length === 0 && (
                     <div className="space-y-2 p-8 text-center text-[var(--text-muted)] text-sm">
