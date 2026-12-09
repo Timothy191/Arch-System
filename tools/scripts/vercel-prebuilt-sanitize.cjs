@@ -1,0 +1,65 @@
+#!/usr/bin/env node
+// Copyright (c) 2025 Timothy Angelo O'Neil. All rights reserved.
+// This software is the original work of Timothy Angelo O'Neil. Timothy Angelo O'Neil is
+// the original creator and sole owner of this design and system.
+//
+// All patent rights associated with this work belong exclusively to Timothy Angelo
+// O'Neil, independent of any corporate entity affiliation.
+//
+// THIS SOFTWARE AND ALL ASSOCIATED DOCUMENTATION ARE THE SOLE PROPERTY OF TIMOTHY
+// ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
+// DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
+
+/**
+ * @file tools/scripts/vercel-prebuilt-sanitize.cjs
+ * @description Removes .env* entries from prebuilt function filePathMaps.
+ *
+ * `@vercel/next` adds every root `.env*` file present on disk to each function's
+ * `filePathMap`, but `.vercelignore` intentionally excludes them from uploads.
+ * The prebuilt uploader then resolves each mapped path and dies with ENOENT.
+ * Hosted (remote) builds never include local env files, so stripping these map
+ * entries restores parity with the remote build artifact. Runtime env comes from
+ * the Vercel project environment, not from bundled files.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const FUNCTIONS_ROOT = path.resolve('.vercel/output/functions');
+const ENV_ENTRY = /(^|\/)\.env(\.|$)/;
+
+function collectConfigs(dir, acc) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) collectConfigs(full, acc);
+    else if (entry.name === '.vc-config.json') acc.push(full);
+  }
+  return acc;
+}
+
+function stripEnvEntries(configPath) {
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  const map = config.filePathMap;
+  if (!map || typeof map !== 'object') return 0;
+  const envKeys = Object.keys(map).filter((key) => ENV_ENTRY.test(key));
+  for (const key of envKeys) delete map[key];
+  if (envKeys.length > 0) {
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+  }
+  return envKeys.length;
+}
+
+if (!fs.existsSync(FUNCTIONS_ROOT)) {
+  console.warn(`⚠️  [PREBUILT SANITIZE] ${FUNCTIONS_ROOT} not found; nothing to sanitize.`);
+  process.exit(0);
+}
+
+let configs = 0;
+let stripped = 0;
+for (const configPath of collectConfigs(FUNCTIONS_ROOT, [])) {
+  configs += 1;
+  stripped += stripEnvEntries(configPath);
+}
+console.log(
+  `✅ [PREBUILT SANITIZE] Removed ${stripped} .env* filePathMap entries across ${configs} function config(s).`
+);

@@ -30,6 +30,73 @@ const isCI = process.env.CI === 'true';
 // next build always sets NODE_ENV=production, so we use CI to distinguish local builds
 const enableHeavyPlugins = isCI || process.env.ENABLE_HEAVY_PLUGINS === 'true';
 
+// Paths that must never land in function traces: .vercelignore strips them from
+// uploads, and the prebuilt uploader fails with ENOENT on traced-but-ignored
+// files. Each entry is also applied at the repo root (see the config below).
+const traceExcludes = [
+  // Local agent, tooling, and CI artifact state
+  '**/.agents/**',
+  '**/.agentsroom/**',
+  '**/.antigravity/**',
+  '**/.cline/**',
+  '**/.codebase-memory/**',
+  '**/.composer/**',
+  '**/.devcontainer/**',
+  '**/.handoff/**',
+  '**/.jules/**',
+  '**/.kilo/**',
+  '**/.qoder/**',
+  '**/.husky/**',
+  '**/.turbo/**',
+  '**/.venv/**',
+  '**/.cargo/**',
+  '**/.vibemon/**',
+  '**/.vscode/**',
+  '**/.changeset/**',
+  '**/.memory_base/**',
+  '**/graphify-out/**',
+  '**/.gemini/**',
+  '**/.palabre/**',
+  '**/.swarm/**',
+  '**/.remember/**',
+  '**/.claude/**',
+  '**/.cursor/**',
+  '**/.omg/**',
+  '**/.kiro/**',
+  '**/.junie/**',
+  '**/.ori/**',
+  '**/.ci-local/**',
+  // Agent instruction files
+  '**/AGENTS.md',
+  '**/CLAUDE.md',
+  '**/GEMINI.md',
+  '**/.claude.local.md',
+  '**/.cursorrules',
+  '**/REVIEW.md',
+  '**/AGENT_TRACER.md',
+  '**/*AGENT_TRACER.md',
+  '**/.mcp.json*',
+  // Non-production trees
+  '**/docs/**',
+  '**/documentation/**',
+  '**/tests/**',
+  '**/e2e/**',
+  '**/k6/**',
+  '**/playwright-report/**',
+  '**/coverage/**',
+  '**/tools/**',
+  '**/scripts/**',
+  '**/.github/**',
+  // Tests, stories, and env files never belong in a function bundle
+  '**/*.test.ts',
+  '**/*.test.tsx',
+  '**/*.test.mts',
+  '**/*.spec.ts',
+  '**/*.spec.tsx',
+  '**/*.stories.tsx',
+  '**/.env*',
+];
+
 // Build-time environment validation (Rule P8 / Quality gates)
 if (isProduction && !process.env.NEXT_PUBLIC_SUPABASE_URL && !process.env.IGNORE_ENV_VALIDATION) {
   console.warn('⚠️  WARNING: NEXT_PUBLIC_SUPABASE_URL is not set at build time.');
@@ -46,44 +113,11 @@ const nextConfig = {
   // 3×576 KB duplicates), but fails because `inngest` uses `node:async_hooks` which Webpack 5
   // can't handle. Until Turbopack improves deduplication or inngest is excluded from the client
   outputFileTracingRoot: workspaceRoot,
+  // Next resolves these patterns against the portal app dir and joins them with
+  // path.join, so a repo-root path like /repo/.ci-local only matches when the
+  // pattern is prefixed with ../../ — plain `**/.ci-local/**` silently misses.
   outputFileTracingExcludes: {
-    '*': [
-      '**/.agents/**',
-      '**/.agentsroom/**',
-      '**/.cline/**',
-      '**/.handoff/**',
-      '**/.vibemon/**',
-      '**/graphify-out/**',
-      '**/.gemini/**',
-      '**/.palabre/**',
-      '**/.swarm/**',
-      '**/.remember/**',
-      '**/.claude/**',
-      '**/.cursor/**',
-      '**/.omg/**',
-      '**/.kiro/**',
-      '**/.junie/**',
-      '**/.ori/**',
-      '**/AGENTS.md',
-      '**/CLAUDE.md',
-      '**/GEMINI.md',
-      '**/.claude.local.md',
-      '**/.cursorrules',
-      '**/REVIEW.md',
-      '**/AGENT_TRACER.md',
-      '**/*AGENT_TRACER.md',
-      '**/docs/**',
-      '**/documentation/**',
-      '**/tests/**',
-      '**/e2e/**',
-      '**/k6/**',
-      '**/playwright-report/**',
-      '**/coverage/**',
-      '**/tools/**',
-      '**/scripts/**',
-      '**/.github/**',
-      '**/.mcp.json*',
-    ],
+    '*': [...new Set(traceExcludes.flatMap((pattern) => [pattern, `../../${pattern}`]))],
   },
   turbopack: {
     root: workspaceRoot,
