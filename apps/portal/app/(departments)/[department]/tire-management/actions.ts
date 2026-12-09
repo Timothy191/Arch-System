@@ -21,6 +21,7 @@ import {
 } from '@repo/errors';
 import { FixedWindowStrategy, MemoryStore, RateLimiter } from '@repo/rate-limiter';
 import { cacheInvalidateTags } from '@repo/redis';
+import type { AuditLogInput } from '@repo/shared/data-access';
 import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { revalidatePath } from 'next/cache';
@@ -34,6 +35,7 @@ import {
   type LogTireActivityInput,
   type LogTireActivityResult,
   type ParsedTireActivityInput,
+  type ParsedTireRepairInput,
   TIRE_ACTIVITY_RATE_LIMIT,
   TIRE_ACTIVITY_WINDOW_MS,
   TIRE_PROOF_BUCKET,
@@ -313,66 +315,61 @@ async function performTireInspection(options: {
   return targetTireId;
 }
 
-export async function logTireActivity(
-  rawInput: LogTireActivityInput
-): Promise<LogTireActivityResult> {
-  // Step 1: Authenticate
-  const supabase = await createServerSupabaseClient();
+async function requireTireOperator(supabase: ServerSupabaseClient, action: string) {
   const principal = await getAuthenticatedEmployee(supabase);
   if (!principal) {
     throw new AuthError('Unauthorized', {
-      context: { action: 'logTireActivity' },
+      context: { action },
     });
   }
-
-  // Step 2: Authorize
+  const employee = principal.employee;
   const engineeringDeptId = await resolveEngineeringDeptId();
-  if (!principal.employee || !hasTireManagementAccess(principal.employee, engineeringDeptId)) {
+  if (!employee || !hasTireManagementAccess(employee, engineeringDeptId)) {
     throw new ForbiddenError('Insufficient permissions for engineering tire management', {
-      context: { action: 'logTireActivity', role: principal.employee?.role ?? 'none' },
+      context: { action, role: employee?.role ?? 'none' },
     });
   }
+  return { principal, employee };
+}
 
-  // Step 3: Validate
-  const parsed = tireActivitySchema.safeParse(rawInput);
-  if (!parsed.success) {
-    throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid tire activity payload', {
-      context: { action: 'logTireActivity' },
-    });
-  }
+interface TireActivityTargets {
+  readonly removedTireId: string | null;
+  readonly installedTireId: string | null;
+  readonly inspectedTireId: string | null;
+}
 
-  // Step 4: Rate-limit
-  const { allowed } = await tireActivityLimiter.check(principal.user.id);
-  if (!allowed) {
-    throw new RateLimitError('Rate limit exceeded for tire activity logging', {
-      context: { action: 'logTireActivity', userId: principal.user.id },
-    });
-  }
-
-  // Step 5: Execute
-  const input = parsed.data;
-  const machineName = await resolveMachineName({ supabase, machineId: input.machineId });
-
-  const removedTireId =
-    input.mode === 'remove' || input.mode === 'replace'
-      ? await performTireRemoval({ supabase, input, machineName })
-      : null;
-
-  const installedTireId =
-    input.mode === 'replace' || input.mode === 'install'
-      ? await performTireInstallation({ supabase, input, machineName })
-      : null;
-
+async function executeTireActivity(options: {
+  readonly supabase: ServerSupabaseClient;
+  readonly input: ParsedTireActivityInput;
+  readonly machineName: string;
+}): Promise<TireActivityTargets> {
+  const { supabase, input, machineName } = options;
+  const removedTireId = input.removedTireId
+    ? await performTireRemoval({ supabase, input, machineName })
+    : null;
+  const installs = input.mode === 'replace' || input.mode === 'install';
+  const installedTireId = installs
+    ? await performTireInstallation({ supabase, input, machineName })
+    : null;
   const inspectedTireId =
     input.mode === 'inspect' ? await performTireInspection({ supabase, input, machineName }) : null;
+  return { removedTireId, installedTireId, inspectedTireId };
+}
 
-  // Step 6: Audit log
-  const auditSerial = input.replacementSerial?.trim() || input.tireSerial?.trim() || null;
-  const auditBrand = input.replacementBrand?.trim() || input.tireBrand?.trim() || null;
-  await logAuditEvent({
+function resolveAuditValue(value?: string): string | null {
+  return value?.trim() || null;
+}
+
+function buildTireAuditPayload(
+  input: ParsedTireActivityInput,
+  machineName: string,
+  targets: TireActivityTargets
+): AuditLogInput {
+  return {
     action: input.mode === 'install' ? 'insert' : 'update',
     tableName: 'tires',
-    recordId: installedTireId ?? removedTireId ?? inspectedTireId ?? undefined,
+    recordId:
+      targets.installedTireId ?? targets.removedTireId ?? targets.inspectedTireId ?? undefined,
     newData: {
       mode: input.mode,
       machineId: input.machineId,
@@ -380,76 +377,24 @@ export async function logTireActivity(
       position: input.position,
       actionDate: input.actionDate,
       machineHours: input.machineHours,
-      serialNumber: auditSerial,
-      brand: auditBrand,
+      serialNumber:
+        resolveAuditValue(input.replacementSerial) ?? resolveAuditValue(input.tireSerial),
+      brand: resolveAuditValue(input.replacementBrand) ?? resolveAuditValue(input.tireBrand),
       reason: input.removedReason,
-      removedTireId,
-      installedTireId,
-      inspectedTireId,
-      jobCardNumber: input.tyreSwap?.jobCardNumber || null,
+      removedTireId: targets.removedTireId,
+      installedTireId: targets.installedTireId,
+      inspectedTireId: targets.inspectedTireId,
+      jobCardNumber: resolveAuditValue(input.tyreSwap?.jobCardNumber),
       tyreSwap: input.tyreSwap ?? null,
     },
-    departmentId: principal.employee.department_id,
-  });
-
-  // Step 7: Invalidate caches
-  await Promise.all([
-    cacheInvalidateTags(['table:tires', 'table:tire_inspections']),
-    updateTags(['table:tires', 'table:tire_inspections']),
-  ]);
-  revalidatePath('/engineering/tire-management');
-  revalidatePath('/engineering/reports');
-
-  // Step 8: Return typed result
-  return {
-    success: true,
-    mode: input.mode,
-    removedTireId,
-    installedTireId,
-    inspectedTireId,
-    machineName,
   };
 }
 
-export async function updateTireRepairStatus(
-  rawInput: UpdateTireRepairStatusInput
-): Promise<UpdateTireRepairStatusResult> {
-  // Step 1: Authenticate
-  const supabase = await createServerSupabaseClient();
-  const principal = await getAuthenticatedEmployee(supabase);
-  if (!principal) {
-    throw new AuthError('Unauthorized', {
-      context: { action: 'updateTireRepairStatus' },
-    });
-  }
-
-  // Step 2: Authorize
-  const engineeringDeptId = await resolveEngineeringDeptId();
-  if (!principal.employee || !hasTireManagementAccess(principal.employee, engineeringDeptId)) {
-    throw new ForbiddenError('Insufficient permissions for engineering tire management', {
-      context: { action: 'updateTireRepairStatus', role: principal.employee?.role ?? 'none' },
-    });
-  }
-
-  // Step 3: Validate
-  const parsed = tireRepairUpdateSchema.safeParse(rawInput);
-  if (!parsed.success) {
-    throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid tire repair payload', {
-      context: { action: 'updateTireRepairStatus' },
-    });
-  }
-
-  // Step 4: Rate-limit
-  const { allowed } = await tireActivityLimiter.check(principal.user.id);
-  if (!allowed) {
-    throw new RateLimitError('Rate limit exceeded for tire repair updates', {
-      context: { action: 'updateTireRepairStatus', userId: principal.user.id },
-    });
-  }
-
-  // Step 5: Execute
-  const input = parsed.data;
-  const mappedStatus = input.status === 'scrap' ? 'scrapped' : 'inventory';
+async function applyRepairStatusUpdate(
+  supabase: ServerSupabaseClient,
+  input: ParsedTireRepairInput,
+  mappedStatus: 'scrapped' | 'inventory'
+): Promise<void> {
   const { error: updateError } = await supabase
     .from('tires')
     .update({
@@ -467,8 +412,10 @@ export async function updateTireRepairStatus(
       context: { error: updateError.message, tireId: input.tireId },
     });
   }
+}
 
-  const repairNoteSegments = [
+function buildRepairNotes(input: ParsedTireRepairInput): string[] {
+  return [
     `[REPAIR] Machine: ${input.machineId || 'Unassigned'}`,
     `Serial: ${input.serialNumber}`,
     `DateOut: ${input.dateOut}`,
@@ -478,14 +425,19 @@ export async function updateTireRepairStatus(
     `RepairStatus: ${input.status}`,
     ...(input.serviceProvider ? [`ServiceProvider: ${input.serviceProvider}`] : []),
   ];
+}
 
+async function insertRepairLedgerEntry(
+  supabase: ServerSupabaseClient,
+  input: ParsedTireRepairInput
+): Promise<void> {
   const { error: inspectionError } = await supabase.from('tire_inspections').insert({
     tire_id: input.tireId,
     inspection_date: input.dateIn || input.dateOut,
     tread_depth_mm: 0,
     pressure_psi: 0,
     condition_status: input.status === 'scrap' ? 'critical' : 'good',
-    notes: repairNoteSegments.join(' | '),
+    notes: buildRepairNotes(input).join(' | '),
   });
 
   if (inspectionError) {
@@ -495,9 +447,13 @@ export async function updateTireRepairStatus(
       context: { error: inspectionError.message, tireId: input.tireId },
     });
   }
+}
 
-  // Step 6: Audit log
-  await logAuditEvent({
+function buildRepairAudit(
+  input: ParsedTireRepairInput,
+  mappedStatus: 'scrapped' | 'inventory'
+): AuditLogInput {
+  return {
     action: 'update',
     tableName: 'tires',
     recordId: input.tireId,
@@ -512,10 +468,41 @@ export async function updateTireRepairStatus(
       serviceProvider: input.serviceProvider || null,
       mappedStatus,
     },
-    departmentId: principal.employee.department_id,
+  };
+}
+
+export async function logTireActivity(
+  rawInput: LogTireActivityInput
+): Promise<LogTireActivityResult> {
+  const supabase = await createServerSupabaseClient();
+  const { principal, employee } = await requireTireOperator(supabase, 'logTireActivity');
+
+  const parsed = tireActivitySchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid tire activity payload', {
+      context: { action: 'logTireActivity' },
+    });
+  }
+
+  const { allowed } = await tireActivityLimiter.check(principal.user.id);
+  if (!allowed) {
+    throw new RateLimitError('Rate limit exceeded for tire activity logging', {
+      context: { action: 'logTireActivity', userId: principal.user.id },
+    });
+  }
+
+  const input = parsed.data;
+  const machineName = await resolveMachineName({ supabase, machineId: input.machineId });
+
+  // A replacement against a wheel with no mounted record has nothing to remove,
+  // so the removal step only runs when an installed tire was selected.
+  const targets = await executeTireActivity({ supabase, input, machineName });
+
+  await logAuditEvent({
+    ...buildTireAuditPayload(input, machineName, targets),
+    departmentId: employee.department_id,
   });
 
-  // Step 7: Invalidate caches
   await Promise.all([
     cacheInvalidateTags(['table:tires', 'table:tire_inspections']),
     updateTags(['table:tires', 'table:tire_inspections']),
@@ -523,7 +510,53 @@ export async function updateTireRepairStatus(
   revalidatePath('/engineering/tire-management');
   revalidatePath('/engineering/reports');
 
-  // Step 8: Return typed result
+  return {
+    success: true,
+    mode: input.mode,
+    removedTireId: targets.removedTireId,
+    installedTireId: targets.installedTireId,
+    inspectedTireId: targets.inspectedTireId,
+    machineName,
+  };
+}
+
+export async function updateTireRepairStatus(
+  rawInput: UpdateTireRepairStatusInput
+): Promise<UpdateTireRepairStatusResult> {
+  const supabase = await createServerSupabaseClient();
+  const { principal, employee } = await requireTireOperator(supabase, 'updateTireRepairStatus');
+
+  const parsed = tireRepairUpdateSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid tire repair payload', {
+      context: { action: 'updateTireRepairStatus' },
+    });
+  }
+
+  const { allowed } = await tireActivityLimiter.check(principal.user.id);
+  if (!allowed) {
+    throw new RateLimitError('Rate limit exceeded for tire repair updates', {
+      context: { action: 'updateTireRepairStatus', userId: principal.user.id },
+    });
+  }
+
+  const input = parsed.data;
+  const mappedStatus = input.status === 'scrap' ? 'scrapped' : 'inventory';
+  await applyRepairStatusUpdate(supabase, input, mappedStatus);
+  await insertRepairLedgerEntry(supabase, input);
+
+  await logAuditEvent({
+    ...buildRepairAudit(input, mappedStatus),
+    departmentId: employee.department_id,
+  });
+
+  await Promise.all([
+    cacheInvalidateTags(['table:tires', 'table:tire_inspections']),
+    updateTags(['table:tires', 'table:tire_inspections']),
+  ]);
+  revalidatePath('/engineering/tire-management');
+  revalidatePath('/engineering/reports');
+
   return {
     success: true,
     tireId: input.tireId,

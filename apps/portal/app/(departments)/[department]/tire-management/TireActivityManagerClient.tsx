@@ -151,6 +151,151 @@ function toOptionalNumber(rawValue: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
+const BOOLEAN_SWAP_FIELDS: ReadonlySet<keyof TyreSwapFieldValues> = new Set([
+  'remainInSite',
+  'scrap',
+  'repair',
+  'isNew',
+  'repaired',
+]);
+
+interface BuildPayloadOptions {
+  readonly mode: TireActivityMode;
+  readonly machineId: string;
+  readonly position: string;
+  readonly actionDate: string;
+  readonly machineHours: string;
+  readonly reason: string;
+  readonly jobCardNumber: string;
+  readonly installedTire: Pick<TireRecord, 'id' | 'serial_number' | 'brand'> | null;
+  readonly offFields: TyreSwapFieldValues;
+  readonly onFields: TyreSwapFieldValues;
+  readonly showsOff: boolean;
+  readonly showsOn: boolean;
+}
+
+function parseMachineHours(rawValue: string): number {
+  return rawValue.trim() === '' ? Number.NaN : Number(rawValue);
+}
+
+function resolveConditionStatus(treadDepth: number | undefined): 'good' | 'warning' | 'critical' {
+  return treadDepth !== undefined && Number.isFinite(treadDepth)
+    ? inferConditionFromTread(treadDepth)
+    : 'good';
+}
+
+function resolveFiniteTread(rawValue: string): number | undefined {
+  const depth = toOptionalNumber(rawValue);
+  return depth !== undefined && Number.isFinite(depth) ? depth : undefined;
+}
+
+function buildRemovedSwapPayload(
+  showsOff: boolean,
+  installedTire: BuildPayloadOptions['installedTire']
+) {
+  return {
+    removedTireId: showsOff ? (installedTire?.id ?? undefined) : undefined,
+    tireSerial: showsOff ? (installedTire?.serial_number ?? undefined) : undefined,
+    tireBrand: showsOff ? (installedTire?.brand ?? undefined) : undefined,
+  };
+}
+
+function buildReplacementPayload(showsOn: boolean, onFields: TyreSwapFieldValues) {
+  return {
+    replacementSerial: showsOn ? onFields.serial.trim() || undefined : undefined,
+    replacementBrand: showsOn ? onFields.make.trim() || undefined : undefined,
+    replacementSize: showsOn ? onFields.size.trim() || undefined : undefined,
+  };
+}
+
+function buildOffSwapDetails(off: TyreSwapFieldValues) {
+  return {
+    serial: off.serial.trim() || undefined,
+    size: off.size.trim() || undefined,
+    make: off.make.trim() || undefined,
+    tra: off.tra.trim() || undefined,
+    treadDepth: resolveFiniteTread(off.treadDepth),
+    remainInSite: off.remainInSite,
+    scrap: off.scrap,
+    repair: off.repair,
+  };
+}
+
+function buildOnSwapDetails(on: TyreSwapFieldValues) {
+  return {
+    serial: on.serial.trim() || undefined,
+    size: on.size.trim() || undefined,
+    make: on.make.trim() || undefined,
+    tra: on.tra.trim() || undefined,
+    treadDepth: resolveFiniteTread(on.treadDepth),
+    isNew: on.isNew,
+    repaired: on.repaired,
+  };
+}
+
+function buildTyreSwapPayload(options: BuildPayloadOptions) {
+  return {
+    jobCardNumber: options.jobCardNumber.trim() || undefined,
+    off: options.showsOff ? buildOffSwapDetails(options.offFields) : undefined,
+    on: options.showsOn ? buildOnSwapDetails(options.onFields) : undefined,
+  };
+}
+
+function buildTireActivityPayload(options: BuildPayloadOptions) {
+  const treadOff = toOptionalNumber(options.offFields.treadDepth);
+  const removedOutcome: TireRemovedOutcome = options.offFields.scrap ? 'scrapped' : 'inventory';
+  return {
+    mode: options.mode,
+    machineId: options.machineId,
+    position: options.position,
+    actionDate: options.actionDate,
+    machineHours: parseMachineHours(options.machineHours),
+    ...buildRemovedSwapPayload(options.showsOff, options.installedTire),
+    removedOutcome,
+    removedReason: options.reason.trim(),
+    ...buildReplacementPayload(options.showsOn, options.onFields),
+    treadDepthMm: options.showsOff ? treadOff : undefined,
+    conditionStatus: resolveConditionStatus(treadOff),
+    tyreSwap: buildTyreSwapPayload(options),
+  };
+}
+
+function applySwapValue(
+  current: TyreSwapFieldValues,
+  field: keyof TyreSwapFieldValues,
+  value: string | boolean
+): TyreSwapFieldValues {
+  const next: TyreSwapFieldValues = { ...current };
+  setSwapFieldValue(next, field, BOOLEAN_SWAP_FIELDS.has(field) ? Boolean(value) : String(value));
+  clearSwapConflicts(next, field);
+  return next;
+}
+
+function setSwapFieldValue(
+  target: TyreSwapFieldValues,
+  field: keyof TyreSwapFieldValues,
+  value: string | boolean
+): void {
+  (target as Record<keyof TyreSwapFieldValues, string | boolean>)[field] = value;
+}
+
+function clearSwapConflicts(next: TyreSwapFieldValues, field: keyof TyreSwapFieldValues): void {
+  clearOffExclusive(next, field);
+  clearOnExclusive(next, field);
+}
+
+function clearOffExclusive(next: TyreSwapFieldValues, field: keyof TyreSwapFieldValues): void {
+  if (!next.scrap || !next.remainInSite) return;
+  if (field === 'scrap') next.remainInSite = false;
+  else next.scrap = false;
+}
+
+function clearOnExclusive(next: TyreSwapFieldValues, field: keyof TyreSwapFieldValues): void {
+  if (!next.isNew || !next.repaired) return;
+  if (field === 'repaired') next.isNew = false;
+  else next.repaired = false;
+}
+
 function ModeSelect({
   value,
   onChange,
@@ -592,120 +737,20 @@ export function TireActivityManagerClient({
     field: keyof TyreSwapFieldValues,
     value: string | boolean
   ) => {
-    const applyValue = (current: TyreSwapFieldValues): TyreSwapFieldValues => {
-      const next: TyreSwapFieldValues = { ...current };
-      if (
-        field === 'remainInSite' ||
-        field === 'scrap' ||
-        field === 'repair' ||
-        field === 'isNew' ||
-        field === 'repaired'
-      ) {
-        next[field] = Boolean(value);
-      } else {
-        next[field] = String(value);
-      }
-      if (next.scrap && next.remainInSite) {
-        if (field === 'scrap') next.remainInSite = false;
-        else next.scrap = false;
-      }
-      if (next.isNew && next.repaired) {
-        if (field === 'repaired') next.isNew = false;
-        else next.repaired = false;
-      }
-      return next;
-    };
-
+    const updater = (current: TyreSwapFieldValues): TyreSwapFieldValues =>
+      applySwapValue(current, field, value);
     if (side === 'off') {
-      setOffFields(applyValue);
+      setOffFields(updater);
     } else {
-      setOnFields(applyValue);
+      setOnFields(updater);
     }
     setFormError(null);
   };
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setFormError(null);
-
-    if (!machineId) {
-      const message = 'Select a machine before logging tyre activity.';
-      setFormError(message);
-      toast.error(message);
-      return;
-    }
-    if (showsOff && !installedAtPosition) {
-      const message = `No tyre is registered at ${position} on ${selectedMachine?.name ?? 'this machine'}. Select a mounted position first.`;
-      setFormError(message);
-      toast.error(message);
-      return;
-    }
-
-    const removedOutcome: TireRemovedOutcome = offFields.scrap ? 'scrapped' : 'inventory';
-    const treadOff = toOptionalNumber(offFields.treadDepth);
-    const traOff = toOptionalNumber(offFields.tra);
-    const traOn = toOptionalNumber(onFields.tra);
-    const treadOn = toOptionalNumber(onFields.treadDepth);
-
-    const payload = {
-      mode,
-      machineId,
-      position,
-      actionDate,
-      machineHours: machineHours.trim() === '' ? Number.NaN : Number(machineHours),
-      removedTireId: showsOff ? (installedAtPosition?.id ?? undefined) : undefined,
-      removedOutcome,
-      removedReason: reason.trim(),
-      tireSerial: showsOff ? (installedAtPosition?.serial_number ?? undefined) : undefined,
-      tireBrand: showsOff ? (installedAtPosition?.brand ?? undefined) : undefined,
-      replacementSerial: showsOn ? onFields.serial.trim() || undefined : undefined,
-      replacementBrand: showsOn ? onFields.make.trim() || undefined : undefined,
-      replacementSize: showsOn ? onFields.size.trim() || undefined : undefined,
-      treadDepthMm: showsOff ? treadOff : undefined,
-      conditionStatus:
-        treadOff !== undefined && Number.isFinite(treadOff)
-          ? inferConditionFromTread(treadOff)
-          : ('good' as const),
-      tyreSwap: {
-        jobCardNumber: jobCardNumber.trim() || undefined,
-        off: showsOff
-          ? {
-              serial: offFields.serial.trim() || undefined,
-              size: offFields.size.trim() || undefined,
-              make: offFields.make.trim() || undefined,
-              tra: Number.isFinite(traOff) ? traOff : undefined,
-              treadDepth: Number.isFinite(treadOff) ? treadOff : undefined,
-              remainInSite: offFields.remainInSite,
-              scrap: offFields.scrap,
-              repair: offFields.repair,
-            }
-          : undefined,
-        on: showsOn
-          ? {
-              serial: onFields.serial.trim() || undefined,
-              size: onFields.size.trim() || undefined,
-              make: onFields.make.trim() || undefined,
-              tra: Number.isFinite(traOn) ? traOn : undefined,
-              treadDepth: Number.isFinite(treadOn) ? treadOn : undefined,
-              isNew: onFields.isNew,
-              repaired: onFields.repaired,
-            }
-          : undefined,
-      },
-    };
-
-    const validation = tireActivitySchema.safeParse(payload);
-    if (!validation.success) {
-      const issueMessage =
-        validation.error.issues[0]?.message ?? 'Please fill in all required tyre activity fields.';
-      setFormError(issueMessage);
-      toast.error(issueMessage);
-      return;
-    }
-
+  const submitTireActivity = (input: Parameters<typeof logTireActivity>[0]) => {
     startTransition(async () => {
       try {
-        const result = await logTireActivity(validation.data);
+        const result = await logTireActivity(input);
         toast.success(
           `${MODE_LABELS[result.mode]} logged for ${result.machineName} (${position}).`
         );
@@ -721,6 +766,44 @@ export function TireActivityManagerClient({
         toast.error(message);
       }
     });
+  };
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFormError(null);
+
+    if (!machineId) {
+      const message = 'Select a machine before logging tyre activity.';
+      setFormError(message);
+      toast.error(message);
+      return;
+    }
+
+    const payload = buildTireActivityPayload({
+      mode,
+      machineId,
+      position,
+      actionDate,
+      machineHours,
+      reason,
+      jobCardNumber,
+      installedTire: installedAtPosition,
+      offFields,
+      onFields,
+      showsOff,
+      showsOn,
+    });
+
+    const validation = tireActivitySchema.safeParse(payload);
+    if (!validation.success) {
+      const issueMessage =
+        validation.error.issues[0]?.message ?? 'Please fill in all required tyre activity fields.';
+      setFormError(issueMessage);
+      toast.error(issueMessage);
+      return;
+    }
+
+    submitTireActivity(validation.data);
   };
 
   const filteredActivities = useMemo(() => {

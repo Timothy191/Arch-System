@@ -356,6 +356,60 @@ describe('TireManagementPage & TireActivityManagerClient', () => {
     expect(mockRefresh).toHaveBeenCalled();
   });
 
+  it('logs a replacement on a wheel with no mounted tyre and accepts free-text TRA values', async () => {
+    render(
+      <TireActivityManagerClient
+        todayStr="2026-11-20"
+        machines={[
+          {
+            id: 'm2',
+            name: 'DT-02',
+            machine_type: 'Dump Truck',
+            serial_number: 'SN-02',
+            latest_smu: 4520,
+          },
+        ]}
+        tires={[]}
+        recentActivities={[]}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText('Machine'), { target: { value: 'm2' } });
+    fireEvent.change(screen.getByLabelText('Wheel Position'), { target: { value: 'Front Left' } });
+
+    // The TRA cell accepts letters, hyphens, and digits (e.g. "V-steel").
+    expect(screen.getByLabelText('Tyre On tra')).toHaveAttribute('type', 'text');
+    fireEvent.change(screen.getByLabelText('Tyre On serial number'), {
+      target: { value: 'TIRE-901' },
+    });
+    fireEvent.change(screen.getByLabelText('Tyre On size'), { target: { value: '59/80R63' } });
+    fireEvent.change(screen.getByLabelText('Tyre On make'), { target: { value: 'Michelin' } });
+    fireEvent.change(screen.getByLabelText('Tyre On tra'), { target: { value: 'V-steel' } });
+    fireEvent.change(screen.getByLabelText('Tyre Off tra'), { target: { value: '8-A' } });
+    fireEvent.change(screen.getByLabelText('Tire activity reason'), {
+      target: { value: 'Sidewall Cut' },
+    });
+
+    fireEvent.click(screen.getByTestId('submit-tire-activity-btn'));
+
+    await waitFor(() => {
+      expect(logTireActivity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mode: 'replace',
+          machineId: 'm2',
+          position: 'Front Left',
+          removedTireId: undefined,
+          replacementSerial: 'TIRE-901',
+          tyreSwap: expect.objectContaining({
+            off: expect.objectContaining({ tra: '8-A' }),
+            on: expect.objectContaining({ serial: 'TIRE-901', tra: 'V-steel' }),
+          }),
+        })
+      );
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('filters to wheeled machines only and validates required fields client-side', async () => {
     render(
       <TireActivityManagerClient
@@ -409,6 +463,8 @@ describe('TireManagementPage & TireActivityManagerClient', () => {
     expect(screen.getByLabelText(/Machine Hours \(SMU\)/i)).toHaveValue(4520);
 
     // Rejects submission when Reason is missing.
+    // Rejects submission when Reason is missing (a wheel with no mounted tyre
+    // no longer blocks replacement logging).
     fireEvent.change(screen.getByLabelText(/Machine Hours \(SMU\)/i), {
       target: { value: '4520' },
     });
@@ -420,9 +476,7 @@ describe('TireManagementPage & TireActivityManagerClient', () => {
     fireEvent.click(screen.getByTestId('submit-tire-activity-btn'));
 
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(
-        'No tyre is registered at Front Left on DT-02'
-      );
+      expect(screen.getByRole('alert')).toHaveTextContent('Reason is required (min 3 characters)');
     });
     expect(logTireActivity).not.toHaveBeenCalled();
 

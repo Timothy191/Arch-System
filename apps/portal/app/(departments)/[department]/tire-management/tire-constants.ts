@@ -254,14 +254,16 @@ function validateRemovalRequirements(
       message: 'Machine selection is required for tire removal or replacement',
     });
   }
-  if (!val.removedTireId) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['removedTireId'],
-      message: 'Select the installed tire being removed',
-    });
-  }
+  // A replacement can be logged against a wheel with no mounted record yet,
+  // so only a pure removal requires an existing installed tire.
   if (val.mode === 'remove') {
+    if (!val.removedTireId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['removedTireId'],
+        message: 'Select the installed tire being removed',
+      });
+    }
     const resolvedSerial = val.tireSerial?.trim() || val.replacementSerial?.trim();
     if (!resolvedSerial) {
       ctx.addIssue({
@@ -328,21 +330,31 @@ function validateInstallationRequirements(
   }
 }
 
+function firstNonEmpty(...values: ReadonlyArray<string | undefined>): string | undefined {
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) return trimmed;
+  }
+  return undefined;
+}
+
+interface InspectionRequirementInput {
+  tireId?: string;
+  removedTireId?: string;
+  existingSpareTireId?: string;
+  tireSerial?: string;
+  tireBrand?: string;
+  replacementSerial?: string;
+  replacementBrand?: string;
+  treadDepthMm?: number;
+  pressurePsi?: number;
+}
+
 function validateInspectionRequirements(
-  val: {
-    tireId?: string;
-    removedTireId?: string;
-    existingSpareTireId?: string;
-    tireSerial?: string;
-    tireBrand?: string;
-    replacementSerial?: string;
-    replacementBrand?: string;
-    treadDepthMm?: number;
-    pressurePsi?: number;
-  },
+  val: InspectionRequirementInput,
   ctx: z.RefinementCtx
 ): void {
-  const targetId = val.tireId || val.removedTireId || val.existingSpareTireId;
+  const targetId = firstNonEmpty(val.tireId, val.removedTireId, val.existingSpareTireId);
   if (!targetId) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -350,7 +362,7 @@ function validateInspectionRequirements(
       message: 'Select a tire to log an inspection',
     });
   }
-  const resolvedSerial = val.tireSerial?.trim() || val.replacementSerial?.trim();
+  const resolvedSerial = firstNonEmpty(val.tireSerial, val.replacementSerial);
   if (!resolvedSerial) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -358,7 +370,7 @@ function validateInspectionRequirements(
       message: 'Serial Number is required',
     });
   }
-  const resolvedBrand = val.tireBrand?.trim() || val.replacementBrand?.trim();
+  const resolvedBrand = firstNonEmpty(val.tireBrand, val.replacementBrand);
   if (!resolvedBrand) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -386,7 +398,7 @@ export interface TyreSwapSideDetails {
   readonly serial?: string;
   readonly size?: string;
   readonly make?: string;
-  readonly tra?: number;
+  readonly tra?: string;
   readonly treadDepth?: number;
   readonly remainInSite?: boolean;
   readonly scrap?: boolean;
@@ -415,7 +427,7 @@ const tyreSwapSideSchema = z.object({
   serial: z.string().trim().max(120).optional(),
   size: z.string().trim().max(120).optional(),
   make: z.string().trim().max(120).optional(),
-  tra: optionalPositiveNumber(200, 'TRA'),
+  tra: z.string().trim().max(120).optional(),
   treadDepth: optionalPositiveNumber(150, 'Tread depth'),
   remainInSite: z.boolean().optional().default(false),
   scrap: z.boolean().optional().default(false),
@@ -513,7 +525,11 @@ function sanitizeNoteSegmentValue(raw: string): string {
     .trim();
 }
 
-export function buildTireActivityNote(options: {
+function resolveNoteValue(value?: string): string {
+  return sanitizeNoteSegmentValue(value?.trim() || 'Recorded');
+}
+
+interface BuildTireActivityNoteOptions {
   readonly prefix: '[REMOVAL]' | '[REPLACEMENT]' | '[INSTALLATION]' | '[INSPECTION]';
   readonly machineName: string;
   readonly position: string;
@@ -526,12 +542,14 @@ export function buildTireActivityNote(options: {
   readonly pressurePsi?: number;
   readonly notes?: string;
   readonly swap?: TyreSwapDetails;
-}): string {
+}
+
+export function buildTireActivityNote(options: BuildTireActivityNoteOptions): string {
   const segments = [
     `${options.prefix} Machine: ${sanitizeNoteSegmentValue(options.machineName)}`,
     `Position: ${sanitizeNoteSegmentValue(options.position)}`,
-    `Serial: ${sanitizeNoteSegmentValue(options.serialNumber?.trim() || 'Recorded')}`,
-    `Brand: ${sanitizeNoteSegmentValue(options.brand?.trim() || 'Recorded')}`,
+    `Serial: ${resolveNoteValue(options.serialNumber)}`,
+    `Brand: ${resolveNoteValue(options.brand)}`,
     `Hours: ${options.machineHours}h`,
   ];
 
@@ -558,35 +576,51 @@ export function buildTireActivityNote(options: {
 }
 
 function buildTyreSwapSegments(swap: TyreSwapDetails): string[] {
+  return [
+    ...(swap.jobCardNumber?.trim() ? [`Job: ${sanitizeNoteSegmentValue(swap.jobCardNumber)}`] : []),
+    ...buildOffSwapSegments(swap.off),
+    ...buildOnSwapSegments(swap.on),
+  ];
+}
+
+function buildOffSwapSegments(off?: TyreSwapSideDetails): string[] {
+  if (!off) return [];
   const segments: string[] = [];
-  if (swap.jobCardNumber?.trim()) {
-    segments.push(`Job: ${swap.jobCardNumber.trim()}`);
-  }
-  const off = swap.off;
-  if (off) {
-    if (off.serial?.trim()) segments.push(`SerialOff: ${off.serial.trim()}`);
-    if (off.size?.trim()) segments.push(`SizeOff: ${off.size.trim()}`);
-    if (off.make?.trim()) segments.push(`MakeOff: ${off.make.trim()}`);
-    if (off.tra !== undefined) segments.push(`TRAOff: ${off.tra}`);
-    if (off.treadDepth !== undefined) segments.push(`TreadOff: ${off.treadDepth}mm`);
-    const disposition = [
-      off.remainInSite ? 'Remain in Site' : null,
-      off.scrap ? 'Scrap' : null,
-      off.repair ? 'Repair' : null,
-    ].filter(Boolean);
-    if (disposition.length > 0) segments.push(`TyreOff: ${disposition.join(', ')}`);
-  }
-  const on = swap.on;
-  if (on) {
-    if (on.serial?.trim()) segments.push(`SerialOn: ${on.serial.trim()}`);
-    if (on.size?.trim()) segments.push(`SizeOn: ${on.size.trim()}`);
-    if (on.make?.trim()) segments.push(`MakeOn: ${on.make.trim()}`);
-    if (on.tra !== undefined) segments.push(`TRAOn: ${on.tra}`);
-    if (on.treadDepth !== undefined) segments.push(`TreadOn: ${on.treadDepth}mm`);
-    const condition = [on.isNew ? 'New' : null, on.repaired ? 'Repaired' : null].filter(Boolean);
-    if (condition.length > 0) segments.push(`TyreOn: ${condition.join(', ')}`);
-  }
+  if (off.serial?.trim()) segments.push(`SerialOff: ${sanitizeNoteSegmentValue(off.serial)}`);
+  if (off.size?.trim()) segments.push(`SizeOff: ${sanitizeNoteSegmentValue(off.size)}`);
+  if (off.make?.trim()) segments.push(`MakeOff: ${sanitizeNoteSegmentValue(off.make)}`);
+  if (off.tra?.trim()) segments.push(`TRAOff: ${sanitizeNoteSegmentValue(off.tra)}`);
+  if (off.treadDepth !== undefined) segments.push(`TreadOff: ${off.treadDepth}mm`);
+  const disposition = describeOffDisposition(off);
+  if (disposition) segments.push(`TyreOff: ${disposition}`);
   return segments;
+}
+
+function describeOffDisposition(off: TyreSwapSideDetails): string {
+  return [
+    off.remainInSite ? 'Remain in Site' : null,
+    off.scrap ? 'Scrap' : null,
+    off.repair ? 'Repair' : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+function buildOnSwapSegments(on?: TyreSwapSideDetails): string[] {
+  if (!on) return [];
+  const segments: string[] = [];
+  if (on.serial?.trim()) segments.push(`SerialOn: ${sanitizeNoteSegmentValue(on.serial)}`);
+  if (on.size?.trim()) segments.push(`SizeOn: ${sanitizeNoteSegmentValue(on.size)}`);
+  if (on.make?.trim()) segments.push(`MakeOn: ${sanitizeNoteSegmentValue(on.make)}`);
+  if (on.tra?.trim()) segments.push(`TRAOn: ${sanitizeNoteSegmentValue(on.tra)}`);
+  if (on.treadDepth !== undefined) segments.push(`TreadOn: ${on.treadDepth}mm`);
+  const condition = describeOnCondition(on);
+  if (condition) segments.push(`TyreOn: ${condition}`);
+  return segments;
+}
+
+function describeOnCondition(on: TyreSwapSideDetails): string {
+  return [on.isNew ? 'New' : null, on.repaired ? 'Repaired' : null].filter(Boolean).join(', ');
 }
 
 /**
@@ -668,6 +702,7 @@ export const tireRepairUpdateSchema = z
   });
 
 export type UpdateTireRepairStatusInput = z.input<typeof tireRepairUpdateSchema>;
+export type ParsedTireRepairInput = z.output<typeof tireRepairUpdateSchema>;
 
 export interface UpdateTireRepairStatusResult {
   readonly success: true;

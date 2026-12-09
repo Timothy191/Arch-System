@@ -55,7 +55,7 @@ const FIELD_ROWS = [
   { key: 'serial', label: 'Serial Number', placeholder: 'TIRE-2026-041' },
   { key: 'size', label: 'Size', placeholder: '59/80R63' },
   { key: 'make', label: 'Make', placeholder: 'Select make...' },
-  { key: 'tra', label: 'TRA', placeholder: '8' },
+  { key: 'tra', label: 'TRA', placeholder: 'V-steel' },
   { key: 'treadDepth', label: 'Tread Depth', placeholder: '42' },
 ] as const;
 
@@ -119,17 +119,19 @@ export function TyreSwapTable({
       );
     }
 
-    const isNumeric = field.key === 'tra' || field.key === 'treadDepth';
+    // TRA is a free-text code (letters, hyphens, digits, e.g. "V-steel"); only
+    // tread depth is numeric.
+    const isNumeric = field.key === 'treadDepth';
+    const alwaysEditable = field.key === 'tra' || isNumeric;
     return (
       <input
         type={isNumeric ? 'number' : 'text'}
         aria-label={`Tyre ${side === 'off' ? 'Off' : 'On'} ${field.label.toLowerCase()}`}
         placeholder={field.placeholder}
         value={value}
-        min={field.key === 'tra' ? 0 : undefined}
-        max={field.key === 'tra' ? 200 : field.key === 'treadDepth' ? 150 : undefined}
-        step={field.key === 'treadDepth' ? 0.1 : isNumeric ? 1 : undefined}
-        readOnly={isNumeric ? false : isLocked}
+        max={field.key === 'treadDepth' ? 150 : undefined}
+        step={field.key === 'treadDepth' ? 0.1 : undefined}
+        readOnly={alwaysEditable ? false : isLocked}
         disabled={isInactive}
         onChange={(event) => onChange(side, field.key, event.target.value)}
         className={FIELD_INPUT_CLASS}
