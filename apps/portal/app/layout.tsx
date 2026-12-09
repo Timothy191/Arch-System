@@ -243,10 +243,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
                     </Suspense>
                   }
                   rightSlot={
-                    <nav id="navigation" aria-label="Main menu">
+                    <nav id="navigation" aria-label="Main menu" className="min-w-0 max-w-full">
                       <div
                         data-testid="taskbar-unified-pill"
-                        className="gold-steel-border gold-steel-border-slim flex h-8 items-center gap-2 rounded-full border border-accent-gold/45 bg-[var(--material-ultra-thin)] px-3 shadow-diffusion-sm backdrop-blur-md transition-colors"
+                        className="gold-steel-border gold-steel-border-slim flex h-8 max-w-full items-center gap-2 overflow-x-auto rounded-full border border-accent-gold/45 bg-[var(--material-ultra-thin)] px-3 shadow-diffusion-sm backdrop-blur-md transition-colors"
                       >
                         <SystemTrayPill embedded />
                         <HeaderWidgets />
@@ -269,7 +269,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
                 <footer
                   role="contentinfo"
                   aria-label="Site footer"
-                  className="liquid-glass-light gold-steel-border gold-steel-border-slim fixed inset-x-3 bottom-2 z-navigation flex h-9 items-center rounded-full border border-white/25 bg-[var(--material-ultra-thin)] px-3.5 text-[10px] text-[var(--text-muted)] shadow-diffusion-sm backdrop-blur-md"
+                  className="liquid-glass-light gold-steel-border gold-steel-border-slim fixed inset-x-3 bottom-2 z-navigation hidden h-9 items-center rounded-full border border-white/25 bg-[var(--material-ultra-thin)] px-3.5 text-[10px] text-[var(--text-muted)] shadow-diffusion-sm backdrop-blur-md md:flex"
                 >
                   <div className="flex w-full items-center justify-between gap-3">
                     <div className="inline-flex shrink-0 items-center gap-2">

@@ -478,23 +478,23 @@ export function HeroRotator({
               type="button"
               onClick={prevSlide}
               aria-label="Previous highlight"
-              className="pointer-events-auto absolute top-1/2 left-1 -translate-y-1/2 border-0 bg-transparent p-3 text-accent-gold shadow-none transition-all duration-300 hover:scale-110 hover:text-accent-gold-hover active:scale-95 sm:left-2 sm:p-4 lg:-left-3"
+              className="pointer-events-auto absolute top-1/2 -left-2 -translate-y-1/2 border-0 bg-transparent p-1.5 text-accent-gold shadow-none transition-all duration-300 hover:scale-110 hover:text-accent-gold-hover active:scale-95 sm:left-2 sm:p-4 lg:-left-3"
               style={{
                 filter: 'drop-shadow(0 2px 6px rgba(15,23,42,0.22))',
               }}
             >
-              <ArchEmblemIcon className="h-8 w-8 -rotate-90 transition-transform duration-300 sm:h-10 sm:w-10" />
+              <ArchEmblemIcon className="h-6 w-6 -rotate-90 transition-transform duration-300 sm:h-10 sm:w-10" />
             </button>
             <button
               type="button"
               onClick={nextSlide}
               aria-label="Next highlight"
-              className="pointer-events-auto absolute top-1/2 right-1 -translate-y-1/2 border-0 bg-transparent p-3 text-accent-gold shadow-none transition-all duration-300 hover:scale-110 hover:text-accent-gold-hover active:scale-95 sm:right-2 sm:p-4 lg:-right-3"
+              className="pointer-events-auto absolute top-1/2 -right-2 -translate-y-1/2 border-0 bg-transparent p-1.5 text-accent-gold shadow-none transition-all duration-300 hover:scale-110 hover:text-accent-gold-hover active:scale-95 sm:right-2 sm:p-4 lg:-right-3"
               style={{
                 filter: 'drop-shadow(0 2px 6px rgba(15,23,42,0.22))',
               }}
             >
-              <ArchEmblemIcon className="h-8 w-8 rotate-90 transition-transform duration-300 sm:h-10 sm:w-10" />
+              <ArchEmblemIcon className="h-6 w-6 rotate-90 transition-transform duration-300 sm:h-10 sm:w-10" />
             </button>
           </div>
         )}
