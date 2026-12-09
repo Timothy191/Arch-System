@@ -79,7 +79,11 @@ export function ControlRoomActivityFeed({ departmentId }: { departmentId: string
 
       for (const note of notesRes.data ?? []) {
         const machineObj = Array.isArray(note.machine) ? note.machine[0] : note.machine;
-        const prefix = machineObj?.name ? `[${machineObj.name}] ` : '';
+        const rawPrefix = machineObj?.name ? `[${machineObj.name}] ` : '';
+        const prefix =
+          rawPrefix && String(note.description || '').startsWith(`[${machineObj?.name}]`)
+            ? ''
+            : rawPrefix;
         items.push({
           id: `note-${note.id}`,
           type: 'note',

@@ -219,7 +219,7 @@ export function ControlRoomQuickNav() {
       <DropdownMenuContent
         align="end"
         sideOffset={6}
-        className="liquid-glass-light gold-steel-border gold-steel-border-slim fade-in-0 zoom-in-95 z-50 w-72 animate-in rounded-xl border border-white/20 bg-[var(--vibrancy-surface)] p-1.5 shadow-window backdrop-blur-xl sm:w-80"
+        className="liquid-glass-light gold-steel-border gold-steel-border-slim fade-in-0 zoom-in-95 z-50 w-72 animate-in rounded-xl border border-white/20 bg-[var(--surface-elevated)]/95 p-1.5 shadow-window backdrop-blur-xl sm:w-80"
       >
         <QuickNavMenuLabel />
         <DropdownMenuSeparator className="my-1 bg-[var(--border-subtle)]/60" />

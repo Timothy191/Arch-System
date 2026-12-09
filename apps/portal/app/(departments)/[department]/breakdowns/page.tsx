@@ -9,6 +9,7 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
+import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { searchBreakdownDiagnosticsAction } from '@/app/actions/vector-search';
 import type { Breakdown, BreakdownMetrics, Machine } from '@/features/departments';
@@ -48,6 +49,42 @@ function parseFiniteNumber(raw: number | string | null | undefined): number | nu
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function getRepairHours(b: Breakdown): number | null {
+  if (!b.date_out || !b.time_out || !b.date_in || !b.time_in) return null;
+  const start = new Date(`${b.date_in}T${b.time_in}`);
+  const end = new Date(`${b.date_out}T${b.time_out}`);
+  const diffHours = (end.getTime() - start.getTime()) / MS_PER_HOUR;
+  return diffHours > 0 ? diffHours : null;
+}
+
+function computeBreakdownMetrics(allBreakdowns: Breakdown[], today: string): BreakdownMetrics {
+  let active = 0;
+  let completedToday = 0;
+  let totalRepairHours = 0;
+  let completedCount = 0;
+
+  for (const b of allBreakdowns) {
+    if (b.status === 'active') {
+      active++;
+      continue;
+    }
+    if (b.status !== 'completed') continue;
+    if (b.date_out === today) completedToday++;
+    const diffHours = getRepairHours(b);
+    if (diffHours !== null) {
+      totalRepairHours += diffHours;
+      completedCount++;
+    }
+  }
+
+  return {
+    total: allBreakdowns.length,
+    active,
+    completedToday,
+    avgRepairHours: completedCount > 0 ? totalRepairHours / completedCount : 0,
+  };
+}
+
 export default async function BreakdownsPage({
   params,
 }: {
@@ -55,6 +92,9 @@ export default async function BreakdownsPage({
 }) {
   await connection();
   const { department: deptSlug } = await params;
+  if (deptSlug === 'control-room') {
+    redirect('/control-room/engineering-notes');
+  }
   requireDepartment(deptSlug, 'engineering');
   const { deptId, supabase, today } = await getDepartmentContext({
     department: deptSlug,
@@ -130,36 +170,7 @@ export default async function BreakdownsPage({
   // Performance Optimization: Calculate total, active, completedToday, and average repair hours in a single pass O(N) loop
   // instead of multiple array .filter() passes over allBreakdowns, avoiding intermediate array allocations and reducing complexity from 3N to N.
   const allBreakdowns = (breakdowns ?? []) as Breakdown[];
-  let active = 0;
-  let completedToday = 0;
-  let totalRepairHours = 0;
-  let completedCount = 0;
-
-  for (const b of allBreakdowns) {
-    if (b.status === 'active') {
-      active++;
-    } else if (b.status === 'completed') {
-      if (b.date_out === today) {
-        completedToday++;
-      }
-      if (b.date_out && b.time_out && b.date_in && b.time_in) {
-        const start = new Date(`${b.date_in}T${b.time_in}`);
-        const end = new Date(`${b.date_out}T${b.time_out}`);
-        const diffHours = (end.getTime() - start.getTime()) / MS_PER_HOUR;
-        if (diffHours > 0) {
-          totalRepairHours += diffHours;
-          completedCount++;
-        }
-      }
-    }
-  }
-
-  const metrics: BreakdownMetrics = {
-    total: allBreakdowns.length,
-    active,
-    completedToday,
-    avgRepairHours: completedCount > 0 ? totalRepairHours / completedCount : 0,
-  };
+  const metrics = computeBreakdownMetrics(allBreakdowns, today);
 
   return (
     <BreakdownsDashboard
