@@ -18,6 +18,7 @@ import { ExcavatorActivityForm } from './ExcavatorActivityForm';
 import { ExcavatorActivityTelemetryOverview } from './ExcavatorActivityTelemetryOverview';
 
 jest.mock('framer-motion', () => ({
+  AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
   LazyMotion: ({ children }: { children: ReactNode }) => <>{children}</>,
   MotionConfig: ({ children }: { children: ReactNode }) => <>{children}</>,
   useReducedMotion: () => false,
@@ -27,9 +28,20 @@ jest.mock('framer-motion', () => ({
       variants: _variants,
       initial: _initial,
       animate: _animate,
+      exit: _exit,
+      transition: _transition,
       custom: _custom,
       ...rest
     }: Record<string, unknown> & { children?: ReactNode }) => <div {...rest}>{children}</div>,
+    ul: ({
+      children,
+      variants: _variants,
+      initial: _initial,
+      animate: _animate,
+      exit: _exit,
+      transition: _transition,
+      ...rest
+    }: Record<string, unknown> & { children?: ReactNode }) => <ul {...rest}>{children}</ul>,
     span: ({
       children,
       layoutId,
@@ -168,8 +180,10 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
   it('persists excavator site and material changes via updateExcavatorAssignmentConfig', async () => {
     render(<ExcavatorActivityForm {...mockProps} />);
 
-    const siteSelect = screen.getByLabelText('Select Site / Location for EX-10');
-    fireEvent.change(siteSelect, { target: { value: 'site-2' } });
+    fireEvent.click(screen.getByRole('button', { name: /1\. Location & Material/i }));
+    const siteTrigger = screen.getByRole('combobox', { name: 'Select Site / Location for EX-10' });
+    fireEvent.click(siteTrigger);
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'North Pit' }));
 
     await waitFor(() => {
       expect(updateExcavatorAssignmentConfig).toHaveBeenCalledWith(
@@ -277,8 +291,13 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     expect(screen.getByText('Regular Machine Mode (Other)')).toBeInTheDocument();
 
     // Select Plant activity inside EX-10 card
-    const plantActivitySelect = screen.getByLabelText('Select Plant activity for EX-10');
-    fireEvent.change(plantActivitySelect, { target: { value: 'Crusher Feed' } });
+    const ex10Card = screen.getByTestId('excavator-activity-card-EX-10');
+    fireEvent.click(within(ex10Card).getByRole('button', { name: /1\. Location & Material/i }));
+    const plantActivityTrigger = within(ex10Card).getByRole('combobox', {
+      name: 'Select Plant activity for EX-10',
+    });
+    fireEvent.click(plantActivityTrigger);
+    fireEvent.mouseDown(within(ex10Card).getByRole('option', { name: 'Crusher Feed' }));
 
     await waitFor(() => {
       expect(updateExcavatorAssignmentConfig).toHaveBeenCalledWith(
@@ -307,6 +326,7 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
   it('supports Quick Add Block (+) with auto-formatting for block name and BLK-* code', async () => {
     render(<ExcavatorActivityForm {...mockProps} />);
 
+    fireEvent.click(screen.getByRole('button', { name: /1\. Location & Material/i }));
     const quickAddBtn = screen.getByTestId('quick-add-block-btn-EX-10');
     fireEvent.click(quickAddBtn);
 
@@ -444,9 +464,14 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     );
     expect(screen.getByText('Start: Prev Shift')).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: /2\. Operator & Shift SMR/i }));
+    fireEvent.click(screen.getByRole('button', { name: /3\. Shift Comment/i }));
+
     const startInput = screen.getByLabelText('Start SMR for EX-10') as HTMLInputElement;
     const stopInput = screen.getByLabelText('Stop SMR for EX-10') as HTMLInputElement;
-    const operatorSelect = screen.getByLabelText('Select Operator for EX-10') as HTMLSelectElement;
+    const operatorTrigger = screen.getByRole('combobox', {
+      name: 'Select Operator for EX-10',
+    });
     const commentInput = screen.getByLabelText('Shift comment for EX-10') as HTMLTextAreaElement;
     const saveBtn = screen.getByLabelText('Save shift telemetry for EX-10');
 
@@ -457,9 +482,12 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     );
 
     // Operator dropdown filters to excavator operators only
-    const optionLabels = Array.from(operatorSelect.options).map((opt) => opt.textContent);
-    expect(optionLabels).toContain('Thabo Mokoena (EMP-101)');
-    expect(optionLabels).not.toContain('Sipho Dlamini (EMP-102)');
+    fireEvent.click(operatorTrigger);
+    expect(screen.getByRole('option', { name: 'Thabo Mokoena (EMP-101)' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('option', { name: 'Sipho Dlamini (EMP-102)' })
+    ).not.toBeInTheDocument();
+    fireEvent.keyDown(operatorTrigger, { key: 'Escape' });
 
     // Entering Stop SMR below Start SMR shows inline alert and disables saving
     fireEvent.change(stopInput, { target: { value: '14490' } });
@@ -478,7 +506,8 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     expect(screen.getByTestId('shift-hours-badge-EX-10')).toHaveTextContent('10.0 hrs');
     expect(saveBtn).toBeEnabled();
 
-    fireEvent.change(operatorSelect, { target: { value: 'op-1' } });
+    fireEvent.click(operatorTrigger);
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Thabo Mokoena (EMP-101)' }));
     fireEvent.change(commentInput, { target: { value: 'Clean cut on Bench B' } });
     fireEvent.click(saveBtn);
 
@@ -497,5 +526,71 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
         })
       );
     });
+  });
+
+  it('groups Brakfontein, Extension, and Other Sites in the Site Filter bar and filters excavators independently', () => {
+    render(
+      <ExcavatorActivityForm
+        {...mockProps}
+        sites={[
+          { id: 's-bp', name: 'Brakfontein Pit', site_code: 'BRAK-PIT' },
+          { id: 's-brak-plant', name: 'Brakfontein Plant', site_code: 'BRAK-PLT' },
+          { id: 's-ext', name: 'Extension Pit', site_code: 'EXT-PIT' },
+          { id: 's-ho', name: 'Head Office', site_code: 'HO' },
+        ]}
+        excavators={[
+          {
+            id: 'ex-1',
+            name: 'EX-01',
+            machine_type: 'Excavator',
+            serial_number: 'Hitachi',
+            site_id: 's-bp',
+          },
+          {
+            id: 'ex-2',
+            name: 'EX-02',
+            machine_type: 'Excavator',
+            serial_number: 'CAT',
+            site_id: 's-brak-plant',
+          },
+          {
+            id: 'ex-3',
+            name: 'EX-03',
+            machine_type: 'Excavator',
+            serial_number: 'Komatsu',
+            site_id: 's-ext',
+          },
+        ]}
+      />
+    );
+
+    const filterSection = screen.getByTestId('excavator-site-filter-section');
+    expect(filterSection).toBeInTheDocument();
+
+    const brakGroup = screen.getByTestId('site-filter-group-brakfontein');
+    const extGroup = screen.getByTestId('site-filter-group-extension');
+    const otherGroup = screen.getByTestId('site-filter-group-other');
+
+    expect(within(brakGroup).getByRole('button', { name: /Brakfontein Pit/i })).toBeInTheDocument();
+    expect(
+      within(brakGroup).getByRole('button', { name: /Brakfontein Plant/i })
+    ).toBeInTheDocument();
+    expect(within(extGroup).getByRole('button', { name: /Extension Pit/i })).toBeInTheDocument();
+    expect(within(otherGroup).getByRole('button', { name: /Head Office/i })).toBeInTheDocument();
+
+    // Toggle Brakfontein group header -> shows EX-01 and EX-02, hides EX-03
+    fireEvent.click(within(brakGroup).getByRole('button', { name: 'Brakfontein' }));
+    expect(screen.getByTestId('excavator-activity-card-EX-01')).toBeInTheDocument();
+    expect(screen.getByTestId('excavator-activity-card-EX-02')).toBeInTheDocument();
+    expect(screen.queryByTestId('excavator-activity-card-EX-03')).not.toBeInTheDocument();
+    expect(screen.getByTestId('site-filter-visible-count')).toHaveTextContent('Showing 2 of 3');
+
+    // Clear Filters -> all 3 visible again
+    fireEvent.click(screen.getByTestId('clear-site-filters-btn'));
+    expect(screen.getByTestId('excavator-activity-card-EX-03')).toBeInTheDocument();
+
+    // Filter to Head Office (0 excavators) -> empty filter state
+    fireEvent.click(within(otherGroup).getByRole('button', { name: /Head Office/i }));
+    expect(screen.getByTestId('empty-site-filter-state')).toBeInTheDocument();
   });
 });

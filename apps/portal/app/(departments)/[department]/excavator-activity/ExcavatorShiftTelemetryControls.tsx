@@ -10,16 +10,11 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
-import { m } from 'framer-motion';
 import { CheckCircle2, Clock, MessageSquare, Save, Timer, UserCheck } from 'lucide-react';
 import { useMemo } from 'react';
-import {
-  FIELD_LABEL_CLASS,
-  GOLD_FIELD_CLASS,
-  SECTION_BOX_CLASS,
-  SECTION_HEADER_CLASS,
-  SECTION_STAGGER_VARIANTS,
-} from './excavator-activity-styles';
+import { ExcavatorCollapsibleSection } from './ExcavatorCollapsibleSection';
+import { ExcavatorDropdown } from './ExcavatorDropdown';
+import { FIELD_LABEL_CLASS, GOLD_FIELD_CLASS } from './excavator-activity-styles';
 import {
   computeMaxStopSmr,
   filterExcavatorOperators,
@@ -131,152 +126,166 @@ export function ExcavatorShiftTelemetryControls({
     () => filterExcavatorOperators(operators, draft.operatorId),
     [operators, draft.operatorId]
   );
+  const operatorOptions = useMemo(
+    () => [
+      { value: '', label: 'Select excavator operator...' },
+      ...excavatorOperators.map((op) => ({
+        value: op.id,
+        label: `${op.full_name} (${op.employee_code})`,
+      })),
+    ],
+    [excavatorOperators]
+  );
+  const selectedOperator = excavatorOperators.find((op) => op.id === draft.operatorId);
+  const step2Summary = [
+    selectedOperator?.full_name ?? 'No operator',
+    smrStatus.hoursLabel ?? `Start: ${sourceLabel}`,
+  ].join(' · ');
+  const step3Summary = draft.comment.trim()
+    ? draft.comment.trim()
+    : draft.isDirty
+      ? 'Unsaved SMR / operator edits'
+      : 'Shift telemetry ready';
   const errorId = `smr-error-${excavatorName}`;
+
+  const step2Badge = smrStatus.hoursLabel ? (
+    <span data-testid={`shift-hours-badge-${excavatorName}`} className={HOURS_BADGE_CLASS}>
+      <Clock className="h-3 w-3" aria-hidden="true" />
+      {smrStatus.hoursLabel}
+    </span>
+  ) : (
+    <span className={SOURCE_BADGE_CLASS}>Start: {sourceLabel}</span>
+  );
+
+  const step3Badge =
+    draft.lastSavedAt && !draft.isDirty ? (
+      <span className="inline-flex items-center gap-1 font-semibold text-[10px] text-emerald-700">
+        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+        Saved
+      </span>
+    ) : null;
 
   return (
     <div className="space-y-2.5">
       {/* Step 2: Operator & Shift SMR Readings */}
-      <m.div
-        className={SECTION_BOX_CLASS}
-        variants={SECTION_STAGGER_VARIANTS}
-        initial="hidden"
-        animate="visible"
-        custom={1}
+      <ExcavatorCollapsibleSection
+        id={`section-operator-smr-${excavatorName}`}
+        title="2. Operator & Shift SMR"
+        summary={step2Summary}
+        badge={step2Badge}
+        staggerIndex={1}
+        testId={`collapsible-operator-smr-${excavatorName}`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className={SECTION_HEADER_CLASS}>2. Operator &amp; Shift SMR</span>
-          {smrStatus.hoursLabel ? (
-            <span data-testid={`shift-hours-badge-${excavatorName}`} className={HOURS_BADGE_CLASS}>
-              <Clock className="h-3 w-3" aria-hidden="true" />
-              {smrStatus.hoursLabel}
-            </span>
-          ) : (
-            <span className={SOURCE_BADGE_CLASS}>Start: {sourceLabel}</span>
+        <div className="space-y-2.5">
+          <div className="space-y-1">
+            <label className={FIELD_LABEL_CLASS} htmlFor={`operator-${excavatorName}`}>
+              <UserCheck className="h-3 w-3 text-accent-gold" aria-hidden="true" />
+              Operator
+            </label>
+            <ExcavatorDropdown
+              id={`operator-${excavatorName}`}
+              ariaLabel={`Select Operator for ${excavatorName}`}
+              value={draft.operatorId}
+              options={operatorOptions}
+              placeholder="Select excavator operator..."
+              onChange={(val) => onUpdateDraft({ operatorId: val })}
+              testId={`operator-dropdown-${excavatorName}`}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <label className={FIELD_LABEL_CLASS} htmlFor={`start-smr-${excavatorName}`}>
+                Start SMR
+              </label>
+              <input
+                id={`start-smr-${excavatorName}`}
+                type="number"
+                step="0.1"
+                min="0"
+                value={draft.startSmrInput}
+                onChange={(e) => onUpdateDraft({ startSmrInput: e.target.value })}
+                placeholder="e.g. 14500.0"
+                aria-label={`Start SMR for ${excavatorName}`}
+                className={`${GOLD_FIELD_CLASS} font-mono`}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className={FIELD_LABEL_CLASS} htmlFor={`stop-smr-${excavatorName}`}>
+                Stop SMR
+              </label>
+              <input
+                id={`stop-smr-${excavatorName}`}
+                type="number"
+                step="0.1"
+                min={parsedStart !== null && !Number.isNaN(parsedStart) ? parsedStart : 0}
+                max={maxStopSmr ?? undefined}
+                value={draft.stopSmrInput}
+                onChange={(e) => onUpdateDraft({ stopSmrInput: e.target.value })}
+                placeholder="Enter Stop SMR"
+                aria-label={`Stop SMR for ${excavatorName}`}
+                aria-invalid={smrStatus.error ? true : undefined}
+                aria-describedby={smrStatus.error ? errorId : undefined}
+                className={`${GOLD_FIELD_CLASS} font-mono`}
+              />
+            </div>
+          </div>
+
+          <p data-testid={`smr-cap-hint-${excavatorName}`} className={CAP_HINT_CLASS}>
+            <Timer className="h-3 w-3 text-accent-gold" aria-hidden="true" />
+            {maxStopSmr !== null
+              ? `Max Stop SMR ${maxStopSmr} (12 h − ${normalizedDelay} h delay)`
+              : `Shift cap: 12 h − ${normalizedDelay} h delay`}
+          </p>
+
+          {smrStatus.error && (
+            <p id={errorId} role="alert" className="font-semibold text-[11px] text-red-700">
+              {smrStatus.error}
+            </p>
           )}
         </div>
-
-        <div className="space-y-1">
-          <label className={FIELD_LABEL_CLASS} htmlFor={`operator-${excavatorName}`}>
-            <UserCheck className="h-3 w-3 text-accent-gold" aria-hidden="true" />
-            Operator
-          </label>
-          <select
-            id={`operator-${excavatorName}`}
-            aria-label={`Select Operator for ${excavatorName}`}
-            value={draft.operatorId}
-            onChange={(e) => onUpdateDraft({ operatorId: e.target.value })}
-            className={GOLD_FIELD_CLASS}
-          >
-            <option value="">Select excavator operator...</option>
-            {excavatorOperators.map((op) => (
-              <option key={op.id} value={op.id}>
-                {op.full_name} ({op.employee_code})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="space-y-1">
-            <label className={FIELD_LABEL_CLASS} htmlFor={`start-smr-${excavatorName}`}>
-              Start SMR
-            </label>
-            <input
-              id={`start-smr-${excavatorName}`}
-              type="number"
-              step="0.1"
-              min="0"
-              value={draft.startSmrInput}
-              onChange={(e) => onUpdateDraft({ startSmrInput: e.target.value })}
-              placeholder="e.g. 14500.0"
-              aria-label={`Start SMR for ${excavatorName}`}
-              className={`${GOLD_FIELD_CLASS} font-mono`}
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className={FIELD_LABEL_CLASS} htmlFor={`stop-smr-${excavatorName}`}>
-              Stop SMR
-            </label>
-            <input
-              id={`stop-smr-${excavatorName}`}
-              type="number"
-              step="0.1"
-              min={parsedStart !== null && !Number.isNaN(parsedStart) ? parsedStart : 0}
-              max={maxStopSmr ?? undefined}
-              value={draft.stopSmrInput}
-              onChange={(e) => onUpdateDraft({ stopSmrInput: e.target.value })}
-              placeholder="Enter Stop SMR"
-              aria-label={`Stop SMR for ${excavatorName}`}
-              aria-invalid={smrStatus.error ? true : undefined}
-              aria-describedby={smrStatus.error ? errorId : undefined}
-              className={`${GOLD_FIELD_CLASS} font-mono`}
-            />
-          </div>
-        </div>
-
-        <p data-testid={`smr-cap-hint-${excavatorName}`} className={CAP_HINT_CLASS}>
-          <Timer className="h-3 w-3 text-accent-gold" aria-hidden="true" />
-          {maxStopSmr !== null
-            ? `Max Stop SMR ${maxStopSmr} (12 h − ${normalizedDelay} h delay)`
-            : `Shift cap: 12 h − ${normalizedDelay} h delay`}
-        </p>
-
-        {smrStatus.error && (
-          <p id={errorId} role="alert" className="font-semibold text-[11px] text-red-700">
-            {smrStatus.error}
-          </p>
-        )}
-      </m.div>
+      </ExcavatorCollapsibleSection>
 
       {/* Step 3: Shift Comment & Save Action */}
-      <m.div
-        className={SECTION_BOX_CLASS}
-        variants={SECTION_STAGGER_VARIANTS}
-        initial="hidden"
-        animate="visible"
-        custom={2}
+      <ExcavatorCollapsibleSection
+        id={`section-shift-comment-${excavatorName}`}
+        title="3. Shift Comment"
+        summary={step3Summary}
+        badge={step3Badge}
+        icon={<MessageSquare className="h-3 w-3 text-accent-gold" aria-hidden="true" />}
+        staggerIndex={2}
+        testId={`collapsible-shift-comment-${excavatorName}`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <label className={FIELD_LABEL_CLASS} htmlFor={`comment-${excavatorName}`}>
-            <MessageSquare className="h-3 w-3 text-accent-gold" aria-hidden="true" />
-            <span className={SECTION_HEADER_CLASS}>3. Shift Comment</span>
-          </label>
-          {draft.lastSavedAt && !draft.isDirty && (
-            <span className="inline-flex items-center gap-1 font-semibold text-[10px] text-emerald-700">
-              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-              Saved
+        <div className="space-y-2.5">
+          <textarea
+            id={`comment-${excavatorName}`}
+            rows={2}
+            maxLength={500}
+            value={draft.comment}
+            onChange={(e) => onUpdateDraft({ comment: e.target.value })}
+            placeholder="Bench notes, floor condition, or handover comment..."
+            aria-label={`Shift comment for ${excavatorName}`}
+            className={`${GOLD_FIELD_CLASS} resize-none`}
+          />
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <span className="font-medium text-[11px] text-[var(--text-secondary)]">
+              {draft.isDirty ? 'Unsaved SMR / operator edits' : 'Shift telemetry ready'}
             </span>
-          )}
+            <button
+              type="button"
+              disabled={draft.isSaving || !smrStatus.isValid}
+              onClick={onSave}
+              aria-label={`Save shift telemetry for ${excavatorName}`}
+              className={SAVE_BUTTON_CLASS}
+            >
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              {draft.isSaving ? 'Saving...' : 'Save Shift Log'}
+            </button>
+          </div>
         </div>
-
-        <textarea
-          id={`comment-${excavatorName}`}
-          rows={2}
-          maxLength={500}
-          value={draft.comment}
-          onChange={(e) => onUpdateDraft({ comment: e.target.value })}
-          placeholder="Bench notes, floor condition, or handover comment..."
-          aria-label={`Shift comment for ${excavatorName}`}
-          className={`${GOLD_FIELD_CLASS} resize-none`}
-        />
-
-        <div className="flex items-center justify-between gap-2 pt-0.5">
-          <span className="font-medium text-[11px] text-[var(--text-secondary)]">
-            {draft.isDirty ? 'Unsaved SMR / operator edits' : 'Shift telemetry ready'}
-          </span>
-          <button
-            type="button"
-            disabled={draft.isSaving || !smrStatus.isValid}
-            onClick={onSave}
-            aria-label={`Save shift telemetry for ${excavatorName}`}
-            className={SAVE_BUTTON_CLASS}
-          >
-            <Save className="h-3.5 w-3.5" aria-hidden="true" />
-            {draft.isSaving ? 'Saving...' : 'Save Shift Log'}
-          </button>
-        </div>
-      </m.div>
+      </ExcavatorCollapsibleSection>
     </div>
   );
 }

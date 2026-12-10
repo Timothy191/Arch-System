@@ -44,12 +44,15 @@ import {
   parseExcavatorMaterial,
 } from '../hourly-loads/loads-utils';
 import { saveExcavatorShiftTelemetry } from './actions';
+import { ExcavatorCollapsibleSection } from './ExcavatorCollapsibleSection';
+import { ExcavatorDropdown } from './ExcavatorDropdown';
 import { ExcavatorLoadsTable } from './ExcavatorLoadsTable';
 import {
   type ExcavatorOperatorOption,
   ExcavatorShiftTelemetryControls,
   type ExcavatorShiftTelemetryDraft,
 } from './ExcavatorShiftTelemetryControls';
+import { ExcavatorSiteFilterBar } from './ExcavatorSiteFilterBar';
 import {
   CARD_TOP_HIGHLIGHT_CLASS,
   EXCAVATOR_CARD_CLASS,
@@ -63,16 +66,15 @@ import {
   MATERIAL_SEGMENT_SHELL_CLASS,
   PILL_SPRING,
   REDUCED_MOTION_TRANSITION,
-  SECTION_BOX_CLASS,
-  SECTION_HEADER_CLASS,
-  SECTION_STAGGER_VARIANTS,
 } from './excavator-activity-styles';
 import {
   buildExcavatorLoadTable,
   buildExcavatorShiftTelemetryKey,
   buildInitialShiftTelemetryMap,
   type ExcavatorShiftSmrDefaults,
+  filterExcavatorsBySiteIds,
   sortExcavatorsForLog,
+  UNASSIGNED_SITE_FILTER_ID,
   validateStopSmrCap,
 } from './excavator-shift-helpers';
 
@@ -1053,12 +1055,60 @@ export function ExcavatorActivityForm({
     () => sortExcavatorsForLog(excavators, excavatorMaterials),
     [excavators, excavatorMaterials]
   );
+
+  const [selectedSiteFilterIds, setSelectedSiteFilterIds] = useState<Set<string>>(() => new Set());
+
+  const handleToggleSiteFilter = useCallback((siteId: string) => {
+    setSelectedSiteFilterIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(siteId)) {
+        next.delete(siteId);
+      } else {
+        next.add(siteId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleSiteGroupFilter = useCallback((groupSiteIds: readonly string[]) => {
+    setSelectedSiteFilterIds((prev) => {
+      const next = new Set(prev);
+      const allSelected = groupSiteIds.length > 0 && groupSiteIds.every((id) => next.has(id));
+      for (const id of groupSiteIds) {
+        if (allSelected) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const handleClearSiteFilters = useCallback(() => {
+    setSelectedSiteFilterIds(new Set());
+  }, []);
+
+  const countsBySiteId = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const exc of excavators) {
+      const siteId = excavatorSites[exc.id] || UNASSIGNED_SITE_FILTER_ID;
+      counts[siteId] = (counts[siteId] ?? 0) + 1;
+    }
+    return counts;
+  }, [excavators, excavatorSites]);
+
+  const filteredOrderedExcavators = useMemo(
+    () => filterExcavatorsBySiteIds(orderedExcavators, excavatorSites, selectedSiteFilterIds),
+    [orderedExcavators, excavatorSites, selectedSiteFilterIds]
+  );
+
   const firstRegularExcavatorId = useMemo(
     () =>
-      orderedExcavators.find((e) =>
+      filteredOrderedExcavators.find((e) =>
         isRegularMachineExcavatorActivity(excavatorMaterials[e.id] || 'Waste')
       )?.id ?? null,
-    [orderedExcavators, excavatorMaterials]
+    [filteredOrderedExcavators, excavatorMaterials]
   );
 
   return (
@@ -1110,8 +1160,18 @@ export function ExcavatorActivityForm({
                 </div>
               </div>
             </div>
+            <ExcavatorSiteFilterBar
+              sites={sites}
+              selectedSiteIds={selectedSiteFilterIds}
+              countsBySiteId={countsBySiteId}
+              totalExcavators={orderedExcavators.length}
+              visibleExcavators={filteredOrderedExcavators.length}
+              onToggleSite={handleToggleSiteFilter}
+              onToggleGroup={handleToggleSiteGroupFilter}
+              onClearFilters={handleClearSiteFilters}
+            />
             <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
-              {orderedExcavators.map((excavator) => {
+              {filteredOrderedExcavators.map((excavator) => {
                 const currentSiteId = excavatorSites[excavator.id] || '';
                 const currentBlockId = excavatorBlocks[excavator.id] || '';
                 const currentMaterial = excavatorMaterials[excavator.id] || 'Waste';
@@ -1143,9 +1203,36 @@ export function ExcavatorActivityForm({
                 const isRegularMachine = isRegularMachineExcavatorActivity(currentMaterial);
                 const isQuickAddOpen = quickAddExcavatorId === excavator.id;
                 const currentSiteName = sites.find((s) => s.id === currentSiteId)?.name ?? null;
+                const currentBlock = availableBlocks.find((mb) => mb.id === currentBlockId) ?? null;
                 const quickFormatPreview = quickBlockName.trim()
                   ? normalizeQuickBlockFormat(quickBlockName, quickBlockCode, currentSiteName)
                   : null;
+
+                const siteOptions = [
+                  { value: '', label: 'No Site' },
+                  ...sites.map((s) => ({ value: s.id, label: s.name })),
+                ];
+                const blockOptions = [
+                  { value: '', label: 'Select block / area...' },
+                  ...availableBlocks.map((mb) => ({
+                    value: mb.id,
+                    label: `${mb.name} (${mb.code})`,
+                  })),
+                ];
+                const subCategoryPlaceholder = `Select ${currentMaterial.toLowerCase()} ${
+                  isRegularMachine ? 'activity...' : 'material...'
+                }`;
+                const subCategoryOptions = [
+                  { value: '', label: subCategoryPlaceholder },
+                  ...materialSubCategories.map((subCat) => ({ value: subCat, label: subCat })),
+                ];
+                const step1Summary = [
+                  currentSiteName || 'No Site',
+                  !isRegularMachine ? (currentBlock ? currentBlock.name : null) : null,
+                  currentSubCategory || currentMaterial,
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
 
                 const showRegularDivider = firstRegularExcavatorId === excavator.id;
 
@@ -1237,166 +1324,149 @@ export function ExcavatorActivityForm({
                       )}
 
                       {/* Step 1: Site, Block Mined / Area (+ Quick Add) & Material Sub-Category */}
-                      <m.div
-                        className={SECTION_BOX_CLASS}
-                        variants={SECTION_STAGGER_VARIANTS}
-                        initial="hidden"
-                        animate="visible"
-                        custom={0}
+                      <ExcavatorCollapsibleSection
+                        id={`section-location-material-${excavator.name}`}
+                        title="1. Location & Material"
+                        summary={step1Summary}
+                        staggerIndex={0}
+                        testId={`collapsible-location-material-${excavator.name}`}
                       >
-                        <span className={SECTION_HEADER_CLASS}>1. Location &amp; Material</span>
-                        <div
-                          className={`grid grid-cols-1 gap-2.5 ${isRegularMachine ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}
-                        >
-                          <div className="space-y-1">
-                            <label className={FIELD_LABEL_CLASS}>Site / Location</label>
-                            <select
-                              value={currentSiteId}
-                              onChange={(e) =>
-                                handleExcavatorSiteChange(excavator.id, e.target.value || null)
-                              }
-                              aria-label={`Select Site / Location for ${excavator.name}`}
-                              className={GOLD_FIELD_CLASS}
-                            >
-                              <option value="">No Site</option>
-                              {sites.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                  {s.name}
-                                </option>
-                              ))}
-                            </select>
+                        <div className="space-y-2.5">
+                          <div
+                            className={`grid grid-cols-1 gap-2.5 ${isRegularMachine ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}
+                          >
+                            <div className="space-y-1">
+                              <label className={FIELD_LABEL_CLASS}>Site / Location</label>
+                              <ExcavatorDropdown
+                                ariaLabel={`Select Site / Location for ${excavator.name}`}
+                                value={currentSiteId}
+                                options={siteOptions}
+                                placeholder="No Site"
+                                onChange={(val) =>
+                                  handleExcavatorSiteChange(excavator.id, val || null)
+                                }
+                                testId={`site-dropdown-${excavator.name}`}
+                              />
+                            </div>
+
+                            {!isRegularMachine && (
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-1">
+                                  <label className={FIELD_LABEL_CLASS}>Block Mined / Area</label>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <ExcavatorDropdown
+                                    ariaLabel={`Select Block Mined / Area for ${excavator.name}`}
+                                    value={currentBlockId}
+                                    options={blockOptions}
+                                    placeholder="Select block / area..."
+                                    onChange={(val) =>
+                                      handleExcavatorBlockChange(excavator.id, val || null)
+                                    }
+                                    testId={`block-dropdown-${excavator.name}`}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isQuickAddOpen) {
+                                        setQuickAddExcavatorId(null);
+                                      } else {
+                                        setQuickAddExcavatorId(excavator.id);
+                                        setQuickBlockName('');
+                                        setQuickBlockCode('');
+                                      }
+                                    }}
+                                    aria-label={`Quick add Block Mined / Area for ${excavator.name}`}
+                                    title="Quick add Block (auto-configures format & BLK code)"
+                                    data-testid={`quick-add-block-btn-${excavator.name}`}
+                                    className={QUICK_ADD_BTN_CLASS}
+                                  >
+                                    {isQuickAddOpen ? (
+                                      <X className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                                    ) : (
+                                      <Plus className="h-3.5 w-3.5 text-accent-amber" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="space-y-1">
+                              <label className={FIELD_LABEL_CLASS}>
+                                {isRegularMachine
+                                  ? `Activity (${currentMaterial})`
+                                  : `Material (${currentMaterial})`}
+                              </label>
+                              <ExcavatorDropdown
+                                ariaLabel={
+                                  isRegularMachine
+                                    ? `Select ${currentMaterial} activity for ${excavator.name}`
+                                    : `Select ${currentMaterial} material sub-category for ${excavator.name}`
+                                }
+                                value={currentSubCategory}
+                                options={subCategoryOptions}
+                                placeholder={subCategoryPlaceholder}
+                                onChange={(val) =>
+                                  handleExcavatorMaterialSubCategoryChange(
+                                    excavator.id,
+                                    val || null
+                                  )
+                                }
+                                testId={`material-subcategory-dropdown-${excavator.name}`}
+                              />
+                            </div>
                           </div>
 
-                          {!isRegularMachine && (
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between gap-1">
-                                <label className={FIELD_LABEL_CLASS}>Block Mined / Area</label>
+                          {/* Inline Quick Add Block Drawer with Auto-Formatter */}
+                          {isQuickAddOpen && (
+                            <div
+                              data-testid={`quick-add-block-panel-${excavator.name}`}
+                              className="gold-steel-border gold-steel-border-slim space-y-2 rounded-lg border border-accent-amber/35 bg-[var(--bg-primary)] p-2.5 shadow-2xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1 font-semibold text-[11px] text-[var(--text-heading)]">
+                                  <Sparkles className="h-3 w-3 text-accent-amber" />
+                                  Quick Add Block (Auto-Format)
+                                </span>
+                                {quickFormatPreview && (
+                                  <span className="font-mono text-[10px] text-[var(--accent-blue)]">
+                                    {quickFormatPreview.formattedName} (
+                                    {quickFormatPreview.formattedCode})
+                                  </span>
+                                )}
                               </div>
-                              <div className="flex items-center gap-1.5">
-                                <select
-                                  value={currentBlockId}
-                                  onChange={(e) =>
-                                    handleExcavatorBlockChange(excavator.id, e.target.value || null)
-                                  }
-                                  aria-label={`Select Block Mined / Area for ${excavator.name}`}
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_110px_auto]">
+                                <input
+                                  type="text"
+                                  value={quickBlockName}
+                                  onChange={(e) => setQuickBlockName(e.target.value)}
+                                  placeholder="Block / Bench (e.g. Brakfontein Pit Bench D)"
+                                  aria-label={`New block name for ${excavator.name}`}
                                   className={GOLD_FIELD_CLASS}
-                                >
-                                  <option value="">Select block / area...</option>
-                                  {availableBlocks.map((mb) => (
-                                    <option key={mb.id} value={mb.id}>
-                                      {mb.name} ({mb.code})
-                                    </option>
-                                  ))}
-                                </select>
+                                />
+                                <input
+                                  type="text"
+                                  value={quickBlockCode}
+                                  onChange={(e) => setQuickBlockCode(e.target.value)}
+                                  placeholder={quickFormatPreview?.formattedCode || 'Auto BLK-code'}
+                                  aria-label={`New block code for ${excavator.name}`}
+                                  className={`${GOLD_FIELD_CLASS} font-mono`}
+                                />
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    if (isQuickAddOpen) {
-                                      setQuickAddExcavatorId(null);
-                                    } else {
-                                      setQuickAddExcavatorId(excavator.id);
-                                      setQuickBlockName('');
-                                      setQuickBlockCode('');
-                                    }
-                                  }}
-                                  aria-label={`Quick add Block Mined / Area for ${excavator.name}`}
-                                  title="Quick add Block (auto-configures format & BLK code)"
-                                  data-testid={`quick-add-block-btn-${excavator.name}`}
-                                  className={QUICK_ADD_BTN_CLASS}
+                                  disabled={isSavingQuickBlock || !quickBlockName.trim()}
+                                  onClick={() => handleQuickAddBlockSubmit(excavator.id)}
+                                  aria-label={`Save quick block for ${excavator.name}`}
+                                  className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg bg-[var(--accent-blue)] px-3 py-1.5 font-semibold text-white text-xs shadow-2xs transition hover:opacity-90 disabled:opacity-40"
                                 >
-                                  {isQuickAddOpen ? (
-                                    <X className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                                  ) : (
-                                    <Plus className="h-3.5 w-3.5 text-accent-amber" />
-                                  )}
+                                  <Check className="h-3.5 w-3.5" />
+                                  Add
                                 </button>
                               </div>
                             </div>
                           )}
-
-                          <div className="space-y-1">
-                            <label className={FIELD_LABEL_CLASS}>
-                              {isRegularMachine
-                                ? `Activity (${currentMaterial})`
-                                : `Material (${currentMaterial})`}
-                            </label>
-                            <select
-                              value={currentSubCategory}
-                              onChange={(e) =>
-                                handleExcavatorMaterialSubCategoryChange(
-                                  excavator.id,
-                                  e.target.value || null
-                                )
-                              }
-                              aria-label={
-                                isRegularMachine
-                                  ? `Select ${currentMaterial} activity for ${excavator.name}`
-                                  : `Select ${currentMaterial} material sub-category for ${excavator.name}`
-                              }
-                              className={GOLD_FIELD_CLASS}
-                            >
-                              <option value="">
-                                Select {currentMaterial.toLowerCase()}{' '}
-                                {isRegularMachine ? 'activity...' : 'material...'}
-                              </option>
-                              {materialSubCategories.map((subCat) => (
-                                <option key={subCat} value={subCat}>
-                                  {subCat}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
                         </div>
-                      </m.div>
-
-                      {/* Inline Quick Add Block Drawer with Auto-Formatter */}
-                      {isQuickAddOpen && (
-                        <div
-                          data-testid={`quick-add-block-panel-${excavator.name}`}
-                          className="gold-steel-border gold-steel-border-slim space-y-2 rounded-lg border border-accent-amber/35 bg-[var(--bg-primary)] p-2.5 shadow-2xs"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1 font-semibold text-[11px] text-[var(--text-heading)]">
-                              <Sparkles className="h-3 w-3 text-accent-amber" />
-                              Quick Add Block (Auto-Format)
-                            </span>
-                            {quickFormatPreview && (
-                              <span className="font-mono text-[10px] text-[var(--accent-blue)]">
-                                {quickFormatPreview.formattedName} (
-                                {quickFormatPreview.formattedCode})
-                              </span>
-                            )}
-                          </div>
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_110px_auto]">
-                            <input
-                              type="text"
-                              value={quickBlockName}
-                              onChange={(e) => setQuickBlockName(e.target.value)}
-                              placeholder="Block / Bench (e.g. Brakfontein Pit Bench D)"
-                              aria-label={`New block name for ${excavator.name}`}
-                              className={GOLD_FIELD_CLASS}
-                            />
-                            <input
-                              type="text"
-                              value={quickBlockCode}
-                              onChange={(e) => setQuickBlockCode(e.target.value)}
-                              placeholder={quickFormatPreview?.formattedCode || 'Auto BLK-code'}
-                              aria-label={`New block code for ${excavator.name}`}
-                              className={`${GOLD_FIELD_CLASS} font-mono`}
-                            />
-                            <button
-                              type="button"
-                              disabled={isSavingQuickBlock || !quickBlockName.trim()}
-                              onClick={() => handleQuickAddBlockSubmit(excavator.id)}
-                              aria-label={`Save quick block for ${excavator.name}`}
-                              className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg bg-[var(--accent-blue)] px-3 py-1.5 font-semibold text-white text-xs shadow-2xs transition hover:opacity-90 disabled:opacity-40"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                              Add
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                      </ExcavatorCollapsibleSection>
 
                       {/* Steps 2 & 3: Operator, Start/Stop SMR & Shift Comment */}
                       <ExcavatorShiftTelemetryControls
@@ -1423,6 +1493,23 @@ export function ExcavatorActivityForm({
                 <p className="col-span-full text-[var(--text-muted)] text-xs">
                   No active excavators found. Please add excavators in Machine DB.
                 </p>
+              )}
+              {excavators.length > 0 && filteredOrderedExcavators.length === 0 && (
+                <div
+                  data-testid="empty-site-filter-state"
+                  className="col-span-full flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent-gold/40 bg-[var(--bg-secondary)]/50 p-3 text-xs"
+                >
+                  <span className="font-medium text-[var(--text-secondary)]">
+                    No excavators match the selected site filter(s).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearSiteFilters}
+                    className="cursor-pointer font-semibold text-[var(--accent-blue)] hover:underline"
+                  >
+                    Clear Filters
+                  </button>
+                </div>
               )}
             </div>
           </GlassCard>
