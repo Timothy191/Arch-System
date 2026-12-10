@@ -13,7 +13,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import '@testing-library/jest-dom';
 import type { ReactNode } from 'react';
 import { quickAddMineBlock, updateExcavatorAssignmentConfig } from '../hourly-loads/actions';
-import { saveExcavatorShiftTelemetry } from './actions';
+import { batchHydrateExcavatorShiftDrafts, saveExcavatorShiftTelemetry } from './actions';
 import { ExcavatorActivityForm } from './ExcavatorActivityForm';
 import { ExcavatorActivityTelemetryOverview } from './ExcavatorActivityTelemetryOverview';
 
@@ -83,8 +83,13 @@ jest.mock('../hourly-loads/actions', () => ({
 }));
 
 jest.mock('./actions', () => ({
+  batchHydrateExcavatorShiftDrafts: jest.fn().mockResolvedValue({
+    success: true,
+    hydratedCount: 1,
+  }),
   saveExcavatorShiftTelemetry: jest.fn().mockResolvedValue({
     success: true,
+    mode: 'draft',
     startSmr: 14500,
     stopSmr: 14510,
     hoursWorked: 10,
@@ -167,11 +172,11 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     expect(totalRow).toHaveTextContent('150 BCM');
   });
 
-  it('renders empty state row in the loads table when no machines are assigned', () => {
+  it('renders empty state action pills in the loads table when no machines are assigned', () => {
     render(<ExcavatorActivityForm {...mockProps} todayDumperLoads={[]} />);
 
     const tableContainer = screen.getByTestId('excavator-loads-table-EX-10');
-    expect(within(tableContainer).getByText('No machines assigned this shift')).toBeInTheDocument();
+    expect(within(tableContainer).getByTestId('assign-machine-btn-EX-10')).toBeInTheDocument();
     const totalRow = screen.getByTestId('excavator-loads-total-EX-10');
     expect(totalRow).toHaveTextContent('0');
     expect(totalRow).toHaveTextContent('0 BCM');
@@ -473,7 +478,7 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
       name: 'Select Operator for EX-10',
     });
     const commentInput = screen.getByLabelText('Shift comment for EX-10') as HTMLTextAreaElement;
-    const saveBtn = screen.getByLabelText('Save shift telemetry for EX-10');
+    const saveBtn = screen.getByLabelText('Finalize shift log for EX-10');
 
     expect(startInput.value).toBe('14500');
     expect(stopInput).toHaveAttribute('max', '14510');
@@ -592,5 +597,82 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     // Filter to Head Office (0 excavators) -> empty filter state
     fireEvent.click(within(otherGroup).getByRole('button', { name: /Head Office/i }));
     expect(screen.getByTestId('empty-site-filter-state')).toBeInTheDocument();
+  });
+
+  it('supports Reset to Prev Shift, Carried-Over Confirm, inline load tallying, multi-tab preservation, and Draft/Finalize', async () => {
+    const shiftTemplates = {
+      'ex-10|day': {
+        excavatorId: 'ex-10',
+        shiftType: 'day' as const,
+        hasPreviousTemplate: true,
+        siteId: 'site-1',
+        blockId: 'blk-1',
+        category: 'Waste' as const,
+        subCategory: '',
+        assignedTruckIds: ['dt-01'],
+        startSmr: 14500,
+        startSmrSource: 'previous_shift' as const,
+        previousShiftHandoverNote: 'Wet floor on bench 4B',
+        suggestedOperatorId: 'op-1',
+        recentOperatorIds: ['op-1'],
+      },
+    };
+
+    render(
+      <ExcavatorActivityForm
+        {...mockProps}
+        todayDumperLoads={[]}
+        shiftTemplates={shiftTemplates}
+        operators={[
+          {
+            id: 'op-1',
+            full_name: 'Thabo Mokoena',
+            employee_code: 'OP-EX-01',
+            role: 'operator',
+            job_title: 'Excavator Operator',
+          },
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('clone-prev-shift-setup-btn'));
+    await waitFor(() => {
+      expect(batchHydrateExcavatorShiftDrafts).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.getByTestId('carried-over-badge-EX-10')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('confirm-carried-over-EX-10'));
+    expect(screen.queryByTestId('carried-over-badge-EX-10')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('reset-prev-shift-EX-10'));
+    expect(screen.getByTestId('carried-over-badge-EX-10')).toBeInTheDocument();
+
+    const incBtn = screen.getByLabelText('Increase loads for DT-01 on EX-10');
+    fireEvent.click(incBtn);
+    fireEvent.click(incBtn);
+    expect(screen.getByTestId('excavator-loads-total-EX-10')).toHaveTextContent('2');
+    expect(screen.getByTestId('excavator-loads-total-EX-10')).toHaveTextContent('50 BCM');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Coal' }));
+    expect(screen.getByTestId('tab-active-dot-EX-10-Waste')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Waste' }));
+    expect(screen.getByTestId('excavator-loads-total-EX-10')).toHaveTextContent('2');
+
+    fireEvent.click(screen.getByRole('button', { name: /3\. Shift Comment/i }));
+    expect(screen.getByTestId('prev-shift-note-EX-10')).toHaveTextContent('Wet floor on bench 4B');
+    fireEvent.click(screen.getByRole('button', { name: '+ Hard Digging' }));
+    const commentBox = screen.getByLabelText('Shift comment for EX-10') as HTMLTextAreaElement;
+    expect(commentBox.value).toBe('Hard Digging');
+
+    fireEvent.click(screen.getByLabelText('Save draft for EX-10'));
+    await waitFor(() => {
+      expect(saveExcavatorShiftTelemetry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          excavatorId: 'ex-10',
+          mode: 'draft',
+          stopSmr: null,
+        })
+      );
+    });
   });
 });

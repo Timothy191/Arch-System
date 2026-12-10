@@ -30,8 +30,14 @@ import {
   type RawMachineOperationSmrRow,
   type RawShiftDelayRow,
 } from './excavator-shift-helpers';
+import {
+  buildExcavatorShiftTemplatesMap,
+  type HistoricalDumperAssignmentRow,
+  type HistoricalExcavatorActivityRow,
+} from './excavator-shift-hydration';
 
 const RECENT_SMR_OPS_LIMIT = 200;
+const RECENT_ACTIVITY_LIMIT = 250;
 
 export default async function ExcavatorActivityPage({
   params,
@@ -68,7 +74,7 @@ export default async function ExcavatorActivityPage({
     { data: activePersonnel },
     { data: sites },
     { data: mineBlocks },
-    { data: todayActivity },
+    { data: recentActivityRows },
     mineralRegistry,
     operationalTargets,
   ] = await Promise.all([
@@ -101,8 +107,10 @@ export default async function ExcavatorActivityPage({
       .select(
         '*, machine:machines(name), operator:operators(full_name), site:sites(name), block_mined:mine_blocks(name, code)'
       )
-      .eq('activity_date', today)
-      .order('created_at', { ascending: false }),
+      .lte('activity_date', today)
+      .order('activity_date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(RECENT_ACTIVITY_LIMIT),
     getMineralRegistry(),
     getOperationalTargets(),
   ]);
@@ -118,16 +126,22 @@ export default async function ExcavatorActivityPage({
     job_title: jobTitleByCode.get(op.employee_code.trim().toUpperCase()) ?? null,
   }));
 
+  const recentActivities = (recentActivityRows ?? []) as (NonNullable<
+    typeof recentActivityRows
+  >[number] &
+    HistoricalExcavatorActivityRow)[];
+  const todayActivity = recentActivities.filter((a) => a.activity_date === today);
+  const todayActivityIdSet = new Set(todayActivity.map((a) => a.id));
   const excavatorIds = (excavators ?? []).map((e) => e.id);
-  const activityIds = todayActivity?.map((a) => a.id) || [];
+  const recentActivityIds = recentActivities.map((a) => a.id).filter(Boolean);
 
   const [{ data: assignments }, { data: todayLoads }, machineOpsResult, delayResult] =
     await Promise.all([
-      activityIds.length > 0
+      recentActivityIds.length > 0
         ? supabase
             .from('excavator_dumper_assignments')
             .select('*, dumper:machines!dumper_machine_id(name, bin_factor, machine_type)')
-            .in('excavator_activity_id', activityIds)
+            .in('excavator_activity_id', recentActivityIds)
         : Promise.resolve({ data: [] }),
       supabase
         .from('hourly_loads')
@@ -157,13 +171,24 @@ export default async function ExcavatorActivityPage({
         : Promise.resolve({ data: [] as RawShiftDelayRow[] }),
     ]);
 
-  const todayAssignments = assignments || [];
+  const allAssignments = assignments || [];
+  const todayAssignments = allAssignments.filter((a) =>
+    todayActivityIdSet.has(a.excavator_activity_id)
+  );
   const machineOperations = (machineOpsResult.data ?? []) as RawMachineOperationSmrRow[];
   const initialShiftTelemetry = buildInitialShiftTelemetryMap({
     excavators: excavators || [],
     machineOperations,
     todayActivities: todayActivity || [],
     today,
+  });
+  const shiftTemplates = buildExcavatorShiftTemplatesMap({
+    excavators: excavators || [],
+    recentActivities,
+    recentAssignments: allAssignments as HistoricalDumperAssignmentRow[],
+    machineOperations,
+    today,
+    mineralRegistry,
   });
   const shiftDelayHours = buildShiftDelayHoursMap(
     (delayResult.data ?? []) as RawShiftDelayRow[],
@@ -233,6 +258,7 @@ export default async function ExcavatorActivityPage({
         todayActivities={todayActivity || []}
         todayAssignments={todayAssignments || []}
         initialShiftTelemetry={initialShiftTelemetry}
+        shiftTemplates={shiftTemplates}
         shiftDelayHours={shiftDelayHours}
         mineralRegistry={mineralRegistry}
         today={today}

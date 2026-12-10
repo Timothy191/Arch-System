@@ -17,7 +17,7 @@ import { Logo } from '@repo/ui/Logo';
 import { cn } from '@repo/ui/lib/utils';
 import { getCurrentShift } from '@repo/utils/client';
 import { LazyMotion, MotionConfig, m, useReducedMotion } from 'framer-motion';
-import { Check, Plus, Sparkles, X } from 'lucide-react';
+import { Check, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
   Fragment,
@@ -43,7 +43,7 @@ import {
   normalizeQuickBlockFormat,
   parseExcavatorMaterial,
 } from '../hourly-loads/loads-utils';
-import { saveExcavatorShiftTelemetry } from './actions';
+import { batchHydrateExcavatorShiftDrafts, saveExcavatorShiftTelemetry } from './actions';
 import { ExcavatorCollapsibleSection } from './ExcavatorCollapsibleSection';
 import { ExcavatorDropdown } from './ExcavatorDropdown';
 import { ExcavatorLoadsTable } from './ExcavatorLoadsTable';
@@ -68,7 +68,6 @@ import {
   REDUCED_MOTION_TRANSITION,
 } from './excavator-activity-styles';
 import {
-  buildExcavatorLoadTable,
   buildExcavatorShiftTelemetryKey,
   buildInitialShiftTelemetryMap,
   type ExcavatorShiftSmrDefaults,
@@ -77,6 +76,14 @@ import {
   UNASSIGNED_SITE_FILTER_ID,
   validateStopSmrCap,
 } from './excavator-shift-helpers';
+import {
+  buildCategoryLoadTable,
+  buildInitialCategorySubLedger,
+  computeCategoryLoadCounts,
+  createEmptyCategorySubLedger,
+  type ExcavatorCategorySubLedger,
+  type ExcavatorShiftTemplate,
+} from './excavator-shift-hydration';
 
 /** Async-loaded domMax features (layout / layoutId animations) for the material selector. */
 const loadMotionFeatures = () => import('framer-motion').then((mod) => mod.domMax);
@@ -143,6 +150,7 @@ interface ExcavatorActivityFormProps {
   todayActivities?: ExcavatorActivityConfig[];
   todayAssignments?: SavedDumperAssignment[];
   initialShiftTelemetry?: Record<string, ExcavatorShiftSmrDefaults>;
+  shiftTemplates?: Record<string, ExcavatorShiftTemplate>;
   /** Logged delay hours per `${excavatorId}|${shift}` (machine_operations_with_delays). */
   shiftDelayHours?: Record<string, number>;
   mineralRegistry?: {
@@ -226,20 +234,6 @@ function adjustPendingMutationCount(
   counts[adjustment.excavatorId] = Math.max(0, current + adjustment.delta);
 }
 
-function updateLoadsMaterial(
-  prev: HourlyLoadSegmentSummary[],
-  excavatorId: string,
-  shift: HourlyShift,
-  material: ExcavatorActivityMaterial
-): HourlyLoadSegmentSummary[] {
-  if (material !== 'Waste' && material !== 'Coal') return prev;
-  return prev.map((load) =>
-    load.excavator_id === excavatorId && load.shift_type === shift && !load.is_locked
-      ? { ...load, material_type: material }
-      : load
-  );
-}
-
 export function ExcavatorActivityForm({
   departmentId,
   excavators,
@@ -251,6 +245,7 @@ export function ExcavatorActivityForm({
   todayActivities = [],
   todayAssignments = [],
   initialShiftTelemetry = {},
+  shiftTemplates = {},
   shiftDelayHours = {},
   mineralRegistry,
   today,
@@ -590,6 +585,183 @@ export function ExcavatorActivityForm({
     }
   );
 
+  const [carriedOverUnverified, setCarriedOverUnverified] = useState<Record<string, boolean>>({});
+  const [finalizeErrors, setFinalizeErrors] = useState<Record<string, string | null>>({});
+  const [isBatchHydrating, setIsBatchHydrating] = useState(false);
+
+  const [subLedgers, setSubLedgers] = useState<Record<string, ExcavatorCategorySubLedger>>(() => {
+    const seeded: Record<string, ExcavatorCategorySubLedger> = {};
+    for (const exc of excavators) {
+      for (const sh of ['day', 'night'] as const) {
+        const key = buildExcavatorShiftTelemetryKey(exc.id, sh);
+        const act = resolveActivityForExcavator(exc.id, todayActivities, sh);
+        seeded[key] = buildInitialCategorySubLedger({
+          excavatorId: exc.id,
+          shift: sh,
+          activityId: act?.id ?? null,
+          loads: todayDumperLoads,
+          assignments: todayAssignments,
+          mineralRegistry,
+        });
+      }
+    }
+    return seeded;
+  });
+
+  const confirmCarriedOver = useCallback(
+    (excavatorId: string) => {
+      const key = buildExcavatorShiftTelemetryKey(excavatorId, selectedShift);
+      setCarriedOverUnverified((prev) => (prev[key] ? { ...prev, [key]: false } : prev));
+    },
+    [selectedShift]
+  );
+
+  const handleUpdateSubLedger = useCallback(
+    (
+      excavatorId: string,
+      material: ExcavatorActivityMaterial,
+      updater: (
+        entries: ExcavatorCategorySubLedger[ExcavatorActivityMaterial]
+      ) => ExcavatorCategorySubLedger[ExcavatorActivityMaterial]
+    ) => {
+      const key = buildExcavatorShiftTelemetryKey(excavatorId, selectedShift);
+      setSubLedgers((prev) => {
+        const current = prev[key] ?? createEmptyCategorySubLedger();
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            [material]: updater(current[material]),
+          },
+        };
+      });
+    },
+    [selectedShift]
+  );
+
+  const handleClonePreviousCircuit = useCallback(
+    (excavatorId: string, material: ExcavatorActivityMaterial) => {
+      const key = buildExcavatorShiftTelemetryKey(excavatorId, selectedShift);
+      const template = shiftTemplates[key];
+      if (!template || template.assignedTruckIds.length === 0) return;
+      handleUpdateSubLedger(excavatorId, material, (entries) => {
+        const existingIds = new Set(entries.map((e) => e.machineId));
+        const added = template.assignedTruckIds
+          .filter((id) => !existingIds.has(id))
+          .map((machineId) => ({ machineId, loads: 0 }));
+        return [...entries, ...added];
+      });
+    },
+    [selectedShift, shiftTemplates, handleUpdateSubLedger]
+  );
+
+  const handleResetToPrevShift = useCallback(
+    (excavatorId: string) => {
+      const key = buildExcavatorShiftTelemetryKey(excavatorId, selectedShift);
+      const template = shiftTemplates[key];
+      if (!template || !template.hasPreviousTemplate) return;
+
+      setExcavatorSites((prev) => ({ ...prev, [excavatorId]: template.siteId ?? '' }));
+      setExcavatorBlocks((prev) => ({ ...prev, [excavatorId]: template.blockId ?? '' }));
+      setExcavatorMaterials((prev) => ({ ...prev, [excavatorId]: template.category }));
+      setExcavatorMaterialSubCategories((prev) => ({
+        ...prev,
+        [excavatorId]: template.subCategory,
+      }));
+      setShiftDrafts((prev) => {
+        const current = prev[key] ?? buildDraftFromTelemetry(excavatorId, selectedShift);
+        return {
+          ...prev,
+          [key]: {
+            ...current,
+            startSmrInput:
+              template.startSmr != null ? String(template.startSmr) : current.startSmrInput,
+            startSmrSource: template.startSmrSource,
+            operatorId: template.suggestedOperatorId ?? current.operatorId,
+            isDirty: true,
+          },
+        };
+      });
+      if (template.assignedTruckIds.length > 0) {
+        handleUpdateSubLedger(excavatorId, template.category, (entries) => {
+          const existingIds = new Set(entries.map((e) => e.machineId));
+          const added = template.assignedTruckIds
+            .filter((id) => !existingIds.has(id))
+            .map((machineId) => ({ machineId, loads: 0 }));
+          return [...entries, ...added];
+        });
+      }
+      setCarriedOverUnverified((prev) => ({ ...prev, [key]: true }));
+      toast.success('Hydrated card from previous shift template.');
+    },
+    [selectedShift, shiftTemplates, buildDraftFromTelemetry, handleUpdateSubLedger]
+  );
+
+  const handleBatchClonePreviousShift = useCallback(async () => {
+    const candidates = excavators.filter((exc) => {
+      const key = buildExcavatorShiftTelemetryKey(exc.id, selectedShift);
+      const tpl = shiftTemplates[key];
+      const hasExisting = activitiesState.some(
+        (a) => a.machine_id === exc.id && a.shift_type === selectedShift
+      );
+      return Boolean(tpl?.hasPreviousTemplate) && !hasExisting;
+    });
+
+    if (candidates.length === 0) {
+      toast.info('No unlogged excavators with previous shift templates to clone.');
+      return;
+    }
+
+    setIsBatchHydrating(true);
+    try {
+      const draftsPayload = candidates.map((exc) => {
+        const key = buildExcavatorShiftTelemetryKey(exc.id, selectedShift);
+        const tpl = shiftTemplates[key]!;
+        const op = operators.find((o) => o.id === tpl.suggestedOperatorId);
+        return {
+          excavatorId: exc.id,
+          siteId: tpl.siteId,
+          blockMinedId: tpl.blockId,
+          materialType: formatExcavatorMaterial(tpl.category, tpl.subCategory || null),
+          operatorId: tpl.suggestedOperatorId,
+          operatorName: op?.full_name ?? null,
+          startSmr: tpl.startSmr,
+          assignedTruckIds: [...tpl.assignedTruckIds],
+        };
+      });
+
+      await batchHydrateExcavatorShiftDrafts({
+        departmentId,
+        loadDate: effectiveToday,
+        shiftType: selectedShift,
+        drafts: draftsPayload,
+      });
+
+      for (const exc of candidates) {
+        handleResetToPrevShift(exc.id);
+      }
+      toast.success(`Cloned previous shift setup for ${candidates.length} loading unit(s).`);
+      startTransition(() => {
+        router.refresh();
+      });
+    } catch (err) {
+      logError(err, { context: 'batch_hydrate_excavator_shift_drafts' });
+      toast.error(err instanceof Error ? err.message : 'Failed to clone previous shift setup.');
+    } finally {
+      setIsBatchHydrating(false);
+    }
+  }, [
+    excavators,
+    selectedShift,
+    shiftTemplates,
+    activitiesState,
+    operators,
+    departmentId,
+    effectiveToday,
+    handleResetToPrevShift,
+    router,
+  ]);
+
   const handleUpdateTelemetryDraft = useCallback(
     (
       excavatorId: string,
@@ -613,14 +785,16 @@ export function ExcavatorActivityForm({
   );
 
   const handleSaveShiftTelemetry = useCallback(
-    async (excavator: ExcavatorMachine) => {
+    async (excavator: ExcavatorMachine, mode: 'draft' | 'finalize' = 'finalize') => {
       const key = buildExcavatorShiftTelemetryKey(excavator.id, selectedShift);
       const draft = shiftDrafts[key] ?? buildDraftFromTelemetry(excavator.id, selectedShift);
       const parsedStart = draft.startSmrInput.trim() ? Number(draft.startSmrInput) : null;
       const parsedStop = draft.stopSmrInput.trim() ? Number(draft.stopSmrInput) : null;
 
       if (parsedStart !== null && parsedStop !== null && parsedStop < parsedStart) {
-        toast.error('Stop SMR must be greater than or equal to Start SMR.');
+        const msg = 'Stop SMR must be greater than or equal to Start SMR.';
+        setFinalizeErrors((prev) => ({ ...prev, [key]: msg }));
+        toast.error(msg);
         return;
       }
       const capError = validateStopSmrCap({
@@ -629,15 +803,44 @@ export function ExcavatorActivityForm({
         delayHours: shiftDelayHours[key] ?? 0,
       });
       if (capError) {
+        setFinalizeErrors((prev) => ({ ...prev, [key]: capError }));
         toast.error(capError);
         return;
       }
 
-      const selectedOp = operators.find((op) => op.id === draft.operatorId) ?? null;
       const currentSiteId = excavatorSites[excavator.id] || null;
+      if (mode === 'finalize') {
+        if (parsedStop === null || !draft.operatorId || !currentSiteId) {
+          const msg = 'Finalize requires Stop SMR, Operator, and Site / Location.';
+          setFinalizeErrors((prev) => ({ ...prev, [key]: msg }));
+          toast.error(msg);
+          return;
+        }
+      }
+      setFinalizeErrors((prev) => ({ ...prev, [key]: null }));
+
+      const selectedOp = operators.find((op) => op.id === draft.operatorId) ?? null;
       const currentBlockId = excavatorBlocks[excavator.id] || null;
       const currentMat = excavatorMaterials[excavator.id] ?? 'Waste';
       const currentSub = excavatorMaterialSubCategories[excavator.id] ?? null;
+
+      const dumperById = new Map(dumpers.map((d) => [d.id, d]));
+      const ledger = subLedgers[key] ?? createEmptyCategorySubLedger();
+      const dumperAssignments = (
+        Object.entries(ledger) as Array<
+          [ExcavatorActivityMaterial, readonly { machineId: string; loads: number }[]]
+        >
+      ).flatMap(([matType, entries]) =>
+        entries.map((entry) => {
+          const binFactor = dumperById.get(entry.machineId)?.bin_factor ?? null;
+          return {
+            dumperMachineId: entry.machineId,
+            materialType: matType,
+            totalLoads: entry.loads,
+            totalBcm: binFactor !== null ? Math.round(entry.loads * binFactor * 100) / 100 : null,
+          };
+        })
+      );
 
       setShiftDrafts((prev) => ({
         ...prev,
@@ -650,6 +853,7 @@ export function ExcavatorActivityForm({
           excavatorId: excavator.id,
           loadDate: effectiveToday,
           shiftType: selectedShift,
+          mode,
           startSmr: parsedStart,
           stopSmr: parsedStop,
           operatorId: draft.operatorId || null,
@@ -658,6 +862,7 @@ export function ExcavatorActivityForm({
           siteId: currentSiteId,
           blockMinedId: currentBlockId,
           materialType: formatExcavatorMaterial(currentMat, currentSub),
+          dumperAssignments,
         });
 
         setShiftDrafts((prev) => ({
@@ -672,9 +877,14 @@ export function ExcavatorActivityForm({
             isDirty: false,
             isSaving: false,
             lastSavedAt: new Date().toISOString(),
+            status: mode === 'finalize' ? 'finalized' : 'draft',
           },
         }));
-        toast.success(`Saved shift SMR, operator, and comment for ${excavator.name}.`);
+        toast.success(
+          mode === 'finalize'
+            ? `Finalized shift log for ${excavator.name}.`
+            : `Saved draft for ${excavator.name}.`
+        );
         startTransition(() => {
           router.refresh();
         });
@@ -693,6 +903,8 @@ export function ExcavatorActivityForm({
       shiftDelayHours,
       buildDraftFromTelemetry,
       operators,
+      dumpers,
+      subLedgers,
       excavatorSites,
       excavatorBlocks,
       excavatorMaterials,
@@ -850,9 +1062,6 @@ export function ExcavatorActivityForm({
         upsertOptimisticActivity(prev, excavatorId, selectedShift, {
           material_type: snapshot.formattedMaterial,
         })
-      );
-      setLoadsState((prev) =>
-        updateLoadsMaterial(prev, excavatorId, selectedShift, snapshot.material)
       );
     },
     [selectedShift, upsertOptimisticActivity]
@@ -1132,7 +1341,17 @@ export function ExcavatorActivityForm({
                   and moves it to the end of the log.
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isBatchHydrating}
+                  onClick={handleBatchClonePreviousShift}
+                  data-testid="clone-prev-shift-setup-btn"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-accent-gold/60 bg-white px-3 py-1 font-semibold text-[var(--text-heading)] text-xs shadow-2xs transition hover:border-accent-gold hover:bg-accent-gold/10 disabled:opacity-45"
+                >
+                  <RotateCcw className="h-3 w-3 text-accent-amber" aria-hidden="true" />
+                  <span>{isBatchHydrating ? 'Cloning...' : 'Clone Previous Shift Setup'}</span>
+                </button>
                 <span className="font-semibold text-[var(--text-heading)] text-xs">Shift:</span>
                 <div className="flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-secondary)] p-0.5">
                   <button
@@ -1186,19 +1405,16 @@ export function ExcavatorActivityForm({
                     )
                   : localMineBlocks;
 
-                const actForExcavator = resolveActivityForExcavator(
-                  excavator.id,
-                  activitiesState,
-                  selectedShift
-                );
-                const loadTable = buildExcavatorLoadTable({
-                  excavatorId: excavator.id,
-                  shift: selectedShift,
-                  activityId: actForExcavator?.id ?? null,
-                  loads: loadsState,
-                  assignments: todayAssignments,
-                  dumpers,
-                });
+                const shiftKey = buildExcavatorShiftTelemetryKey(excavator.id, selectedShift);
+                const template = shiftTemplates[shiftKey];
+                const isCarriedOverUnverified = Boolean(carriedOverUnverified[shiftKey]);
+                const ledger = subLedgers[shiftKey] ?? createEmptyCategorySubLedger();
+                const categoryLoadCounts = computeCategoryLoadCounts(ledger);
+                const loadTable = buildCategoryLoadTable(ledger[currentMaterial] ?? [], dumpers);
+                const previousCircuitTrucks = (template?.assignedTruckIds ?? []).map((id) => ({
+                  id,
+                  name: dumpers.find((d) => d.id === id)?.name ?? id,
+                }));
 
                 const isRegularMachine = isRegularMachineExcavatorActivity(currentMaterial);
                 const isQuickAddOpen = quickAddExcavatorId === excavator.id;
@@ -1232,7 +1448,14 @@ export function ExcavatorActivityForm({
                   currentSubCategory || currentMaterial,
                 ]
                   .filter(Boolean)
-                  .join(' · ');
+                  .join(' › ');
+
+                const currentDraft =
+                  shiftDrafts[shiftKey] ?? buildDraftFromTelemetry(excavator.id, selectedShift);
+                const isFinalizeReady =
+                  Boolean(currentDraft.stopSmrInput.trim()) &&
+                  Boolean(currentDraft.operatorId) &&
+                  Boolean(currentSiteId);
 
                 const showRegularDivider = firstRegularExcavatorId === excavator.id;
 
@@ -1248,16 +1471,60 @@ export function ExcavatorActivityForm({
                     <div
                       data-testid={`excavator-activity-card-${excavator.name}`}
                       data-material={currentMaterial}
+                      onKeyDown={(e) => {
+                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSaveShiftTelemetry(
+                            excavator,
+                            isFinalizeReady ? 'finalize' : 'draft'
+                          );
+                        }
+                      }}
                       className={EXCAVATOR_CARD_CLASS}
                     >
                       <span aria-hidden="true" className={CARD_TOP_HIGHLIGHT_CLASS} />
                       {/* Header: Excavator Name (with Gold Arch Logo + Golden Separator) + Active Machines Subtitle + Material Toggle */}
                       <div className="flex flex-wrap items-center justify-between gap-2 border-[var(--border-default)]/60 border-b pb-2.5">
                         <div className="flex min-w-0 flex-col">
-                          <span className="inline-flex items-center gap-1.5 font-bold text-[var(--text-heading)] text-base tracking-tight">
-                            <Logo variant="gold" className="h-4 w-4 shrink-0" />
-                            <span>{excavator.name}</span>
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1.5 font-bold text-[var(--text-heading)] text-base tracking-tight">
+                              <Logo variant="gold" className="h-4 w-4 shrink-0" />
+                              <span>{excavator.name}</span>
+                            </span>
+                            {template?.hasPreviousTemplate && (
+                              <button
+                                type="button"
+                                onClick={() => handleResetToPrevShift(excavator.id)}
+                                data-testid={`reset-prev-shift-${excavator.name}`}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-accent-gold/55 bg-white px-2 py-0.5 font-semibold text-[10px] text-[var(--text-heading)] transition hover:bg-accent-gold/10"
+                              >
+                                <RotateCcw
+                                  className="h-2.5 w-2.5 text-accent-amber"
+                                  aria-hidden="true"
+                                />
+                                <span>Reset to Prev Shift</span>
+                              </button>
+                            )}
+                          </div>
+                          {isCarriedOverUnverified && (
+                            <div
+                              data-testid={`carried-over-badge-${excavator.name}`}
+                              className="mt-1 flex flex-wrap items-center gap-1"
+                            >
+                              <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-semibold text-[10px] text-amber-900">
+                                Carried from Prev Shift • Verify
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => confirmCarriedOver(excavator.id)}
+                                data-testid={`confirm-carried-over-${excavator.name}`}
+                                className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-semibold text-[10px] text-emerald-800 transition hover:bg-emerald-100"
+                              >
+                                <Check className="h-2.5 w-2.5" aria-hidden="true" />
+                                <span>Confirm</span>
+                              </button>
+                            </div>
+                          )}
                           <div
                             data-testid={`excavator-machine-id-separator-${excavator.name}`}
                             aria-hidden="true"
@@ -1312,7 +1579,19 @@ export function ExcavatorActivityForm({
                                     }
                                   />
                                 )}
-                                <span className="relative z-10">{matOption}</span>
+                                <span className="relative z-10 inline-flex items-center gap-1">
+                                  <span>{matOption}</span>
+                                  {categoryLoadCounts[matOption] > 0 && (
+                                    <span
+                                      data-testid={`tab-active-dot-${excavator.name}-${matOption}`}
+                                      aria-hidden="true"
+                                      className={cn(
+                                        'h-1.5 w-1.5 rounded-full',
+                                        isSelected ? 'bg-white' : 'bg-accent-amber'
+                                      )}
+                                    />
+                                  )}
+                                </span>
                               </button>
                             );
                           })}
@@ -1320,7 +1599,34 @@ export function ExcavatorActivityForm({
                       </div>
 
                       {!isRegularMachine && (
-                        <ExcavatorLoadsTable excavatorName={excavator.name} table={loadTable} />
+                        <ExcavatorLoadsTable
+                          excavatorName={excavator.name}
+                          table={loadTable}
+                          availableDumpers={dumpers}
+                          previousCircuitTrucks={previousCircuitTrucks}
+                          onClonePreviousCircuit={() =>
+                            handleClonePreviousCircuit(excavator.id, currentMaterial)
+                          }
+                          onAssignMachine={(machineId) =>
+                            handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
+                              entries.some((e) => e.machineId === machineId)
+                                ? entries
+                                : [...entries, { machineId, loads: 0 }]
+                            )
+                          }
+                          onUpdateTruckLoads={(machineId, nextLoads) =>
+                            handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
+                              entries.map((e) =>
+                                e.machineId === machineId ? { ...e, loads: nextLoads } : e
+                              )
+                            )
+                          }
+                          onRemoveTruck={(machineId) =>
+                            handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
+                              entries.filter((e) => e.machineId !== machineId)
+                            )
+                          }
+                        />
                       )}
 
                       {/* Step 1: Site, Block Mined / Area (+ Quick Add) & Material Sub-Category */}
@@ -1333,7 +1639,7 @@ export function ExcavatorActivityForm({
                       >
                         <div className="space-y-2.5">
                           <div
-                            className={`grid grid-cols-1 gap-2.5 ${isRegularMachine ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}
+                            className={`grid grid-cols-1 gap-2.5 ${isRegularMachine ? '' : 'sm:grid-cols-2'}`}
                           >
                             <div className="space-y-1">
                               <label className={FIELD_LABEL_CLASS}>Site / Location</label>
@@ -1342,9 +1648,10 @@ export function ExcavatorActivityForm({
                                 value={currentSiteId}
                                 options={siteOptions}
                                 placeholder="No Site"
-                                onChange={(val) =>
-                                  handleExcavatorSiteChange(excavator.id, val || null)
-                                }
+                                onChange={(val) => {
+                                  confirmCarriedOver(excavator.id);
+                                  handleExcavatorSiteChange(excavator.id, val || null);
+                                }}
                                 testId={`site-dropdown-${excavator.name}`}
                               />
                             </div>
@@ -1360,9 +1667,10 @@ export function ExcavatorActivityForm({
                                     value={currentBlockId}
                                     options={blockOptions}
                                     placeholder="Select block / area..."
-                                    onChange={(val) =>
-                                      handleExcavatorBlockChange(excavator.id, val || null)
-                                    }
+                                    onChange={(val) => {
+                                      confirmCarriedOver(excavator.id);
+                                      handleExcavatorBlockChange(excavator.id, val || null);
+                                    }}
                                     testId={`block-dropdown-${excavator.name}`}
                                   />
                                   <button
@@ -1390,31 +1698,29 @@ export function ExcavatorActivityForm({
                                 </div>
                               </div>
                             )}
+                          </div>
 
-                            <div className="space-y-1">
-                              <label className={FIELD_LABEL_CLASS}>
-                                {isRegularMachine
-                                  ? `Activity (${currentMaterial})`
-                                  : `Material (${currentMaterial})`}
-                              </label>
-                              <ExcavatorDropdown
-                                ariaLabel={
-                                  isRegularMachine
-                                    ? `Select ${currentMaterial} activity for ${excavator.name}`
-                                    : `Select ${currentMaterial} material sub-category for ${excavator.name}`
-                                }
-                                value={currentSubCategory}
-                                options={subCategoryOptions}
-                                placeholder={subCategoryPlaceholder}
-                                onChange={(val) =>
-                                  handleExcavatorMaterialSubCategoryChange(
-                                    excavator.id,
-                                    val || null
-                                  )
-                                }
-                                testId={`material-subcategory-dropdown-${excavator.name}`}
-                              />
-                            </div>
+                          <div className="space-y-1">
+                            <label className={FIELD_LABEL_CLASS}>
+                              {isRegularMachine
+                                ? `Activity (${currentMaterial})`
+                                : `Material (${currentMaterial})`}
+                            </label>
+                            <ExcavatorDropdown
+                              ariaLabel={
+                                isRegularMachine
+                                  ? `Select ${currentMaterial} activity for ${excavator.name}`
+                                  : `Select ${currentMaterial} material sub-category for ${excavator.name}`
+                              }
+                              value={currentSubCategory}
+                              options={subCategoryOptions}
+                              placeholder={subCategoryPlaceholder}
+                              onChange={(val) => {
+                                confirmCarriedOver(excavator.id);
+                                handleExcavatorMaterialSubCategoryChange(excavator.id, val || null);
+                              }}
+                              testId={`material-subcategory-dropdown-${excavator.name}`}
+                            />
                           </div>
 
                           {/* Inline Quick Add Block Drawer with Auto-Formatter */}
@@ -1472,18 +1778,14 @@ export function ExcavatorActivityForm({
                       <ExcavatorShiftTelemetryControls
                         excavatorName={excavator.name}
                         operators={operators}
-                        delayHours={
-                          shiftDelayHours[
-                            buildExcavatorShiftTelemetryKey(excavator.id, selectedShift)
-                          ] ?? 0
-                        }
-                        draft={
-                          shiftDrafts[
-                            buildExcavatorShiftTelemetryKey(excavator.id, selectedShift)
-                          ] ?? buildDraftFromTelemetry(excavator.id, selectedShift)
-                        }
+                        suggestedOperatorIds={template?.recentOperatorIds ?? []}
+                        previousShiftHandoverNote={template?.previousShiftHandoverNote ?? null}
+                        finalizeValidationError={finalizeErrors[shiftKey] ?? null}
+                        delayHours={shiftDelayHours[shiftKey] ?? 0}
+                        draft={currentDraft}
                         onUpdateDraft={(patch) => handleUpdateTelemetryDraft(excavator.id, patch)}
-                        onSave={() => handleSaveShiftTelemetry(excavator)}
+                        onSaveDraft={() => handleSaveShiftTelemetry(excavator, 'draft')}
+                        onFinalize={() => handleSaveShiftTelemetry(excavator, 'finalize')}
                       />
                     </div>
                   </Fragment>

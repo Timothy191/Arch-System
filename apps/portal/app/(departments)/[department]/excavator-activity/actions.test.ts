@@ -16,7 +16,7 @@ import { cacheInvalidateTags } from '@repo/redis/cache';
 import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createServiceRoleClient } from '@repo/supabase/service-role';
 import { revalidatePath } from 'next/cache';
-import { saveExcavatorShiftTelemetry } from './actions';
+import { batchHydrateExcavatorShiftDrafts, saveExcavatorShiftTelemetry } from './actions';
 
 jest.mock('@repo/redis/cache', () => ({
   cacheInvalidateTags: jest.fn(async () => undefined),
@@ -45,7 +45,7 @@ const SITE_ID = 'd290f1ee-6c54-4b01-90e6-d701748f0854';
 
 function makeQuery(result: { data: unknown; error?: unknown } = { data: [], error: null }) {
   const chain: Record<string, jest.Mock | ((r: (v: unknown) => unknown) => Promise<unknown>)> = {};
-  for (const method of ['select', 'update', 'insert', 'eq', 'order']) {
+  for (const method of ['select', 'update', 'insert', 'delete', 'eq', 'order', 'single']) {
     chain[method] = jest.fn(() => chain);
   }
   chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(result).then(resolve);
@@ -152,6 +152,7 @@ describe('excavator-activity saveExcavatorShiftTelemetry action', () => {
 
     expect(res).toEqual({
       success: true,
+      mode: 'draft',
       startSmr: 14500.5,
       stopSmr: 14511.25,
       hoursWorked: 10.75,
@@ -312,5 +313,80 @@ describe('excavator-activity saveExcavatorShiftTelemetry action', () => {
         comment: null,
       })
     ).rejects.toThrow('Stop SMR cannot exceed 1209.5 (Start SMR + 12 h − 2.5 h delay).');
+  });
+
+  it('rejects finalize mode when Stop SMR, Operator, or Site is missing', async () => {
+    (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
+      user: { id: 'user-1' },
+      employee: {
+        id: 'emp-1',
+        role: 'supervisor',
+        department_id: DEPT_ID,
+        accessible_departments: ['control-room'],
+      },
+    });
+
+    await expect(
+      saveExcavatorShiftTelemetry({
+        departmentId: DEPT_ID,
+        excavatorId: EXCAVATOR_ID,
+        loadDate: '2026-11-24',
+        shiftType: 'day',
+        mode: 'finalize',
+        startSmr: 1200,
+        stopSmr: null,
+        operatorId: OPERATOR_ID,
+        operatorName: 'Thabo Mokoena',
+        comment: null,
+        siteId: SITE_ID,
+      })
+    ).rejects.toThrow('Finalize requires Stop SMR, Operator, and Site / Location.');
+  });
+
+  it('batchHydrateExcavatorShiftDrafts inserts activity, operation, and 0-load circuit assignments', async () => {
+    (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
+      user: { id: 'user-1' },
+      employee: {
+        id: 'emp-1',
+        role: 'supervisor',
+        department_id: DEPT_ID,
+        accessible_departments: ['control-room'],
+      },
+    });
+
+    const actInsertChain = makeQuery({ data: { id: 'act-new-1' }, error: null });
+    const opInsertChain = makeQuery({ data: null, error: null });
+    const assignInsertChain = makeQuery({ data: null, error: null });
+
+    (createServiceRoleClient as jest.Mock).mockReturnValue({
+      from: jest.fn((table: string) => {
+        if (table === 'excavator_activity') return actInsertChain;
+        if (table === 'machine_operations') return opInsertChain;
+        if (table === 'excavator_dumper_assignments') return assignInsertChain;
+        return makeQuery();
+      }),
+    });
+
+    const DUMPER_ID = 'd290f1ee-6c54-4b01-90e6-d701748f0860';
+    const res = await batchHydrateExcavatorShiftDrafts({
+      departmentId: DEPT_ID,
+      loadDate: '2026-11-24',
+      shiftType: 'day',
+      drafts: [
+        {
+          excavatorId: EXCAVATOR_ID,
+          siteId: SITE_ID,
+          blockMinedId: null,
+          materialType: 'Waste',
+          operatorId: OPERATOR_ID,
+          operatorName: 'Thabo Mokoena',
+          startSmr: 14500,
+          assignedTruckIds: [DUMPER_ID],
+        },
+      ],
+    });
+
+    expect(res).toEqual({ success: true, hydratedCount: 1 });
+    expect(cacheInvalidateTags).toHaveBeenCalled();
   });
 });

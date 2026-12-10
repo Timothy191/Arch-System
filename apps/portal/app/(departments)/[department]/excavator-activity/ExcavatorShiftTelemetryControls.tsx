@@ -16,13 +16,16 @@ import { ExcavatorCollapsibleSection } from './ExcavatorCollapsibleSection';
 import { ExcavatorDropdown } from './ExcavatorDropdown';
 import { FIELD_LABEL_CLASS, GOLD_FIELD_CLASS } from './excavator-activity-styles';
 import {
-  computeMaxStopSmr,
   filterExcavatorOperators,
   normalizeDelayHours,
   START_SMR_SOURCE_LABELS,
   type StartSmrSource,
-  validateStopSmrCap,
 } from './excavator-shift-helpers';
+import {
+  appendShiftCommentTag,
+  computeLiveSmrTelemetry,
+  SHIFT_COMMENT_QUICK_TAGS,
+} from './excavator-shift-hydration';
 
 export interface ExcavatorOperatorOption {
   readonly id: string;
@@ -41,11 +44,15 @@ export interface ExcavatorShiftTelemetryDraft {
   readonly isDirty: boolean;
   readonly isSaving: boolean;
   readonly lastSavedAt?: string | null;
+  readonly status?: 'draft' | 'finalized';
 }
 
 interface ExcavatorShiftTelemetryControlsProps {
   readonly excavatorName: string;
   readonly operators: readonly ExcavatorOperatorOption[];
+  readonly suggestedOperatorIds?: readonly string[];
+  readonly previousShiftHandoverNote?: string | null;
+  readonly finalizeValidationError?: string | null;
   readonly draft: ExcavatorShiftTelemetryDraft;
   /** Delay hours logged against this excavator's shift (machine_operations_with_delays). */
   readonly delayHours?: number;
@@ -57,23 +64,23 @@ interface ExcavatorShiftTelemetryControlsProps {
       >
     >
   ) => void;
-  readonly onSave: () => void;
+  readonly onSave?: () => void;
+  readonly onSaveDraft?: () => void;
+  readonly onFinalize?: () => void;
 }
 
-const SAVE_BUTTON_CLASS =
-  'inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--accent-blue)] px-3 py-1.5 font-semibold text-white text-xs shadow-2xs transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45';
+const DRAFT_BUTTON_CLASS =
+  'inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-accent-gold/60 bg-white px-3 py-1.5 font-semibold text-[var(--text-heading)] text-xs shadow-2xs transition hover:border-accent-gold hover:bg-accent-gold/10 disabled:cursor-not-allowed disabled:opacity-45';
+const FINALIZE_BUTTON_CLASS =
+  'inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[var(--accent-blue)] px-3.5 py-1.5 font-semibold text-white text-xs shadow-2xs transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45';
 const HOURS_BADGE_CLASS =
   'inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono font-semibold text-[10px] text-emerald-700';
 const SOURCE_BADGE_CLASS =
   'rounded-full border border-accent-gold/50 bg-white px-2 py-0.5 font-semibold text-[10px] text-amber-800';
 const CAP_HINT_CLASS =
-  'flex items-center gap-1 font-medium text-[10px] text-[var(--text-secondary)]';
-
-function parseSmrInput(value: string): number | null {
-  if (!value.trim()) return null;
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : Number.NaN;
-}
+  'flex flex-wrap items-center gap-x-2 gap-y-0.5 font-medium text-[10px] text-[var(--text-secondary)]';
+const CHIP_CLASS =
+  'cursor-pointer rounded-full border border-accent-gold/50 bg-white px-2 py-0.5 font-semibold text-[10px] text-[var(--text-heading)] transition hover:border-accent-gold hover:bg-accent-gold/15';
 
 export function computeShiftHoursSummary(
   startSmrInput: string,
@@ -84,48 +91,54 @@ export function computeShiftHoursSummary(
   readonly hoursLabel: string | null;
   readonly error: string | null;
 } {
-  const startVal = parseSmrInput(startSmrInput);
-  const stopVal = parseSmrInput(stopSmrInput);
-  if (startVal === null || stopVal === null) {
-    return { isValid: true, hoursLabel: null, error: null };
-  }
-  if (Number.isNaN(startVal) || Number.isNaN(stopVal) || startVal < 0 || stopVal < 0) {
-    return { isValid: false, hoursLabel: null, error: 'Enter valid non-negative SMR values.' };
-  }
-  if (stopVal < startVal) {
-    return { isValid: false, hoursLabel: null, error: 'Stop SMR cannot be lower than Start SMR.' };
-  }
-  const capError = validateStopSmrCap({ startSmr: startVal, stopSmr: stopVal, delayHours });
-  if (capError) {
-    return { isValid: false, hoursLabel: null, error: capError };
-  }
+  const telemetry = computeLiveSmrTelemetry(startSmrInput, stopSmrInput, delayHours);
   return {
-    isValid: true,
-    hoursLabel: `${(stopVal - startVal).toFixed(1)} hrs`,
-    error: null,
+    isValid: telemetry.isValid,
+    hoursLabel:
+      telemetry.isValid && telemetry.engineDeltaHours !== null
+        ? `${telemetry.engineDeltaHours.toFixed(1)} hrs`
+        : null,
+    error: telemetry.error,
   };
 }
 
 export function ExcavatorShiftTelemetryControls({
   excavatorName,
   operators,
+  suggestedOperatorIds = [],
+  previousShiftHandoverNote = null,
+  finalizeValidationError = null,
   draft,
   delayHours = 0,
   onUpdateDraft,
   onSave,
+  onSaveDraft,
+  onFinalize,
 }: ExcavatorShiftTelemetryControlsProps) {
-  const smrStatus = computeShiftHoursSummary(draft.startSmrInput, draft.stopSmrInput, delayHours);
-  const sourceLabel = START_SMR_SOURCE_LABELS[draft.startSmrSource];
-  const parsedStart = parseSmrInput(draft.startSmrInput);
-  const maxStopSmr =
-    parsedStart !== null && !Number.isNaN(parsedStart)
-      ? computeMaxStopSmr(parsedStart, delayHours)
+  const telemetry = computeLiveSmrTelemetry(draft.startSmrInput, draft.stopSmrInput, delayHours);
+  const hoursLabel =
+    telemetry.isValid && telemetry.engineDeltaHours !== null
+      ? `${telemetry.engineDeltaHours.toFixed(1)} hrs`
       : null;
+  const sourceLabel = START_SMR_SOURCE_LABELS[draft.startSmrSource];
   const normalizedDelay = normalizeDelayHours(delayHours);
+
   const excavatorOperators = useMemo(
     () => filterExcavatorOperators(operators, draft.operatorId),
     [operators, draft.operatorId]
   );
+
+  const pinnedOperatorOptions = useMemo(() => {
+    const byId = new Map(excavatorOperators.map((op) => [op.id, op]));
+    return suggestedOperatorIds
+      .map((id) => byId.get(id))
+      .filter((op): op is ExcavatorOperatorOption => Boolean(op))
+      .map((op) => ({
+        value: op.id,
+        label: `${op.full_name} (${op.employee_code})`,
+      }));
+  }, [excavatorOperators, suggestedOperatorIds]);
+
   const operatorOptions = useMemo(
     () => [
       { value: '', label: 'Select excavator operator...' },
@@ -136,22 +149,25 @@ export function ExcavatorShiftTelemetryControls({
     ],
     [excavatorOperators]
   );
+
   const selectedOperator = excavatorOperators.find((op) => op.id === draft.operatorId);
   const step2Summary = [
     selectedOperator?.full_name ?? 'No operator',
-    smrStatus.hoursLabel ?? `Start: ${sourceLabel}`,
+    hoursLabel ?? `Start: ${sourceLabel}`,
   ].join(' · ');
   const step3Summary = draft.comment.trim()
     ? draft.comment.trim()
     : draft.isDirty
-      ? 'Unsaved SMR / operator edits'
-      : 'Shift telemetry ready';
+      ? 'Unsaved draft edits'
+      : draft.status === 'finalized'
+        ? 'Shift log finalized'
+        : 'Shift telemetry ready';
   const errorId = `smr-error-${excavatorName}`;
 
-  const step2Badge = smrStatus.hoursLabel ? (
+  const step2Badge = hoursLabel ? (
     <span data-testid={`shift-hours-badge-${excavatorName}`} className={HOURS_BADGE_CLASS}>
       <Clock className="h-3 w-3" aria-hidden="true" />
-      {smrStatus.hoursLabel}
+      {hoursLabel}
     </span>
   ) : (
     <span className={SOURCE_BADGE_CLASS}>Start: {sourceLabel}</span>
@@ -161,9 +177,12 @@ export function ExcavatorShiftTelemetryControls({
     draft.lastSavedAt && !draft.isDirty ? (
       <span className="inline-flex items-center gap-1 font-semibold text-[10px] text-emerald-700">
         <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-        Saved
+        {draft.status === 'finalized' ? 'Finalized' : 'Draft Saved'}
       </span>
     ) : null;
+
+  const handleDraftAction = onSaveDraft ?? onSave;
+  const handleFinalizeAction = onFinalize ?? onSave;
 
   return (
     <div className="space-y-2.5">
@@ -187,6 +206,9 @@ export function ExcavatorShiftTelemetryControls({
               ariaLabel={`Select Operator for ${excavatorName}`}
               value={draft.operatorId}
               options={operatorOptions}
+              pinnedOptions={pinnedOperatorOptions}
+              pinnedHeading="Suggested / Recent (t-2)"
+              optionsHeading="All Operators"
               placeholder="Select excavator operator..."
               onChange={(val) => onUpdateDraft({ operatorId: val })}
               testId={`operator-dropdown-${excavatorName}`}
@@ -219,35 +241,46 @@ export function ExcavatorShiftTelemetryControls({
                 id={`stop-smr-${excavatorName}`}
                 type="number"
                 step="0.1"
-                min={parsedStart !== null && !Number.isNaN(parsedStart) ? parsedStart : 0}
-                max={maxStopSmr ?? undefined}
+                min={telemetry.startVal !== null ? telemetry.startVal : 0}
+                max={telemetry.maxStopSmr ?? undefined}
                 value={draft.stopSmrInput}
                 onChange={(e) => onUpdateDraft({ stopSmrInput: e.target.value })}
                 placeholder="Enter Stop SMR"
                 aria-label={`Stop SMR for ${excavatorName}`}
-                aria-invalid={smrStatus.error ? true : undefined}
-                aria-describedby={smrStatus.error ? errorId : undefined}
+                aria-invalid={telemetry.error ? true : undefined}
+                aria-describedby={telemetry.error ? errorId : undefined}
                 className={`${GOLD_FIELD_CLASS} font-mono`}
               />
             </div>
           </div>
 
-          <p data-testid={`smr-cap-hint-${excavatorName}`} className={CAP_HINT_CLASS}>
-            <Timer className="h-3 w-3 text-accent-gold" aria-hidden="true" />
-            {maxStopSmr !== null
-              ? `Max Stop SMR ${maxStopSmr} (12 h − ${normalizedDelay} h delay)`
-              : `Shift cap: 12 h − ${normalizedDelay} h delay`}
-          </p>
+          <div data-testid={`smr-cap-hint-${excavatorName}`} className={CAP_HINT_CLASS}>
+            <span className="inline-flex items-center gap-1">
+              <Timer className="h-3 w-3 text-accent-gold" aria-hidden="true" />
+              {telemetry.maxStopSmr !== null
+                ? `Max Stop SMR ${telemetry.maxStopSmr} (12 h − ${normalizedDelay} h delay)`
+                : `Shift cap: 12 h − ${normalizedDelay} h delay`}
+            </span>
+            {telemetry.engineDeltaHours !== null && telemetry.isValid && (
+              <span
+                data-testid={`smr-live-delta-${excavatorName}`}
+                className="font-mono font-semibold text-emerald-700"
+              >
+                Engine Delta: {telemetry.engineDeltaHours.toFixed(1)} hrs · Unaccounted:{' '}
+                {(telemetry.unaccountedHours ?? 0).toFixed(1)} hrs
+              </span>
+            )}
+          </div>
 
-          {smrStatus.error && (
-            <p id={errorId} role="alert" className="font-semibold text-[11px] text-red-700">
-              {smrStatus.error}
+          {telemetry.error && (
+            <p id={errorId} role="alert" className="font-semibold text-[11px] text-amber-800">
+              {telemetry.error}
             </p>
           )}
         </div>
       </ExcavatorCollapsibleSection>
 
-      {/* Step 3: Shift Comment & Save Action */}
+      {/* Step 3: Shift Comment & Draft / Finalize Actions */}
       <ExcavatorCollapsibleSection
         id={`section-shift-comment-${excavatorName}`}
         title="3. Shift Comment"
@@ -258,6 +291,31 @@ export function ExcavatorShiftTelemetryControls({
         testId={`collapsible-shift-comment-${excavatorName}`}
       >
         <div className="space-y-2.5">
+          {previousShiftHandoverNote && (
+            <div
+              data-testid={`prev-shift-note-${excavatorName}`}
+              className="rounded-lg border border-accent-gold/40 bg-amber-50/70 px-2.5 py-1.5 text-[11px] text-amber-950"
+            >
+              <span className="font-bold">Prev Shift Note:</span> &ldquo;{previousShiftHandoverNote}
+              &rdquo;
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-1">
+            {SHIFT_COMMENT_QUICK_TAGS.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() =>
+                  onUpdateDraft({ comment: appendShiftCommentTag(draft.comment, tag) })
+                }
+                className={CHIP_CLASS}
+              >
+                + {tag}
+              </button>
+            ))}
+          </div>
+
           <textarea
             id={`comment-${excavatorName}`}
             rows={2}
@@ -269,20 +327,42 @@ export function ExcavatorShiftTelemetryControls({
             className={`${GOLD_FIELD_CLASS} resize-none`}
           />
 
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <span className="font-medium text-[11px] text-[var(--text-secondary)]">
-              {draft.isDirty ? 'Unsaved SMR / operator edits' : 'Shift telemetry ready'}
+          {finalizeValidationError && (
+            <p role="alert" className="font-semibold text-[11px] text-red-700">
+              {finalizeValidationError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <span className="font-medium text-[10px] text-[var(--text-secondary)]">
+              Ctrl/Cmd+Enter to save
             </span>
-            <button
-              type="button"
-              disabled={draft.isSaving || !smrStatus.isValid}
-              onClick={onSave}
-              aria-label={`Save shift telemetry for ${excavatorName}`}
-              className={SAVE_BUTTON_CLASS}
-            >
-              <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              {draft.isSaving ? 'Saving...' : 'Save Shift Log'}
-            </button>
+            <div className="flex items-center gap-1.5">
+              {handleDraftAction && (
+                <button
+                  type="button"
+                  disabled={draft.isSaving}
+                  onClick={handleDraftAction}
+                  aria-label={`Save draft for ${excavatorName}`}
+                  className={DRAFT_BUTTON_CLASS}
+                >
+                  <Save className="h-3 w-3" aria-hidden="true" />
+                  <span>Save Draft</span>
+                </button>
+              )}
+              {handleFinalizeAction && (
+                <button
+                  type="button"
+                  disabled={draft.isSaving || !telemetry.isValid}
+                  onClick={handleFinalizeAction}
+                  aria-label={`Finalize shift log for ${excavatorName}`}
+                  className={FINALIZE_BUTTON_CLASS}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{draft.isSaving ? 'Saving...' : 'Finalize Shift Log'}</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </ExcavatorCollapsibleSection>

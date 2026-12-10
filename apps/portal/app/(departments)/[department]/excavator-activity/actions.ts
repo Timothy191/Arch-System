@@ -42,12 +42,20 @@ const excavatorTelemetryLimiter = new RateLimiter({
   keyPrefix: 'ratelimit:excavator_telemetry:',
 });
 
+const dumperAssignmentPatchSchema = z.object({
+  dumperMachineId: z.string().uuid('Invalid dumper machine ID'),
+  materialType: z.enum(['Waste', 'Coal', 'Plant', 'Other']),
+  totalLoads: z.number().int().min(0).max(500),
+  totalBcm: z.number().min(0).nullable(),
+});
+
 const saveExcavatorShiftTelemetrySchema = z
   .object({
     departmentId: z.string().uuid('Invalid department ID'),
     excavatorId: z.string().uuid('Invalid excavator ID'),
     loadDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid shift date format'),
     shiftType: z.enum(['day', 'night']),
+    mode: z.enum(['draft', 'finalize']).optional().default('draft'),
     startSmr: z.number().min(0, 'Start SMR cannot be negative').max(MAX_SMR_HOURS).nullable(),
     stopSmr: z.number().min(0, 'Stop SMR cannot be negative').max(MAX_SMR_HOURS).nullable(),
     operatorId: z.string().uuid('Invalid operator ID').nullable(),
@@ -56,7 +64,17 @@ const saveExcavatorShiftTelemetrySchema = z
     siteId: z.string().uuid('Invalid site ID').nullable().optional(),
     blockMinedId: z.string().uuid('Invalid block ID').nullable().optional(),
     materialType: z.string().trim().max(120).nullable().optional(),
+    dumperAssignments: z.array(dumperAssignmentPatchSchema).optional(),
   })
+  .refine(
+    (payload) =>
+      payload.mode !== 'finalize' ||
+      (payload.stopSmr !== null && payload.operatorId !== null && Boolean(payload.siteId)),
+    {
+      message: 'Finalize requires Stop SMR, Operator, and Site / Location.',
+      path: ['stopSmr'],
+    }
+  )
   .refine(
     (payload) =>
       payload.startSmr === null || payload.stopSmr === null || payload.stopSmr >= payload.startSmr,
@@ -78,10 +96,11 @@ const saveExcavatorShiftTelemetrySchema = z
     }
   );
 
-export type ExcavatorShiftTelemetryInput = z.infer<typeof saveExcavatorShiftTelemetrySchema>;
+export type ExcavatorShiftTelemetryInput = z.input<typeof saveExcavatorShiftTelemetrySchema>;
 
 export interface ExcavatorShiftTelemetryResult {
   readonly success: true;
+  readonly mode: 'draft' | 'finalize';
   readonly startSmr: number | null;
   readonly stopSmr: number | null;
   readonly hoursWorked: number | null;
@@ -118,7 +137,7 @@ function assertExcavatorTelemetryAccess(
 
 async function fetchExistingShiftRows(
   serviceClient: ReturnType<typeof createServiceRoleClient>,
-  data: ExcavatorShiftTelemetryInput
+  data: z.infer<typeof saveExcavatorShiftTelemetrySchema>
 ) {
   const [{ data: existingActivities }, { data: existingOperations }] = await Promise.all([
     serviceClient
@@ -166,7 +185,7 @@ async function assertDelayAwareSmrCap(
 }
 
 function buildActivityUpdatePatch(
-  data: ExcavatorShiftTelemetryInput,
+  data: z.infer<typeof saveExcavatorShiftTelemetrySchema>,
   normalizedComment: string | null
 ): Record<string, unknown> {
   const patch: Record<string, unknown> = {
@@ -177,13 +196,16 @@ function buildActivityUpdatePatch(
   if (data.siteId !== undefined) patch.site_id = data.siteId;
   if (data.blockMinedId !== undefined) patch.block_mined_id = data.blockMinedId;
   if (data.materialType) patch.material_type = data.materialType;
+  if (data.dumperAssignments) {
+    patch.loads = data.dumperAssignments.reduce((sum, a) => sum + a.totalLoads, 0);
+  }
   return patch;
 }
 
 function buildActivityMutation(
   serviceClient: ReturnType<typeof createServiceRoleClient>,
   existingActivityId: string | null,
-  data: ExcavatorShiftTelemetryInput,
+  data: z.infer<typeof saveExcavatorShiftTelemetrySchema>,
   normalizedComment: string | null
 ) {
   if (existingActivityId) {
@@ -193,25 +215,32 @@ function buildActivityMutation(
       .eq('id', existingActivityId)
       .eq('department_id', data.departmentId);
   }
-  return serviceClient.from('excavator_activity').insert({
-    department_id: data.departmentId,
-    machine_id: data.excavatorId,
-    activity_date: data.loadDate,
-    shift_type: data.shiftType,
-    site_id: data.siteId ?? null,
-    block_mined_id: data.blockMinedId ?? null,
-    material_type: data.materialType ?? 'Waste',
-    operator_id: data.operatorId,
-    notes: normalizedComment,
-    passes: 0,
-    loads: 0,
-  });
+  const totalLoads = data.dumperAssignments
+    ? data.dumperAssignments.reduce((sum, a) => sum + a.totalLoads, 0)
+    : 0;
+  return serviceClient
+    .from('excavator_activity')
+    .insert({
+      department_id: data.departmentId,
+      machine_id: data.excavatorId,
+      activity_date: data.loadDate,
+      shift_type: data.shiftType,
+      site_id: data.siteId ?? null,
+      block_mined_id: data.blockMinedId ?? null,
+      material_type: data.materialType ?? 'Waste',
+      operator_id: data.operatorId,
+      notes: normalizedComment,
+      passes: 0,
+      loads: totalLoads,
+    })
+    .select('id')
+    .single();
 }
 
 function buildOperationMutation(
   serviceClient: ReturnType<typeof createServiceRoleClient>,
   existingOperationId: string | null,
-  data: ExcavatorShiftTelemetryInput
+  data: z.infer<typeof saveExcavatorShiftTelemetrySchema>
 ) {
   if (existingOperationId) {
     return serviceClient
@@ -264,6 +293,38 @@ function computeHoursWorked(startSmr: number | null, stopSmr: number | null): nu
   return Number((stopSmr - startSmr).toFixed(2));
 }
 
+async function syncDumperAssignments(
+  serviceClient: ReturnType<typeof createServiceRoleClient>,
+  activityId: string | null,
+  dumperAssignments: z.infer<typeof saveExcavatorShiftTelemetrySchema>['dumperAssignments']
+): Promise<void> {
+  if (!dumperAssignments || !activityId) return;
+  await serviceClient
+    .from('excavator_dumper_assignments')
+    .delete()
+    .eq('excavator_activity_id', activityId);
+  if (dumperAssignments.length === 0) return;
+
+  const { error } = await serviceClient.from('excavator_dumper_assignments').insert(
+    dumperAssignments.map((row) => ({
+      excavator_activity_id: activityId,
+      dumper_machine_id: row.dumperMachineId,
+      material_type: row.materialType,
+      total_loads: row.totalLoads,
+      total_bcm: row.totalBcm,
+    }))
+  );
+  if (error) throw error;
+}
+
+function resolveActivityId(existingActivityId: string | null, actData: unknown): string | null {
+  if (existingActivityId) return existingActivityId;
+  if (actData && typeof actData === 'object' && 'id' in actData) {
+    return String((actData as { id: string }).id);
+  }
+  return null;
+}
+
 /**
  * Persists excavator Start/Stop SMR (into `machine_operations`), assigned Operator,
  * and shift Comment (into `excavator_activity`) for the active shift.
@@ -304,12 +365,16 @@ export async function saveExcavatorShiftTelemetry(
   if (actRes.error) throw actRes.error;
   if (opRes.error) throw opRes.error;
 
+  const resolvedActivityId = resolveActivityId(existingActivityId, actRes.data);
+  await syncDumperAssignments(serviceClient, resolvedActivityId, data.dumperAssignments);
+
   logger.info({
     event: 'excavator_shift_telemetry_saved',
     actorId: actorKey,
     excavatorId: data.excavatorId,
     loadDate: data.loadDate,
     shiftType: data.shiftType,
+    mode: data.mode,
     startSmr: data.startSmr,
     stopSmr: data.stopSmr,
   });
@@ -318,11 +383,143 @@ export async function saveExcavatorShiftTelemetry(
 
   return {
     success: true,
+    mode: data.mode,
     startSmr: data.startSmr,
     stopSmr: data.stopSmr,
     hoursWorked,
     operatorId: data.operatorId,
     operatorName: data.operatorName,
     comment: normalizedComment,
+  };
+}
+
+const batchHydrateDraftItemSchema = z.object({
+  excavatorId: z.string().uuid('Invalid excavator ID'),
+  siteId: z.string().uuid('Invalid site ID').nullable(),
+  blockMinedId: z.string().uuid('Invalid block ID').nullable(),
+  materialType: z.string().trim().max(120).nullable(),
+  operatorId: z.string().uuid('Invalid operator ID').nullable(),
+  operatorName: z.string().trim().max(120).nullable(),
+  startSmr: z.number().min(0).max(MAX_SMR_HOURS).nullable(),
+  assignedTruckIds: z.array(z.string().uuid()).default([]),
+});
+
+const batchHydrateExcavatorShiftDraftsSchema = z.object({
+  departmentId: z.string().uuid('Invalid department ID'),
+  loadDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid shift date format'),
+  shiftType: z.enum(['day', 'night']),
+  drafts: z.array(batchHydrateDraftItemSchema).min(1).max(50),
+});
+
+export type BatchHydrateExcavatorShiftDraftsInput = z.input<
+  typeof batchHydrateExcavatorShiftDraftsSchema
+>;
+
+async function insertHydratedTruckAssignments(
+  serviceClient: ReturnType<typeof createServiceRoleClient>,
+  activityId: string | undefined,
+  materialType: string | null,
+  assignedTruckIds: readonly string[]
+): Promise<void> {
+  if (!activityId || assignedTruckIds.length === 0) return;
+  const baseCategory = (materialType ?? 'Waste').split(':')[0]?.trim() || 'Waste';
+  const { error } = await serviceClient.from('excavator_dumper_assignments').insert(
+    assignedTruckIds.map((dumperMachineId) => ({
+      excavator_activity_id: activityId,
+      dumper_machine_id: dumperMachineId,
+      material_type: baseCategory,
+      total_loads: 0,
+      total_bcm: null,
+    }))
+  );
+  if (error) throw error;
+}
+
+async function hydrateSingleShiftDraft(
+  serviceClient: ReturnType<typeof createServiceRoleClient>,
+  data: z.infer<typeof batchHydrateExcavatorShiftDraftsSchema>,
+  item: z.infer<typeof batchHydrateDraftItemSchema>
+): Promise<void> {
+  const { data: insertedAct, error: actErr } = await serviceClient
+    .from('excavator_activity')
+    .insert({
+      department_id: data.departmentId,
+      machine_id: item.excavatorId,
+      activity_date: data.loadDate,
+      shift_type: data.shiftType,
+      site_id: item.siteId,
+      block_mined_id: item.blockMinedId,
+      material_type: item.materialType ?? 'Waste',
+      operator_id: item.operatorId,
+      passes: 0,
+      loads: 0,
+    })
+    .select('id')
+    .single();
+
+  if (actErr) throw actErr;
+
+  if (item.startSmr !== null || item.operatorId !== null) {
+    const { error: opErr } = await serviceClient.from('machine_operations').insert({
+      department_id: data.departmentId,
+      machine_id: item.excavatorId,
+      shift_date: data.loadDate,
+      shift_type: data.shiftType,
+      start_time: SHIFT_START_TIME_BY_TYPE[data.shiftType],
+      start_smu: item.startSmr,
+      end_smu: null,
+      operator_id: item.operatorId,
+      operator_name: item.operatorName,
+      site_id: item.siteId,
+      operational_status: 'ACTIVE',
+    });
+    if (opErr) throw opErr;
+  }
+
+  await insertHydratedTruckAssignments(
+    serviceClient,
+    insertedAct?.id,
+    item.materialType,
+    item.assignedTruckIds
+  );
+}
+
+export async function batchHydrateExcavatorShiftDrafts(
+  rawInput: BatchHydrateExcavatorShiftDraftsInput
+): Promise<{ readonly success: true; readonly hydratedCount: number }> {
+  const principal = await getAuthenticatedEmployee();
+  const actorKey = assertExcavatorTelemetryAccess(principal, rawInput.departmentId);
+
+  const parsed = batchHydrateExcavatorShiftDraftsSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid batch hydration payload');
+  }
+
+  const { allowed } = await excavatorTelemetryLimiter.check(actorKey);
+  if (!allowed) {
+    throw new RateLimitError('Too many excavator telemetry updates. Please wait a moment.');
+  }
+
+  const data = parsed.data;
+  const serviceClient = createServiceRoleClient();
+
+  for (const item of data.drafts) {
+    await hydrateSingleShiftDraft(serviceClient, data, item);
+  }
+
+  logger.info({
+    event: 'excavator_shift_batch_hydrated',
+    actorId: actorKey,
+    departmentId: data.departmentId,
+    loadDate: data.loadDate,
+    shiftType: data.shiftType,
+    hydratedCount: data.drafts.length,
+  });
+
+  await invalidateExcavatorTelemetryCaches(data.departmentId);
+
+  return {
+    success: true,
+    hydratedCount: data.drafts.length,
   };
 }
