@@ -46,6 +46,25 @@ interface ShiftHistoryItem {
   closed_at: string;
 }
 
+function mergeMachinesWithOperations(
+  machinesData: Array<{ id: string; name: string; machine_type: string }> | null,
+  opsData: Array<{ machine_id: string; hours_worked: number | null }> | null
+): MachineWithOp[] {
+  const opsMap = new Map<string, number | null>();
+  const hasEntrySet = new Set<string>();
+  for (const op of opsData ?? []) {
+    opsMap.set(op.machine_id, op.hours_worked);
+    hasEntrySet.add(op.machine_id);
+  }
+  return (machinesData ?? []).map((m) => ({
+    id: m.id,
+    name: m.name,
+    machine_type: m.machine_type,
+    hours_worked: opsMap.get(m.id) ?? null,
+    has_entry: hasEntrySet.has(m.id),
+  }));
+}
+
 export function ShiftCoverageClient({
   departmentId,
   departmentSlug,
@@ -78,32 +97,15 @@ export function ShiftCoverageClient({
           supabase
             .from('machine_operations')
             .select('machine_id, hours_worked')
-            .eq('department_id', departmentId)
             .eq('shift_date', date)
             .eq('shift_type', shiftType),
         ]);
 
         if (cancelled) return;
+        const firstErr = machinesRes.error ?? opsRes.error;
+        if (firstErr) throw firstErr;
 
-        if (machinesRes.error) throw machinesRes.error;
-        if (opsRes.error) throw opsRes.error;
-
-        const opsMap = new Map<string, number | null>();
-        const hasEntryMap = new Map<string, boolean>();
-        for (const op of opsRes.data || []) {
-          opsMap.set(op.machine_id, op.hours_worked);
-          hasEntryMap.set(op.machine_id, true);
-        }
-
-        const machinesWithOps: MachineWithOp[] = (machinesRes.data || []).map((m) => ({
-          id: m.id,
-          name: m.name,
-          machine_type: m.machine_type,
-          hours_worked: opsMap.get(m.id) ?? null,
-          has_entry: hasEntryMap.has(m.id),
-        }));
-
-        setMachines(machinesWithOps);
+        setMachines(mergeMachinesWithOperations(machinesRes.data, opsRes.data));
 
         const { data: statusData } = await supabase
           .from('shift_status')
@@ -115,9 +117,8 @@ export function ShiftCoverageClient({
 
         setIsClosed(statusData?.status === 'closed');
       } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load data');
-        }
+        const errMsg = err instanceof Error ? err.message : 'Failed to load data';
+        if (!cancelled) setError(errMsg);
       } finally {
         if (!cancelled) setLoading(false);
       }

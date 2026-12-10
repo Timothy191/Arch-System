@@ -87,17 +87,13 @@ jest.mock('~/lib/dept-context', () => ({
         if (table === 'dozer_rolls') {
           return {
             select: jest.fn().mockReturnThis(),
-            eq: jest.fn().mockReturnValue({
-              eq: jest.fn(async () => ({ data: mockRolls })),
-            }),
+            eq: jest.fn(async () => ({ data: mockRolls })),
           };
         }
         return {
           select: jest.fn().mockReturnThis(),
           eq: jest.fn().mockReturnValue({
-            eq: jest.fn().mockReturnValue({
-              in: jest.fn(async () => ({ data: mockOps })),
-            }),
+            in: jest.fn(async () => ({ data: mockOps })),
           }),
         };
       }),

@@ -97,6 +97,37 @@ const DOZER_BCM_PER_HOUR = 250;
 const MEETING_TARGET_THRESHOLD_PCT = 90;
 const STANDARD_SHIFT_HOURS = 12;
 const MINUTES_PER_HOUR = 60;
+const POSTGREST_PAGE_SIZE = 1000;
+const MAX_PAGINATED_PAGES = 10;
+
+async function fetchAllPostgrestPages<T>(
+  buildQuery: () => {
+    range?: (
+      from: number,
+      to: number
+    ) => PromiseLike<{ data: T[] | null; error?: { message?: string } | null }>;
+  } & PromiseLike<{ data: T[] | null; error?: { message?: string } | null }>
+): Promise<{ data: T[] | null; error: { message?: string } | null }> {
+  const firstQuery = buildQuery();
+  if (typeof firstQuery.range !== 'function') {
+    const res = await firstQuery;
+    return { data: res.data ?? null, error: res.error ?? null };
+  }
+  const allRows: T[] = [];
+  for (let page = 0; page < MAX_PAGINATED_PAGES; page += 1) {
+    const from = page * POSTGREST_PAGE_SIZE;
+    const to = from + POSTGREST_PAGE_SIZE - 1;
+    const q = page === 0 ? firstQuery : buildQuery();
+    const res = await q.range!(from, to);
+    if (res.error) {
+      return { data: allRows.length > 0 ? allRows : null, error: res.error };
+    }
+    const batch = res.data ?? [];
+    allRows.push(...batch);
+    if (batch.length < POSTGREST_PAGE_SIZE) break;
+  }
+  return { data: allRows, error: null };
+}
 
 const targetsSaveLimiter = new RateLimiter({
   store: new MemoryStore(),
@@ -237,14 +268,24 @@ async function assertProductionTargetWriteAccess(
   return { ...principal, employee: principal.employee };
 }
 
-/**
- * Shared SSoT query so ANY department (Production, Control Room, Drilling, Hub)
- * can pull the monthly Coal & Waste target and current actual progress.
- */
-async function getMonthlyProductionTarget(monthStr?: string): Promise<MonthlyProductionTarget> {
-  const supabase = await createServerSupabaseClient();
-  const targetMonth = monthStr || new Date().toISOString().slice(0, 7);
+function mapMonthlyTargetRow(
+  row: Record<string, unknown>,
+  targetMonth: string
+): MonthlyProductionTarget {
+  return {
+    target_month: String(row.target_month || targetMonth),
+    coal_target_tonnes: parseFiniteNonNegativeOrFallback(row.coal_target_tonnes, 125000),
+    waste_target_tonnes: parseFiniteNonNegativeOrFallback(row.waste_target_tonnes, 350000),
+    bcm_target: parseFiniteNonNegativeOrFallback(row.bcm_target, 160000),
+    notes: (row.notes as string | null) ?? null,
+    updated_at: (row.updated_at as string | null) ?? null,
+  };
+}
 
+async function fetchMonthlyTargetFromTable(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  targetMonth: string
+): Promise<MonthlyProductionTarget | null> {
   try {
     const { data } = await supabase
       .from('production_monthly_targets' as never)
@@ -254,21 +295,23 @@ async function getMonthlyProductionTarget(monthStr?: string): Promise<MonthlyPro
       .eq('target_month', targetMonth)
       .maybeSingle();
 
-    if (data) {
-      const row = data as Record<string, unknown>;
-      return {
-        target_month: String(row.target_month || targetMonth),
-        coal_target_tonnes: parseFiniteNonNegativeOrFallback(row.coal_target_tonnes, 125000),
-        waste_target_tonnes: parseFiniteNonNegativeOrFallback(row.waste_target_tonnes, 350000),
-        bcm_target: parseFiniteNonNegativeOrFallback(row.bcm_target, 160000),
-        notes: (row.notes as string | null) ?? null,
-        updated_at: (row.updated_at as string | null) ?? null,
-      };
-    }
+    return data ? mapMonthlyTargetRow(data as Record<string, unknown>, targetMonth) : null;
   } catch {
     // Fallback to default target when migration 189 is pending on remote DB
+    return null;
   }
+}
 
+interface AdminOperationalMonthlyConfig {
+  coalTonnesTarget?: number;
+  wasteTonnesTarget?: number;
+  volumeBcmTarget?: number;
+}
+
+async function fetchMonthlyTargetFromAdminTemplates(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  targetMonth: string
+): Promise<MonthlyProductionTarget | null> {
   try {
     const { data: adminTargetsRow } = await supabase
       .from('report_templates')
@@ -276,31 +319,28 @@ async function getMonthlyProductionTarget(monthStr?: string): Promise<MonthlyPro
       .eq('report_type', 'operational_targets')
       .is('deleted_at', null)
       .maybeSingle();
-    if (adminTargetsRow?.config && typeof adminTargetsRow.config === 'object') {
-      const monthly = (
-        adminTargetsRow.config as {
-          monthly?: {
-            coalTonnesTarget?: number;
-            wasteTonnesTarget?: number;
-            volumeBcmTarget?: number;
-          };
-        }
-      ).monthly;
-      if (monthly) {
-        return {
-          target_month: targetMonth,
-          coal_target_tonnes: parseFiniteNonNegativeOrFallback(monthly.coalTonnesTarget, 125000),
-          waste_target_tonnes: parseFiniteNonNegativeOrFallback(monthly.wasteTonnesTarget, 350000),
-          bcm_target: parseFiniteNonNegativeOrFallback(monthly.volumeBcmTarget, 160000),
-          notes: `${targetMonth} Target (from Admin Operational Targets)`,
-          updated_at: null,
-        };
-      }
-    }
+
+    const config = adminTargetsRow?.config;
+    if (!config || typeof config !== 'object') return null;
+
+    const monthly = (config as { monthly?: AdminOperationalMonthlyConfig }).monthly;
+    if (!monthly) return null;
+
+    return {
+      target_month: targetMonth,
+      coal_target_tonnes: parseFiniteNonNegativeOrFallback(monthly.coalTonnesTarget, 125000),
+      waste_target_tonnes: parseFiniteNonNegativeOrFallback(monthly.wasteTonnesTarget, 350000),
+      bcm_target: parseFiniteNonNegativeOrFallback(monthly.volumeBcmTarget, 160000),
+      notes: `${targetMonth} Target (from Admin Operational Targets)`,
+      updated_at: null,
+    };
   } catch {
     // Fall back to static monthly defaults when report_templates is unavailable
+    return null;
   }
+}
 
+function buildFallbackMonthlyTarget(targetMonth: string): MonthlyProductionTarget {
   const fallback = DEFAULT_MONTHLY_TARGETS[targetMonth] ?? {
     coal: 125000,
     waste: 350000,
@@ -316,6 +356,23 @@ async function getMonthlyProductionTarget(monthStr?: string): Promise<MonthlyPro
     notes: fallback.notes,
     updated_at: null,
   };
+}
+
+/**
+ * Shared SSoT query so ANY department (Production, Control Room, Drilling, Hub)
+ * can pull the monthly Coal & Waste target and current actual progress.
+ */
+async function getMonthlyProductionTarget(monthStr?: string): Promise<MonthlyProductionTarget> {
+  const supabase = await createServerSupabaseClient();
+  const targetMonth = monthStr || new Date().toISOString().slice(0, 7);
+
+  const direct = await fetchMonthlyTargetFromTable(supabase, targetMonth);
+  if (direct) return direct;
+
+  const fromAdmin = await fetchMonthlyTargetFromAdminTemplates(supabase, targetMonth);
+  if (fromAdmin) return fromAdmin;
+
+  return buildFallbackMonthlyTarget(targetMonth);
 }
 
 /**
@@ -405,6 +462,58 @@ export async function upsertMonthlyProductionTarget(input: {
   };
 }
 
+interface AdminOperationalTargetsConfig {
+  shift?: ProductionPlatformTargets['shift'] & { volumeBcmTarget?: number };
+  daily?: ProductionPlatformTargets['daily'] & { volumeBcmTarget?: number };
+  monthly?: ProductionPlatformTargets['monthly'] & { volumeBcmTarget?: number };
+}
+
+function parsePersistedPlatformTargets(
+  row: { config?: unknown; updated_at?: string | null } | null | undefined
+): ProductionPlatformTargets | null {
+  const config = row?.config;
+  if (!config || typeof config !== 'object') return null;
+
+  const parsed = productionPlatformTargetsSchema.safeParse(config);
+  if (!parsed.success) return null;
+
+  return {
+    ...parsed.data,
+    notes: parsed.data.notes ?? null,
+    updatedAt: parsed.data.updatedAt ?? row?.updated_at ?? null,
+  };
+}
+
+function derivePlatformTargetsFromAdminConfig(
+  row: { config?: unknown; updated_at?: string | null } | null | undefined
+): ProductionPlatformTargets | null {
+  const config = row?.config;
+  if (!config || typeof config !== 'object') return null;
+
+  const cfg = config as AdminOperationalTargetsConfig;
+  if (!cfg.shift || !cfg.daily || !cfg.monthly) return null;
+
+  const weeklyDays = 7;
+  const dailyVolumeBcmTarget = cfg.daily.volumeBcmTarget ?? cfg.daily.pitBcmTarget;
+  const dailyRolloverTargetBcm = cfg.daily.rolloverTargetBcm ?? 1300;
+
+  return {
+    shift: { ...cfg.shift },
+    daily: { ...cfg.daily },
+    weekly: {
+      loadsTarget: cfg.daily.loadsTarget * weeklyDays,
+      coalTonnesTarget: cfg.daily.coalTonnesTarget * weeklyDays,
+      wasteTonnesTarget: cfg.daily.wasteTonnesTarget * weeklyDays,
+      pitBcmTarget: dailyVolumeBcmTarget * weeklyDays,
+      rolloverTargetBcm: dailyRolloverTargetBcm * weeklyDays,
+      smrHoursTarget: cfg.daily.smrHoursTarget * weeklyDays,
+    },
+    monthly: { ...cfg.monthly },
+    notes: 'Derived from Admin Operational Targets',
+    updatedAt: row?.updated_at ?? null,
+  };
+}
+
 /**
  * Reads Production Platform Targets (Shift, Daily, Weekly, Monthly) from `report_templates`.
  */
@@ -418,16 +527,8 @@ export async function getProductionPlatformTargets(): Promise<ProductionPlatform
       .is('deleted_at', null)
       .maybeSingle();
 
-    if (data?.config && typeof data.config === 'object') {
-      const parsed = productionPlatformTargetsSchema.safeParse(data.config);
-      if (parsed.success) {
-        return {
-          ...parsed.data,
-          notes: parsed.data.notes ?? null,
-          updatedAt: parsed.data.updatedAt ?? data.updated_at ?? null,
-        };
-      }
-    }
+    const persisted = parsePersistedPlatformTargets(data);
+    if (persisted) return persisted;
 
     const { data: adminTargetsRow } = await supabase
       .from('report_templates')
@@ -435,34 +536,9 @@ export async function getProductionPlatformTargets(): Promise<ProductionPlatform
       .eq('report_type', 'operational_targets')
       .is('deleted_at', null)
       .maybeSingle();
-    if (adminTargetsRow?.config && typeof adminTargetsRow.config === 'object') {
-      const cfg = adminTargetsRow.config as {
-        shift?: ProductionPlatformTargets['shift'] & { volumeBcmTarget?: number };
-        daily?: ProductionPlatformTargets['daily'] & { volumeBcmTarget?: number };
-        monthly?: ProductionPlatformTargets['monthly'] & { volumeBcmTarget?: number };
-      };
-      if (cfg.shift && cfg.daily && cfg.monthly) {
-        const weeklyDays = 7;
-        const dailyVolumeBcmTarget =
-          (cfg.daily as { volumeBcmTarget?: number }).volumeBcmTarget ?? cfg.daily.pitBcmTarget;
-        const dailyRolloverTargetBcm = cfg.daily.rolloverTargetBcm ?? 1300;
-        return {
-          shift: { ...cfg.shift },
-          daily: { ...cfg.daily },
-          weekly: {
-            loadsTarget: cfg.daily.loadsTarget * weeklyDays,
-            coalTonnesTarget: cfg.daily.coalTonnesTarget * weeklyDays,
-            wasteTonnesTarget: cfg.daily.wasteTonnesTarget * weeklyDays,
-            pitBcmTarget: dailyVolumeBcmTarget * weeklyDays,
-            rolloverTargetBcm: dailyRolloverTargetBcm * weeklyDays,
-            smrHoursTarget: cfg.daily.smrHoursTarget * weeklyDays,
-          },
-          monthly: { ...cfg.monthly },
-          notes: 'Derived from Admin Operational Targets',
-          updatedAt: adminTargetsRow.updated_at ?? null,
-        };
-      }
-    }
+
+    const derived = derivePlatformTargetsFromAdminConfig(adminTargetsRow);
+    if (derived) return derived;
   } catch {
     // Fallback to structured industrial defaults when table/row is absent
   }
@@ -595,6 +671,594 @@ export async function saveProductionPlatformTargets(
   return { success: true as const, targets: normalizedTargets };
 }
 
+type ServerSupabaseClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
+type MaterialClass = 'coal' | 'waste' | 'other';
+
+interface MutableDayBucket {
+  date: string;
+  dayShiftCoalTonnes: number;
+  nightShiftCoalTonnes: number;
+  dayShiftWasteTonnes: number;
+  nightShiftWasteTonnes: number;
+  haulTruckLoads: number;
+  haulTruckBcm: number;
+  haulCoalBcm: number;
+  haulWasteBcm: number;
+  haulOtherBcm: number;
+  excavatorBcm: number;
+  excavatorCoalBcm: number;
+  excavatorWasteBcm: number;
+  excavatorOtherBcm: number;
+  dozerPushBcm: number;
+  fleetOperatingHours: number;
+  machineIds: Set<string>;
+}
+
+interface MaterialDensities {
+  coalDensity: number;
+  wasteDensity: number;
+  unspecifiedDensity: number;
+}
+
+interface DailyLogRow {
+  id: string;
+  log_date: string;
+  shift: string | null;
+  department_id: string | null;
+}
+
+interface ProductionLogRow {
+  daily_log_id: string;
+  coal_tonnes: number | null;
+  waste_tonnes: number | null;
+}
+
+interface MachineRelation {
+  name?: string | null;
+  machine_type?: string | null;
+  bin_factor?: number | null;
+}
+
+interface DeptHourlyLoadRow {
+  id: string;
+  machine_id: string | null;
+  load_date: string;
+  shift_type: string | null;
+  material_type?: string | null;
+  total_loads: number | null;
+  machine?: MachineRelation | MachineRelation[] | null;
+}
+
+interface DeptExcavatorActivityRel {
+  activity_date: string;
+  shift_type: string | null;
+}
+
+interface DeptExcavatorAssignmentRow {
+  total_loads?: number | null;
+  total_bcm: number | null;
+  material_type?: string | null;
+  dumper_machine_id?: string | null;
+  excavator_activity?: DeptExcavatorActivityRel | DeptExcavatorActivityRel[] | null;
+}
+
+interface DeptMachineOpRow {
+  id: string;
+  machine_id: string | null;
+  shift_date: string;
+  shift_type: string | null;
+  hours_worked: number | null;
+  machine?: MachineRelation | MachineRelation[] | null;
+}
+
+interface DeptDozerRollRow {
+  id: string;
+  machine_id: string | null;
+  roll_date: string;
+  shift_type: string | null;
+  blade_passes: number | null;
+  hours_operated: number | null;
+}
+
+interface MaterialDensityRow {
+  material_type: string | null;
+  density_factor: number | null;
+}
+
+function toNumOrFallback(value: unknown, fallback = 0): number {
+  const num = Number(value);
+  return num || fallback;
+}
+
+function unwrapSingle<T>(rel: T | T[] | null | undefined): T | undefined {
+  return Array.isArray(rel) ? rel[0] : (rel ?? undefined);
+}
+
+function classifyMaterial(raw: string | null | undefined): MaterialClass {
+  const norm = (raw ?? '').trim().toLowerCase();
+  if (norm === 'coal') return 'coal';
+  if (norm === 'waste') return 'waste';
+  return 'other';
+}
+
+const DENSITY_KEY_BY_MATERIAL: Record<string, keyof MaterialDensities> = {
+  coal: 'coalDensity',
+  waste: 'wasteDensity',
+  unspecified: 'unspecifiedDensity',
+};
+
+function resolveMaterialDensities(
+  materialDensities: MaterialDensityRow[] | null | undefined
+): MaterialDensities {
+  const densities: MaterialDensities = {
+    coalDensity: 1.45,
+    wasteDensity: 2.25,
+    unspecifiedDensity: 2.0,
+  };
+  for (const md of materialDensities ?? []) {
+    const factor = Number(md.density_factor);
+    if (!Number.isFinite(factor) || factor <= 0) continue;
+    const key = DENSITY_KEY_BY_MATERIAL[(md.material_type ?? '').trim().toLowerCase()];
+    if (key) densities[key] = factor;
+  }
+  return densities;
+}
+
+function createEmptyDayBucket(date: string): MutableDayBucket {
+  return {
+    date,
+    dayShiftCoalTonnes: 0,
+    nightShiftCoalTonnes: 0,
+    dayShiftWasteTonnes: 0,
+    nightShiftWasteTonnes: 0,
+    haulTruckLoads: 0,
+    haulTruckBcm: 0,
+    haulCoalBcm: 0,
+    haulWasteBcm: 0,
+    haulOtherBcm: 0,
+    excavatorBcm: 0,
+    excavatorCoalBcm: 0,
+    excavatorWasteBcm: 0,
+    excavatorOtherBcm: 0,
+    dozerPushBcm: 0,
+    fleetOperatingHours: 0,
+    machineIds: new Set<string>(),
+  };
+}
+
+function initMonthDayMap(selectedMonth: string, totalDays: number): Map<string, MutableDayBucket> {
+  const dayMap = new Map<string, MutableDayBucket>();
+  // Pre-populate all calendar days 1..totalDays so every day of the month renders in the ledger
+  for (let day = 1; day <= totalDays; day++) {
+    const calendarDate = formatCalendarDate(selectedMonth, day);
+    dayMap.set(calendarDate, createEmptyDayBucket(calendarDate));
+  }
+  return dayMap;
+}
+
+function ensureDayBucket(dayMap: Map<string, MutableDayBucket>, date: string): MutableDayBucket {
+  let bucket = dayMap.get(date);
+  if (!bucket) {
+    bucket = createEmptyDayBucket(date);
+    dayMap.set(date, bucket);
+  }
+  return bucket;
+}
+
+function addHaulMaterialBcm(b: MutableDayBucket, mat: MaterialClass, bcm: number): void {
+  if (mat === 'coal') b.haulCoalBcm += bcm;
+  else if (mat === 'waste') b.haulWasteBcm += bcm;
+  else b.haulOtherBcm += bcm;
+}
+
+function addExcavatorMaterialBcm(b: MutableDayBucket, mat: MaterialClass, bcm: number): void {
+  if (mat === 'coal') b.excavatorCoalBcm += bcm;
+  else if (mat === 'waste') b.excavatorWasteBcm += bcm;
+  else b.excavatorOtherBcm += bcm;
+}
+
+function applyDailyProductionLogs(
+  dayMap: Map<string, MutableDayBucket>,
+  dailyLogs: DailyLogRow[] | null | undefined,
+  prodLogs: ProductionLogRow[] | null | undefined
+): void {
+  const logMetaById = new Map<string, { date: string; shift: 'day' | 'night' }>();
+  for (const dl of dailyLogs ?? []) {
+    logMetaById.set(dl.id, {
+      date: dl.log_date,
+      shift: dl.shift === 'night' ? 'night' : 'day',
+    });
+  }
+
+  for (const pl of prodLogs ?? []) {
+    const meta = logMetaById.get(pl.daily_log_id);
+    if (!meta) continue;
+    const b = ensureDayBucket(dayMap, meta.date);
+    const coal = toNumOrFallback(pl.coal_tonnes, 0);
+    const waste = toNumOrFallback(pl.waste_tonnes, 0);
+    if (meta.shift === 'night') {
+      b.nightShiftCoalTonnes += coal;
+      b.nightShiftWasteTonnes += waste;
+    } else {
+      b.dayShiftCoalTonnes += coal;
+      b.dayShiftWasteTonnes += waste;
+    }
+  }
+}
+
+function applyHourlyLoadsToDayMap(
+  dayMap: Map<string, MutableDayBucket>,
+  hourlyLoads: DeptHourlyLoadRow[] | null | undefined
+): Set<string> {
+  const hourlyDates = new Set<string>();
+  for (const hl of hourlyLoads ?? []) {
+    const b = ensureDayBucket(dayMap, hl.load_date);
+    const loads = toNumOrFallback(hl.total_loads, 0);
+    if (loads > 0) hourlyDates.add(hl.load_date);
+    const machineObj = unwrapSingle(hl.machine);
+    const binFactor = toNumOrFallback(machineObj?.bin_factor, DEFAULT_BIN_FACTOR);
+    const bcm = loads * binFactor;
+    b.haulTruckLoads += loads;
+    b.haulTruckBcm += bcm;
+    addHaulMaterialBcm(b, classifyMaterial(hl.material_type), bcm);
+    if (hl.machine_id) b.machineIds.add(hl.machine_id);
+  }
+  return hourlyDates;
+}
+
+function applySingleExcavatorAssignment(
+  dayMap: Map<string, MutableDayBucket>,
+  ea: DeptExcavatorAssignmentRow,
+  hourlyDates: Set<string>
+): void {
+  const act = unwrapSingle(ea.excavator_activity);
+  const date = act?.activity_date;
+  if (!date) return;
+
+  const b = ensureDayBucket(dayMap, date);
+  const exBcm = toNumOrFallback(ea.total_bcm, 0);
+  const exLoads = toNumOrFallback(ea.total_loads, 0);
+  const mat = classifyMaterial(ea.material_type);
+
+  b.excavatorBcm += exBcm;
+  addExcavatorMaterialBcm(b, mat, exBcm);
+
+  if (!hourlyDates.has(date)) {
+    if (exLoads > 0) b.haulTruckLoads += exLoads;
+    if (exBcm > 0) {
+      b.haulTruckBcm += exBcm;
+      addHaulMaterialBcm(b, mat, exBcm);
+    }
+  }
+
+  if (ea.dumper_machine_id) b.machineIds.add(ea.dumper_machine_id);
+}
+
+function applyExcavatorAssignmentsToDayMap(
+  dayMap: Map<string, MutableDayBucket>,
+  excavatorAssignments: DeptExcavatorAssignmentRow[] | null | undefined,
+  hourlyDates: Set<string>
+): void {
+  for (const ea of excavatorAssignments ?? []) {
+    applySingleExcavatorAssignment(dayMap, ea, hourlyDates);
+  }
+}
+
+function applyDozerRollsToDayMap(
+  dayMap: Map<string, MutableDayBucket>,
+  dozerRolls: DeptDozerRollRow[] | null | undefined
+): Set<string> {
+  const dozerRollDates = new Set<string>();
+  for (const dr of dozerRolls ?? []) {
+    const b = ensureDayBucket(dayMap, dr.roll_date);
+    const hrs = toNumOrFallback(dr.hours_operated, 0);
+    if (hrs > 0) {
+      dozerRollDates.add(dr.roll_date);
+      b.dozerPushBcm += hrs * DOZER_BCM_PER_HOUR;
+    }
+    if (dr.machine_id) b.machineIds.add(dr.machine_id);
+  }
+  return dozerRollDates;
+}
+
+function isDozerMachineType(machineType: string | null | undefined): boolean {
+  if (machineType === 'Dozer') return true;
+  return Boolean(machineType?.toLowerCase().includes('dozer'));
+}
+
+function applyMachineOpsToDayMap(
+  dayMap: Map<string, MutableDayBucket>,
+  machineOps: DeptMachineOpRow[] | null | undefined,
+  dozerRollDates: Set<string>
+): void {
+  for (const op of machineOps ?? []) {
+    const b = ensureDayBucket(dayMap, op.shift_date);
+    const hrs = toNumOrFallback(op.hours_worked, 0);
+    b.fleetOperatingHours += hrs;
+    if (op.machine_id) b.machineIds.add(op.machine_id);
+    const machineObj = unwrapSingle(op.machine);
+    const isDozer = isDozerMachineType(machineObj?.machine_type);
+    if (isDozer && hrs > 0 && !dozerRollDates.has(op.shift_date)) {
+      b.dozerPushBcm += hrs * DOZER_BCM_PER_HOUR;
+    }
+  }
+}
+
+function mapBucketToDailyRollupRow(b: MutableDayBucket): DailyProductionRollupRow {
+  const hasData = [
+    b.dayShiftCoalTonnes,
+    b.nightShiftCoalTonnes,
+    b.dayShiftWasteTonnes,
+    b.nightShiftWasteTonnes,
+    b.haulTruckLoads,
+    b.excavatorBcm,
+    b.dozerPushBcm,
+    b.fleetOperatingHours,
+  ].some((val) => val > 0);
+
+  const totalBcm = Math.max(b.haulTruckBcm, b.excavatorBcm) + b.dozerPushBcm;
+  const totalCoalTonnes = b.dayShiftCoalTonnes + b.nightShiftCoalTonnes;
+  const totalWasteTonnes = b.dayShiftWasteTonnes + b.nightShiftWasteTonnes;
+  const stripRatio =
+    totalCoalTonnes > 0 ? Number((totalWasteTonnes / totalCoalTonnes).toFixed(2)) : 0;
+
+  return {
+    date: b.date,
+    hasData,
+    dayShiftCoalTonnes: Math.round(b.dayShiftCoalTonnes),
+    nightShiftCoalTonnes: Math.round(b.nightShiftCoalTonnes),
+    totalCoalTonnes: Math.round(totalCoalTonnes),
+    dayShiftWasteTonnes: Math.round(b.dayShiftWasteTonnes),
+    nightShiftWasteTonnes: Math.round(b.nightShiftWasteTonnes),
+    totalWasteTonnes: Math.round(totalWasteTonnes),
+    haulTruckLoads: b.haulTruckLoads,
+    haulTruckBcm: Math.round(b.haulTruckBcm),
+    excavatorBcm: Math.round(b.excavatorBcm),
+    dozerPushBcm: Math.round(b.dozerPushBcm),
+    totalBcm: Math.round(totalBcm),
+    fleetOperatingHours: Number(b.fleetOperatingHours.toFixed(1)),
+    activeMachinesCount: b.machineIds.size,
+    stripRatio,
+  };
+}
+
+function buildDailyRollupRows(dayMap: Map<string, MutableDayBucket>): DailyProductionRollupRow[] {
+  return Array.from(dayMap.values())
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map(mapBucketToDailyRollupRow);
+}
+
+function sumDailyRollupTotals(dailyRows: DailyProductionRollupRow[]) {
+  let coalTonnes = 0;
+  let wasteTonnes = 0;
+  let haulTruckLoads = 0;
+  let haulTruckBcm = 0;
+  let excavatorBcm = 0;
+  let dozerPushBcm = 0;
+  let totalBcm = 0;
+  let totalFleetOperatingHours = 0;
+  let daysLogged = 0;
+
+  for (const r of dailyRows) {
+    if (r.hasData) daysLogged += 1;
+    coalTonnes += r.totalCoalTonnes;
+    wasteTonnes += r.totalWasteTonnes;
+    haulTruckLoads += r.haulTruckLoads;
+    haulTruckBcm += r.haulTruckBcm;
+    excavatorBcm += r.excavatorBcm;
+    dozerPushBcm += r.dozerPushBcm;
+    totalBcm += r.totalBcm;
+    totalFleetOperatingHours += r.fleetOperatingHours;
+  }
+
+  return {
+    coalTonnes,
+    wasteTonnes,
+    haulTruckLoads,
+    haulTruckBcm,
+    excavatorBcm,
+    dozerPushBcm,
+    totalBcm,
+    fleetOperatingHours: Number(totalFleetOperatingHours.toFixed(1)),
+    daysLogged,
+  };
+}
+
+function computeReconciliationMetrics(
+  dayMap: Map<string, MutableDayBucket>,
+  densities: MaterialDensities,
+  totalTonnes: number
+): { expectedTonnesFromBcm: number; reconciliationDriftPct: number } {
+  let coalBcm = 0;
+  let wasteBcm = 0;
+  let otherBcm = 0;
+
+  for (const b of dayMap.values()) {
+    if (b.haulTruckBcm >= b.excavatorBcm) {
+      coalBcm += b.haulCoalBcm;
+      wasteBcm += b.haulWasteBcm;
+      otherBcm += b.haulOtherBcm;
+    } else {
+      coalBcm += b.excavatorCoalBcm;
+      wasteBcm += b.excavatorWasteBcm;
+      otherBcm += b.excavatorOtherBcm;
+    }
+    otherBcm += b.dozerPushBcm;
+  }
+
+  const expectedTonnesFromBcm = Math.round(
+    coalBcm * densities.coalDensity +
+      wasteBcm * densities.wasteDensity +
+      otherBcm * densities.unspecifiedDensity
+  );
+  const reconciliationDriftPct =
+    totalTonnes > 0 && expectedTonnesFromBcm > 0
+      ? Number((((totalTonnes - expectedTonnesFromBcm) / expectedTonnesFromBcm) * 100).toFixed(2))
+      : 0;
+
+  return { expectedTonnesFromBcm, reconciliationDriftPct };
+}
+
+function computeCappedProgressPct(actual: number, targetValue: number): number {
+  return targetValue > 0 ? Number(Math.min(100, (actual / targetValue) * 100).toFixed(1)) : 0;
+}
+
+function buildDepartmentMonthTotals(options: {
+  dailyRows: DailyProductionRollupRow[];
+  dayMap: Map<string, MutableDayBucket>;
+  densities: MaterialDensities;
+  target: MonthlyProductionTarget;
+  totalDays: number;
+}): ProductionMonthReportData['totals'] {
+  const { dailyRows, dayMap, densities, target, totalDays } = options;
+  const sums = sumDailyRollupTotals(dailyRows);
+  const totalTonnes = sums.coalTonnes + sums.wasteTonnes;
+  const stripRatio =
+    sums.coalTonnes > 0 ? Number((sums.wasteTonnes / sums.coalTonnes).toFixed(2)) : 0;
+  const { expectedTonnesFromBcm, reconciliationDriftPct } = computeReconciliationMetrics(
+    dayMap,
+    densities,
+    totalTonnes
+  );
+  const remainingCoalTonnes = Math.max(0, target.coal_target_tonnes - sums.coalTonnes);
+  const remainingWasteTonnes = Math.max(0, target.waste_target_tonnes - sums.wasteTonnes);
+  const remainingDays = Math.max(1, totalDays - sums.daysLogged);
+
+  return {
+    ...sums,
+    totalTonnes,
+    stripRatio,
+    expectedTonnesFromBcm,
+    reconciliationDriftPct,
+    totalDaysInMonth: totalDays,
+    coalTargetProgressPct: computeCappedProgressPct(sums.coalTonnes, target.coal_target_tonnes),
+    wasteTargetProgressPct: computeCappedProgressPct(sums.wasteTonnes, target.waste_target_tonnes),
+    bcmTargetProgressPct: computeCappedProgressPct(sums.totalBcm, target.bcm_target),
+    remainingCoalTonnes,
+    remainingWasteTonnes,
+    requiredDailyCoalRate: Math.round(remainingCoalTonnes / remainingDays),
+    requiredDailyWasteRate: Math.round(remainingWasteTonnes / remainingDays),
+  };
+}
+
+async function fetchDepartmentMonthSources(
+  supabase: ServerSupabaseClient,
+  selectedMonth: string,
+  startDate: string,
+  endDate: string
+) {
+  return Promise.all([
+    getMonthlyProductionTarget(selectedMonth),
+    supabase
+      .from('daily_logs')
+      .select('id, log_date, shift, department_id')
+      .gte('log_date', startDate)
+      .lte('log_date', endDate)
+      .order('log_date', { ascending: false }),
+    supabase
+      .from('hourly_loads')
+      .select(
+        'id, machine_id, load_date, shift_type, material_type, total_loads, machine:machines!machine_id(name, machine_type, bin_factor)'
+      )
+      .gte('load_date', startDate)
+      .lte('load_date', endDate),
+    supabase
+      .from('excavator_dumper_assignments')
+      .select(
+        'total_loads, total_bcm, material_type, dumper_machine_id, excavator_activity!inner(activity_date, shift_type)'
+      )
+      .gte('excavator_activity.activity_date', startDate)
+      .lte('excavator_activity.activity_date', endDate),
+    fetchAllPostgrestPages(() =>
+      supabase
+        .from('machine_operations')
+        .select(
+          'id, machine_id, shift_date, shift_type, hours_worked, machine:machines(name, machine_type, bin_factor)'
+        )
+        .gte('shift_date', startDate)
+        .lte('shift_date', endDate)
+    ),
+    supabase
+      .from('dozer_rolls')
+      .select('id, machine_id, roll_date, shift_type, blade_passes, hours_operated')
+      .gte('roll_date', startDate)
+      .lte('roll_date', endDate),
+    supabase.from('material_density').select('material_type, density_factor'),
+  ]);
+}
+
+async function fetchProductionLogsForDailyLogs(
+  supabase: ServerSupabaseClient,
+  dailyLogs: DailyLogRow[] | null | undefined
+): Promise<ProductionLogRow[]> {
+  const logIds = (dailyLogs ?? []).map((l) => l.id);
+  if (logIds.length === 0) return [];
+  const { data } = await supabase
+    .from('production_logs')
+    .select('daily_log_id, coal_tonnes, waste_tonnes')
+    .in('daily_log_id', logIds);
+  return (data ?? []) as ProductionLogRow[];
+}
+
+async function computeProductionDepartmentReport(
+  selectedMonth: string,
+  availableMonths: Array<{ value: string; label: string; isPastMonth: boolean }>
+): Promise<ProductionMonthReportData> {
+  const supabase = await createServerSupabaseClient();
+  const { startDate, endDate, totalDays, monthLabel } = getMonthDateBounds(selectedMonth);
+  const [
+    target,
+    { data: dailyLogs },
+    { data: hourlyLoads },
+    { data: excavatorAssignments },
+    { data: machineOps },
+    { data: dozerRolls },
+    { data: materialDensities },
+  ] = await fetchDepartmentMonthSources(supabase, selectedMonth, startDate, endDate);
+
+  const densities = resolveMaterialDensities(materialDensities as MaterialDensityRow[] | null);
+  const prodLogs = await fetchProductionLogsForDailyLogs(
+    supabase,
+    dailyLogs as DailyLogRow[] | null
+  );
+  const dayMap = initMonthDayMap(selectedMonth, totalDays);
+
+  applyDailyProductionLogs(dayMap, dailyLogs as DailyLogRow[] | null, prodLogs);
+  const hourlyDates = applyHourlyLoadsToDayMap(
+    dayMap,
+    hourlyLoads as unknown as DeptHourlyLoadRow[] | null
+  );
+  applyExcavatorAssignmentsToDayMap(
+    dayMap,
+    excavatorAssignments as unknown as DeptExcavatorAssignmentRow[] | null,
+    hourlyDates
+  );
+  const dozerRollDates = applyDozerRollsToDayMap(dayMap, dozerRolls as DeptDozerRollRow[] | null);
+  applyMachineOpsToDayMap(
+    dayMap,
+    machineOps as unknown as DeptMachineOpRow[] | null,
+    dozerRollDates
+  );
+
+  const dailyRows = buildDailyRollupRows(dayMap);
+  const totals = buildDepartmentMonthTotals({
+    dailyRows,
+    dayMap,
+    densities,
+    target,
+    totalDays,
+  });
+
+  return {
+    selectedMonth,
+    monthLabel,
+    availableMonths,
+    target,
+    totals,
+    dailyRows,
+  };
+}
+
 /**
  * Automatically pulls Production Department data for any selected month,
  * populating every calendar day `1..totalDays` of the month.
@@ -606,377 +1270,16 @@ export async function getProductionDepartmentData(
   const availableMonths = buildAvailableMonths();
   const selectedMonth = monthStr || availableMonths[0]!.value;
 
-  return withCache(
-    async () => {
-      const supabase = await createServerSupabaseClient();
-      const { startDate, endDate, totalDays, monthLabel } = getMonthDateBounds(selectedMonth);
-
-      const [
-        target,
-        { data: dailyLogs },
-        { data: hourlyLoads },
-        { data: excavatorAssignments },
-        { data: machineOps },
-        { data: dozerRolls },
-        { data: materialDensities },
-      ] = await Promise.all([
-        getMonthlyProductionTarget(selectedMonth),
-        supabase
-          .from('daily_logs')
-          .select('id, log_date, shift, department_id')
-          .gte('log_date', startDate)
-          .lte('log_date', endDate)
-          .order('log_date', { ascending: false }),
-        supabase
-          .from('hourly_loads')
-          .select(
-            'id, machine_id, load_date, shift_type, material_type, total_loads, machine:machines!machine_id(name, machine_type, bin_factor)'
-          )
-          .gte('load_date', startDate)
-          .lte('load_date', endDate),
-        supabase
-          .from('excavator_dumper_assignments')
-          .select('total_bcm, material_type, excavator_activity!inner(activity_date, shift_type)')
-          .gte('excavator_activity.activity_date', startDate)
-          .lte('excavator_activity.activity_date', endDate),
-        supabase
-          .from('machine_operations')
-          .select(
-            'id, machine_id, shift_date, shift_type, hours_worked, machine:machines(name, machine_type, bin_factor)'
-          )
-          .gte('shift_date', startDate)
-          .lte('shift_date', endDate),
-        supabase
-          .from('dozer_rolls')
-          .select('id, machine_id, roll_date, shift_type, blade_passes, hours_operated')
-          .gte('roll_date', startDate)
-          .lte('roll_date', endDate),
-        supabase.from('material_density').select('material_type, density_factor'),
-      ]);
-
-      let coalDensity = 1.45;
-      let wasteDensity = 2.25;
-      let unspecifiedDensity = 2.0;
-      for (const md of materialDensities ?? []) {
-        const factor = Number(md.density_factor);
-        if (!Number.isFinite(factor) || factor <= 0) continue;
-        const normType = (md.material_type ?? '').trim().toLowerCase();
-        if (normType === 'coal') coalDensity = factor;
-        else if (normType === 'waste') wasteDensity = factor;
-        else if (normType === 'unspecified') unspecifiedDensity = factor;
-      }
-
-      const classifyMaterial = (raw: string | null | undefined): 'coal' | 'waste' | 'other' => {
-        const norm = (raw ?? '').trim().toLowerCase();
-        if (norm === 'coal') return 'coal';
-        if (norm === 'waste') return 'waste';
-        return 'other';
-      };
-
-      const logIds = (dailyLogs ?? []).map((l) => l.id);
-      const { data: prodLogs } =
-        logIds.length > 0
-          ? await supabase
-              .from('production_logs')
-              .select('daily_log_id, coal_tonnes, waste_tonnes')
-              .in('daily_log_id', logIds)
-          : {
-              data: [] as Array<{
-                daily_log_id: string;
-                coal_tonnes: number | null;
-                waste_tonnes: number | null;
-              }>,
-            };
-
-      const logMetaById = new Map<string, { date: string; shift: 'day' | 'night' }>();
-      for (const dl of dailyLogs ?? []) {
-        logMetaById.set(dl.id, {
-          date: dl.log_date,
-          shift: dl.shift === 'night' ? 'night' : 'day',
-        });
-      }
-
-      interface MutableDayBucket {
-        date: string;
-        dayShiftCoalTonnes: number;
-        nightShiftCoalTonnes: number;
-        dayShiftWasteTonnes: number;
-        nightShiftWasteTonnes: number;
-        haulTruckLoads: number;
-        haulTruckBcm: number;
-        haulCoalBcm: number;
-        haulWasteBcm: number;
-        haulOtherBcm: number;
-        excavatorBcm: number;
-        excavatorCoalBcm: number;
-        excavatorWasteBcm: number;
-        excavatorOtherBcm: number;
-        dozerPushBcm: number;
-        fleetOperatingHours: number;
-        machineIds: Set<string>;
-      }
-
-      const dayMap = new Map<string, MutableDayBucket>();
-      const createEmptyBucket = (date: string): MutableDayBucket => ({
-        date,
-        dayShiftCoalTonnes: 0,
-        nightShiftCoalTonnes: 0,
-        dayShiftWasteTonnes: 0,
-        nightShiftWasteTonnes: 0,
-        haulTruckLoads: 0,
-        haulTruckBcm: 0,
-        haulCoalBcm: 0,
-        haulWasteBcm: 0,
-        haulOtherBcm: 0,
-        excavatorBcm: 0,
-        excavatorCoalBcm: 0,
-        excavatorWasteBcm: 0,
-        excavatorOtherBcm: 0,
-        dozerPushBcm: 0,
-        fleetOperatingHours: 0,
-        machineIds: new Set<string>(),
-      });
-
-      // Pre-populate all calendar days 1..totalDays so every day of the month renders in the ledger
-      for (let day = 1; day <= totalDays; day++) {
-        const calendarDate = formatCalendarDate(selectedMonth, day);
-        dayMap.set(calendarDate, createEmptyBucket(calendarDate));
-      }
-
-      const ensureDay = (date: string): MutableDayBucket => {
-        let bucket = dayMap.get(date);
-        if (!bucket) {
-          bucket = createEmptyBucket(date);
-          dayMap.set(date, bucket);
-        }
-        return bucket;
-      };
-
-      for (const pl of prodLogs ?? []) {
-        const meta = logMetaById.get(pl.daily_log_id);
-        if (!meta) continue;
-        const b = ensureDay(meta.date);
-        const coal = Number(pl.coal_tonnes) || 0;
-        const waste = Number(pl.waste_tonnes) || 0;
-        if (meta.shift === 'night') {
-          b.nightShiftCoalTonnes += coal;
-          b.nightShiftWasteTonnes += waste;
-        } else {
-          b.dayShiftCoalTonnes += coal;
-          b.dayShiftWasteTonnes += waste;
-        }
-      }
-
-      for (const hl of hourlyLoads ?? []) {
-        const b = ensureDay(hl.load_date);
-        const loads = Number(hl.total_loads) || 0;
-        const machineObj = Array.isArray(hl.machine) ? hl.machine[0] : hl.machine;
-        const binFactor = Number(machineObj?.bin_factor) || DEFAULT_BIN_FACTOR;
-        const bcm = loads * binFactor;
-        b.haulTruckLoads += loads;
-        b.haulTruckBcm += bcm;
-        const mat = classifyMaterial((hl as { material_type?: string | null }).material_type);
-        if (mat === 'coal') b.haulCoalBcm += bcm;
-        else if (mat === 'waste') b.haulWasteBcm += bcm;
-        else b.haulOtherBcm += bcm;
-        if (hl.machine_id) b.machineIds.add(hl.machine_id);
-      }
-
-      for (const ea of excavatorAssignments ?? []) {
-        const act = Array.isArray(ea.excavator_activity)
-          ? ea.excavator_activity[0]
-          : ea.excavator_activity;
-        const date = act?.activity_date;
-        if (!date) continue;
-        const b = ensureDay(date);
-        const exBcm = Number(ea.total_bcm) || 0;
-        b.excavatorBcm += exBcm;
-        const mat = classifyMaterial((ea as { material_type?: string | null }).material_type);
-        if (mat === 'coal') b.excavatorCoalBcm += exBcm;
-        else if (mat === 'waste') b.excavatorWasteBcm += exBcm;
-        else b.excavatorOtherBcm += exBcm;
-      }
-
-      for (const op of machineOps ?? []) {
-        const b = ensureDay(op.shift_date);
-        const hrs = Number(op.hours_worked) || 0;
-        b.fleetOperatingHours += hrs;
-        if (op.machine_id) b.machineIds.add(op.machine_id);
-        const machineObj = Array.isArray(op.machine) ? op.machine[0] : op.machine;
-        const isDozer =
-          machineObj?.machine_type === 'Dozer' ||
-          Boolean(machineObj?.machine_type?.toLowerCase().includes('dozer'));
-        if (isDozer && hrs > 0) {
-          b.dozerPushBcm += hrs * DOZER_BCM_PER_HOUR;
-        }
-      }
-
-      for (const dr of dozerRolls ?? []) {
-        const b = ensureDay(dr.roll_date);
-        const hrs = Number(dr.hours_operated) || 0;
-        if (hrs > 0 && b.dozerPushBcm === 0) {
-          b.dozerPushBcm += hrs * DOZER_BCM_PER_HOUR;
-        }
-        if (dr.machine_id) b.machineIds.add(dr.machine_id);
-      }
-
-      const dailyRows: DailyProductionRollupRow[] = Array.from(dayMap.values())
-        .sort((a, b) => b.date.localeCompare(a.date))
-        .map((b) => {
-          const hasData =
-            b.dayShiftCoalTonnes > 0 ||
-            b.nightShiftCoalTonnes > 0 ||
-            b.dayShiftWasteTonnes > 0 ||
-            b.nightShiftWasteTonnes > 0 ||
-            b.haulTruckLoads > 0 ||
-            b.excavatorBcm > 0 ||
-            b.dozerPushBcm > 0 ||
-            b.fleetOperatingHours > 0;
-
-          const totalBcm = Math.max(b.haulTruckBcm, b.excavatorBcm) + b.dozerPushBcm;
-          const dayCoal = b.dayShiftCoalTonnes;
-          const nightCoal = b.nightShiftCoalTonnes;
-          const dayWaste = b.dayShiftWasteTonnes;
-          const nightWaste = b.nightShiftWasteTonnes;
-
-          const totalCoalTonnes = dayCoal + nightCoal;
-          const totalWasteTonnes = dayWaste + nightWaste;
-          const stripRatio =
-            totalCoalTonnes > 0 ? Number((totalWasteTonnes / totalCoalTonnes).toFixed(2)) : 0;
-
-          return {
-            date: b.date,
-            hasData,
-            dayShiftCoalTonnes: Math.round(dayCoal),
-            nightShiftCoalTonnes: Math.round(nightCoal),
-            totalCoalTonnes: Math.round(totalCoalTonnes),
-            dayShiftWasteTonnes: Math.round(dayWaste),
-            nightShiftWasteTonnes: Math.round(nightWaste),
-            totalWasteTonnes: Math.round(totalWasteTonnes),
-            haulTruckLoads: b.haulTruckLoads,
-            haulTruckBcm: Math.round(b.haulTruckBcm),
-            excavatorBcm: Math.round(b.excavatorBcm),
-            dozerPushBcm: Math.round(b.dozerPushBcm),
-            totalBcm: Math.round(totalBcm),
-            fleetOperatingHours: Number(b.fleetOperatingHours.toFixed(1)),
-            activeMachinesCount: b.machineIds.size,
-            stripRatio,
-          };
-        });
-
-      let coalTonnes = 0;
-      let wasteTonnes = 0;
-      let haulTruckLoads = 0;
-      let haulTruckBcm = 0;
-      let excavatorBcm = 0;
-      let dozerPushBcm = 0;
-      let totalBcm = 0;
-      let totalFleetOperatingHours = 0;
-      let daysLogged = 0;
-
-      for (const r of dailyRows) {
-        if (r.hasData) daysLogged += 1;
-        coalTonnes += r.totalCoalTonnes;
-        wasteTonnes += r.totalWasteTonnes;
-        haulTruckLoads += r.haulTruckLoads;
-        haulTruckBcm += r.haulTruckBcm;
-        excavatorBcm += r.excavatorBcm;
-        dozerPushBcm += r.dozerPushBcm;
-        totalBcm += r.totalBcm;
-        totalFleetOperatingHours += r.fleetOperatingHours;
-      }
-
-      const totalTonnes = coalTonnes + wasteTonnes;
-      const fleetOperatingHours = Number(totalFleetOperatingHours.toFixed(1));
-      const stripRatio = coalTonnes > 0 ? Number((wasteTonnes / coalTonnes).toFixed(2)) : 0;
-
-      let coalBcm = 0;
-      let wasteBcm = 0;
-      let otherBcm = 0;
-      for (const b of dayMap.values()) {
-        if (b.haulTruckBcm >= b.excavatorBcm) {
-          coalBcm += b.haulCoalBcm;
-          wasteBcm += b.haulWasteBcm;
-          otherBcm += b.haulOtherBcm;
-        } else {
-          coalBcm += b.excavatorCoalBcm;
-          wasteBcm += b.excavatorWasteBcm;
-          otherBcm += b.excavatorOtherBcm;
-        }
-        otherBcm += b.dozerPushBcm;
-      }
-
-      const expectedTonnesFromBcm = Math.round(
-        coalBcm * coalDensity + wasteBcm * wasteDensity + otherBcm * unspecifiedDensity
-      );
-      const reconciliationDriftPct =
-        totalTonnes > 0 && expectedTonnesFromBcm > 0
-          ? Number(
-              (((totalTonnes - expectedTonnesFromBcm) / expectedTonnesFromBcm) * 100).toFixed(2)
-            )
-          : 0;
-
-      const coalTargetProgressPct =
-        target.coal_target_tonnes > 0
-          ? Number(Math.min(100, (coalTonnes / target.coal_target_tonnes) * 100).toFixed(1))
-          : 0;
-      const wasteTargetProgressPct =
-        target.waste_target_tonnes > 0
-          ? Number(Math.min(100, (wasteTonnes / target.waste_target_tonnes) * 100).toFixed(1))
-          : 0;
-      const bcmTargetProgressPct =
-        target.bcm_target > 0
-          ? Number(Math.min(100, (totalBcm / target.bcm_target) * 100).toFixed(1))
-          : 0;
-
-      const remainingCoalTonnes = Math.max(0, target.coal_target_tonnes - coalTonnes);
-      const remainingWasteTonnes = Math.max(0, target.waste_target_tonnes - wasteTonnes);
-      const remainingDays = Math.max(1, totalDays - daysLogged);
-      const requiredDailyCoalRate = Math.round(remainingCoalTonnes / remainingDays);
-      const requiredDailyWasteRate = Math.round(remainingWasteTonnes / remainingDays);
-
-      return {
-        selectedMonth,
-        monthLabel,
-        availableMonths,
-        target,
-        totals: {
-          coalTonnes,
-          wasteTonnes,
-          totalTonnes,
-          haulTruckLoads,
-          haulTruckBcm,
-          excavatorBcm,
-          dozerPushBcm,
-          totalBcm,
-          fleetOperatingHours,
-          stripRatio,
-          expectedTonnesFromBcm,
-          reconciliationDriftPct,
-          daysLogged,
-          totalDaysInMonth: totalDays,
-          coalTargetProgressPct,
-          wasteTargetProgressPct,
-          bcmTargetProgressPct,
-          remainingCoalTonnes,
-          remainingWasteTonnes,
-          requiredDailyCoalRate,
-          requiredDailyWasteRate,
-        },
-        dailyRows,
-      };
-    },
-    {
-      category: CacheCategory.METRICS,
-      keyParts: ['production', 'monthly-report-v2', selectedMonth],
-      tags: [
-        'table:production_logs',
-        'table:daily_logs',
-        'table:hourly_loads',
-        'table:machine_operations',
-      ],
-    }
-  );
+  return withCache(() => computeProductionDepartmentReport(selectedMonth, availableMonths), {
+    category: CacheCategory.METRICS,
+    keyParts: ['production', 'monthly-report-v3', selectedMonth],
+    tags: [
+      'table:production_logs',
+      'table:daily_logs',
+      'table:hourly_loads',
+      'table:machine_operations',
+    ],
+  });
 }
 
 // ─── Item 3: Production Machines Target Compliance ──────────────────────────
@@ -1097,18 +1400,64 @@ function summarizeHorizonRows(
   };
 }
 
-/**
- * Evaluates active production fleet compliance against Shift, Daily, and Monthly targets.
- */
-export async function getProductionMachinesTargetReport(
-  asOfDate?: string
-): Promise<ProductionMachinesTargetReport> {
-  const effectiveDate = asOfDate || new Date().toISOString().split('T')[0]!;
-  const monthPrefix = effectiveDate.slice(0, 7);
-  const { startDate } = getMonthDateBounds(monthPrefix);
+interface FleetMachineRow {
+  id: string;
+  name: string;
+  machine_type: string | null;
+  serial_number: string | null;
+  bin_factor: number | null;
+  active: boolean | null;
+  site?: { name: string | null } | { name: string | null }[] | null;
+}
 
-  const supabase = await createServerSupabaseClient();
-  const [targets, machinesRes, loadsRes, assignmentsRes, dozerRes, opsRes] = await Promise.all([
+interface FleetLoadRow {
+  machine_id: string | null;
+  load_date: string | null;
+  shift_type: string | null;
+  total_loads: number | null;
+}
+
+interface FleetExcavatorAssignmentRow {
+  dumper_machine_id: string | null;
+  total_loads: number | null;
+  total_bcm: number | null;
+  excavator_activity?:
+    | { activity_date: string | null; shift_type: string | null; machine_id: string | null }
+    | { activity_date: string | null; shift_type: string | null; machine_id: string | null }[]
+    | null;
+}
+
+interface FleetDozerRollRow {
+  machine_id: string | null;
+  roll_date: string | null;
+  shift_type: string | null;
+  hours_operated: number | null;
+}
+
+interface FleetMachineOpRow {
+  machine_id: string | null;
+  shift_date: string | null;
+  shift_type: string | null;
+  hours_worked: number | null;
+}
+
+interface MachineHorizonContext {
+  effectiveDate: string;
+  activeShiftType: 'day' | 'night';
+  binFactorByMachine: Map<string, number>;
+  roleByMachine: Map<string, MachineRoleCategory>;
+  roleCounts: Record<MachineRoleCategory, number>;
+  shiftMap: Map<string, MachineActualAccumulator>;
+  dailyMap: Map<string, MachineActualAccumulator>;
+  monthlyMap: Map<string, MachineActualAccumulator>;
+}
+
+async function fetchMachinesReportSources(
+  supabase: ServerSupabaseClient,
+  startDate: string,
+  effectiveDate: string
+) {
+  return Promise.all([
     getProductionPlatformTargets(),
     supabase
       .from('machines')
@@ -1138,16 +1487,24 @@ export async function getProductionMachinesTargetReport(
       .gte('shift_date', startDate)
       .lte('shift_date', effectiveDate),
   ]);
+}
 
-  const rawMachines = machinesRes.data ?? [];
-  const filteredMachines = rawMachines.filter((m) => isProductionFleetMachine(m.machine_type));
-  const fleet = filteredMachines.length > 0 ? filteredMachines : rawMachines;
+function determineActiveShiftType(
+  loads: FleetLoadRow[],
+  ops: FleetMachineOpRow[],
+  effectiveDate: string
+): 'day' | 'night' {
+  const hasLoadNight = loads.some((r) => r.load_date === effectiveDate && r.shift_type === 'night');
+  if (hasLoadNight) return 'night';
+  const hasOpNight = ops.some((r) => r.shift_date === effectiveDate && r.shift_type === 'night');
+  return hasOpNight ? 'night' : 'day';
+}
 
-  const hasTodayNightShift =
-    (loadsRes.data ?? []).some((r) => r.load_date === effectiveDate && r.shift_type === 'night') ||
-    (opsRes.data ?? []).some((r) => r.shift_date === effectiveDate && r.shift_type === 'night');
-  const activeShiftType: 'day' | 'night' = hasTodayNightShift ? 'night' : 'day';
-
+function createMachineHorizonContext(
+  fleet: FleetMachineRow[],
+  effectiveDate: string,
+  activeShiftType: 'day' | 'night'
+): MachineHorizonContext {
   const binFactorByMachine = new Map<string, number>();
   const roleByMachine = new Map<string, MachineRoleCategory>();
   const roleCounts: Record<MachineRoleCategory, number> = {
@@ -1158,122 +1515,199 @@ export async function getProductionMachinesTargetReport(
   };
 
   for (const m of fleet) {
-    binFactorByMachine.set(m.id, Number(m.bin_factor) || DEFAULT_BIN_FACTOR);
+    binFactorByMachine.set(m.id, toNumOrFallback(m.bin_factor, DEFAULT_BIN_FACTOR));
     const role = classifyProductionMachineRole(m.machine_type);
     roleByMachine.set(m.id, role);
     roleCounts[role] += 1;
   }
 
-  const shiftMap = new Map<string, MachineActualAccumulator>();
-  const dailyMap = new Map<string, MachineActualAccumulator>();
-  const monthlyMap = new Map<string, MachineActualAccumulator>();
-
-  const getAcc = (map: Map<string, MachineActualAccumulator>, machineId: string) => {
-    let acc = map.get(machineId);
-    if (!acc) {
-      acc = createEmptyMachineAcc();
-      map.set(machineId, acc);
-    }
-    return acc;
+  return {
+    effectiveDate,
+    activeShiftType,
+    binFactorByMachine,
+    roleByMachine,
+    roleCounts,
+    shiftMap: new Map<string, MachineActualAccumulator>(),
+    dailyMap: new Map<string, MachineActualAccumulator>(),
+    monthlyMap: new Map<string, MachineActualAccumulator>(),
   };
+}
 
-  const applyRecord = (
-    machineId: string | null | undefined,
-    date: string | null | undefined,
-    shiftType: string | null | undefined,
-    delta: Partial<MachineActualAccumulator>
-  ) => {
-    if (!machineId || !date || !roleByMachine.has(machineId)) return;
-    const targetsToUpdate: MachineActualAccumulator[] = [getAcc(monthlyMap, machineId)];
-    if (date === effectiveDate) {
-      targetsToUpdate.push(getAcc(dailyMap, machineId));
-      const normalizedShift = shiftType === 'night' ? 'night' : 'day';
-      if (normalizedShift === activeShiftType) {
-        targetsToUpdate.push(getAcc(shiftMap, machineId));
-      }
-    }
-    for (const acc of targetsToUpdate) {
-      acc.loads += delta.loads ?? 0;
-      acc.pitBcm += delta.pitBcm ?? 0;
-      acc.rolloverBcm += delta.rolloverBcm ?? 0;
-      acc.hours += delta.hours ?? 0;
-    }
-  };
-
-  for (const hl of loadsRes.data ?? []) {
-    const loads = Number(hl.total_loads) || 0;
-    const bcm = loads * (binFactorByMachine.get(hl.machine_id) ?? DEFAULT_BIN_FACTOR);
-    applyRecord(hl.machine_id, hl.load_date, hl.shift_type, { loads, pitBcm: bcm });
+function getOrCreateMachineAcc(
+  map: Map<string, MachineActualAccumulator>,
+  machineId: string
+): MachineActualAccumulator {
+  let acc = map.get(machineId);
+  if (!acc) {
+    acc = createEmptyMachineAcc();
+    map.set(machineId, acc);
   }
+  return acc;
+}
 
-  for (const ea of assignmentsRes.data ?? []) {
-    const act = Array.isArray(ea.excavator_activity)
-      ? ea.excavator_activity[0]
-      : ea.excavator_activity;
-    if (!act?.activity_date) continue;
-    const bcm = Number(ea.total_bcm) || 0;
-    const loads = Number(ea.total_loads) || 0;
-    applyRecord(act.machine_id, act.activity_date, act.shift_type, { loads, pitBcm: bcm });
+function applyMachineHorizonDelta(
+  ctx: MachineHorizonContext,
+  machineId: string | null | undefined,
+  date: string | null | undefined,
+  shiftType: string | null | undefined,
+  delta: Partial<MachineActualAccumulator>
+): void {
+  if (!machineId || !date || !ctx.roleByMachine.has(machineId)) return;
+  const targetsToUpdate: MachineActualAccumulator[] = [
+    getOrCreateMachineAcc(ctx.monthlyMap, machineId),
+  ];
+  if (date === ctx.effectiveDate) {
+    targetsToUpdate.push(getOrCreateMachineAcc(ctx.dailyMap, machineId));
+    const normalizedShift = shiftType === 'night' ? 'night' : 'day';
+    if (normalizedShift === ctx.activeShiftType) {
+      targetsToUpdate.push(getOrCreateMachineAcc(ctx.shiftMap, machineId));
+    }
   }
+  for (const acc of targetsToUpdate) {
+    acc.loads += delta.loads ?? 0;
+    acc.pitBcm += delta.pitBcm ?? 0;
+    acc.rolloverBcm += delta.rolloverBcm ?? 0;
+    acc.hours += delta.hours ?? 0;
+  }
+}
 
-  for (const op of opsRes.data ?? []) {
-    const hrs = Number(op.hours_worked) || 0;
-    const role = roleByMachine.get(op.machine_id);
-    const rollover = role === 'dozer' && hrs > 0 ? hrs * DOZER_BCM_PER_HOUR : 0;
-    applyRecord(op.machine_id, op.shift_date, op.shift_type, {
-      hours: hrs,
-      rolloverBcm: rollover,
-      pitBcm: rollover,
+function applyFleetHourlyLoads(ctx: MachineHorizonContext, loads: FleetLoadRow[]): void {
+  for (const hl of loads) {
+    const count = toNumOrFallback(hl.total_loads, 0);
+    const binFactor = hl.machine_id
+      ? (ctx.binFactorByMachine.get(hl.machine_id) ?? DEFAULT_BIN_FACTOR)
+      : DEFAULT_BIN_FACTOR;
+    applyMachineHorizonDelta(ctx, hl.machine_id, hl.load_date, hl.shift_type, {
+      loads: count,
+      pitBcm: count * binFactor,
     });
   }
+}
 
-  for (const dr of dozerRes.data ?? []) {
-    const hrs = Number(dr.hours_operated) || 0;
-    const rollover = hrs * DOZER_BCM_PER_HOUR;
-    const monthlyAcc = getAcc(monthlyMap, dr.machine_id);
-    if (hrs > 0 && monthlyAcc.rolloverBcm === 0) {
-      applyRecord(dr.machine_id, dr.roll_date, dr.shift_type, {
+function applyFleetExcavatorAssignments(
+  ctx: MachineHorizonContext,
+  assignments: FleetExcavatorAssignmentRow[]
+): void {
+  for (const ea of assignments) {
+    const act = unwrapSingle(ea.excavator_activity);
+    if (!act?.activity_date) continue;
+    applyMachineHorizonDelta(ctx, act.machine_id, act.activity_date, act.shift_type, {
+      loads: toNumOrFallback(ea.total_loads, 0),
+      pitBcm: toNumOrFallback(ea.total_bcm, 0),
+    });
+  }
+}
+
+function applyFleetDozerRolls(
+  ctx: MachineHorizonContext,
+  dozerRolls: FleetDozerRollRow[]
+): boolean {
+  for (const dr of dozerRolls) {
+    const hrs = toNumOrFallback(dr.hours_operated, 0);
+    if (hrs > 0) {
+      const rollover = hrs * DOZER_BCM_PER_HOUR;
+      applyMachineHorizonDelta(ctx, dr.machine_id, dr.roll_date, dr.shift_type, {
         rolloverBcm: rollover,
         pitBcm: rollover,
       });
     }
   }
+  return dozerRolls.length > 0;
+}
 
-  const rows: ProductionMachineComplianceRow[] = fleet.map((m) => {
-    const siteRel = Array.isArray(m.site) ? m.site[0] : m.site;
-    const role = roleByMachine.get(m.id) ?? 'support';
-    return {
-      machineId: m.id,
-      name: m.name,
-      machineType: m.machine_type || 'Production Equipment',
-      serialNumber: m.serial_number ?? null,
-      siteName: siteRel?.name || 'Main Pit',
-      roleCategory: role,
-      horizons: {
-        shift: computeHorizonMetrics({
-          actual: shiftMap.get(m.id) ?? createEmptyMachineAcc(),
-          role,
-          horizonTargets: targets.shift,
-          roleCounts,
-          totalActiveCount: fleet.length,
-        }),
-        daily: computeHorizonMetrics({
-          actual: dailyMap.get(m.id) ?? createEmptyMachineAcc(),
-          role,
-          horizonTargets: targets.daily,
-          roleCounts,
-          totalActiveCount: fleet.length,
-        }),
-        monthly: computeHorizonMetrics({
-          actual: monthlyMap.get(m.id) ?? createEmptyMachineAcc(),
-          role,
-          horizonTargets: targets.monthly,
-          roleCounts,
-          totalActiveCount: fleet.length,
-        }),
-      },
-    };
-  });
+function applyFleetMachineOps(
+  ctx: MachineHorizonContext,
+  ops: FleetMachineOpRow[],
+  hasExplicitDozerRolls: boolean
+): void {
+  for (const op of ops) {
+    const hrs = toNumOrFallback(op.hours_worked, 0);
+    const role = op.machine_id ? ctx.roleByMachine.get(op.machine_id) : undefined;
+    const isFallbackDozer = !hasExplicitDozerRolls && role === 'dozer' && hrs > 0;
+    const rollover = isFallbackDozer ? hrs * DOZER_BCM_PER_HOUR : 0;
+    applyMachineHorizonDelta(ctx, op.machine_id, op.shift_date, op.shift_type, {
+      hours: hrs,
+      rolloverBcm: rollover,
+      pitBcm: rollover,
+    });
+  }
+}
+
+function buildMachineComplianceRow(
+  m: FleetMachineRow,
+  ctx: MachineHorizonContext,
+  targets: ProductionPlatformTargets,
+  totalActiveCount: number
+): ProductionMachineComplianceRow {
+  const siteRel = unwrapSingle(m.site);
+  const role = ctx.roleByMachine.get(m.id) ?? 'support';
+  return {
+    machineId: m.id,
+    name: m.name,
+    machineType: m.machine_type || 'Production Equipment',
+    serialNumber: m.serial_number ?? null,
+    siteName: siteRel?.name || 'Main Pit',
+    roleCategory: role,
+    horizons: {
+      shift: computeHorizonMetrics({
+        actual: ctx.shiftMap.get(m.id) ?? createEmptyMachineAcc(),
+        role,
+        horizonTargets: targets.shift,
+        roleCounts: ctx.roleCounts,
+        totalActiveCount,
+      }),
+      daily: computeHorizonMetrics({
+        actual: ctx.dailyMap.get(m.id) ?? createEmptyMachineAcc(),
+        role,
+        horizonTargets: targets.daily,
+        roleCounts: ctx.roleCounts,
+        totalActiveCount,
+      }),
+      monthly: computeHorizonMetrics({
+        actual: ctx.monthlyMap.get(m.id) ?? createEmptyMachineAcc(),
+        role,
+        horizonTargets: targets.monthly,
+        roleCounts: ctx.roleCounts,
+        totalActiveCount,
+      }),
+    },
+  };
+}
+
+/**
+ * Evaluates active production fleet compliance against Shift, Daily, and Monthly targets.
+ */
+export async function getProductionMachinesTargetReport(
+  asOfDate?: string
+): Promise<ProductionMachinesTargetReport> {
+  const effectiveDate = asOfDate || new Date().toISOString().split('T')[0]!;
+  const { startDate } = getMonthDateBounds(effectiveDate.slice(0, 7));
+
+  const supabase = await createServerSupabaseClient();
+  const [targets, machinesRes, loadsRes, assignmentsRes, dozerRes, opsRes] =
+    await fetchMachinesReportSources(supabase, startDate, effectiveDate);
+
+  const rawMachines = (machinesRes.data ?? []) as unknown as FleetMachineRow[];
+  const filteredMachines = rawMachines.filter((m) => isProductionFleetMachine(m.machine_type));
+  const fleet = filteredMachines.length > 0 ? filteredMachines : rawMachines;
+
+  const loads = (loadsRes.data ?? []) as unknown as FleetLoadRow[];
+  const ops = (opsRes.data ?? []) as unknown as FleetMachineOpRow[];
+  const activeShiftType = determineActiveShiftType(loads, ops, effectiveDate);
+  const ctx = createMachineHorizonContext(fleet, effectiveDate, activeShiftType);
+
+  applyFleetHourlyLoads(ctx, loads);
+  applyFleetExcavatorAssignments(
+    ctx,
+    (assignmentsRes.data ?? []) as unknown as FleetExcavatorAssignmentRow[]
+  );
+  const hasExplicitDozerRolls = applyFleetDozerRolls(
+    ctx,
+    (dozerRes.data ?? []) as unknown as FleetDozerRollRow[]
+  );
+  applyFleetMachineOps(ctx, ops, hasExplicitDozerRolls);
+
+  const rows = fleet.map((m) => buildMachineComplianceRow(m, ctx, targets, fleet.length));
 
   return {
     asOfDate: effectiveDate,
@@ -1306,6 +1740,597 @@ function getDelayCategoryName(cat: RawDelayEntry['delay_category']): string | nu
   return Array.isArray(cat) ? (cat[0]?.name ?? null) : cat.name;
 }
 
+interface MutableShiftBucket {
+  date: string;
+  shiftType: 'day' | 'night';
+  haulBcm: number;
+  excavatorBcm: number;
+  rolloverBcm: number;
+  haulLoads: number;
+  smrHours: number;
+  combinedDelayHours: number;
+}
+
+interface PerformanceContext {
+  dailyDelayHours: Map<string, number>;
+  delayGroupMap: Map<CombinedDelayGroupKey, DelayAccumulator>;
+  shiftMap: Map<string, MutableShiftBucket>;
+}
+
+interface PerfHourlyLoadRow {
+  load_date: string;
+  shift_type: string | null;
+  total_loads: number | null;
+  machine?: { bin_factor?: number | null } | { bin_factor?: number | null }[] | null;
+}
+
+interface PerfExcavatorRow {
+  total_loads?: number | null;
+  total_bcm: number | null;
+  excavator_activity?:
+    | { activity_date: string | null; shift_type: string | null }
+    | { activity_date: string | null; shift_type: string | null }[]
+    | null;
+}
+
+interface PerfDozerRollRow {
+  roll_date: string;
+  shift_type: string | null;
+  hours_operated: number | null;
+}
+
+interface PerfMachineOpRow {
+  shift_date: string;
+  shift_type: string | null;
+  hours_worked: number | null;
+  machine?: { machine_type?: string | null } | { machine_type?: string | null }[] | null;
+  delay_entries?: unknown[] | null;
+}
+
+interface PerfDailyLogNoteRow {
+  log_date: string;
+  shift: string | null;
+  notes: string | null;
+}
+
+async function fetchPerformanceSources(
+  supabase: ServerSupabaseClient,
+  selectedMonth: string,
+  deptId: string | undefined,
+  startDate: string,
+  endDate: string
+) {
+  const baseLogsQuery = supabase.from('daily_logs').select('log_date, shift, notes');
+  const scopedLogsQuery =
+    deptId && typeof baseLogsQuery.eq === 'function'
+      ? baseLogsQuery.eq('department_id', deptId)
+      : baseLogsQuery;
+
+  return Promise.all([
+    getProductionDepartmentData(selectedMonth, deptId),
+    getProductionPlatformTargets(),
+    supabase
+      .from('hourly_loads')
+      .select('load_date, shift_type, total_loads, machine:machines!machine_id(bin_factor)')
+      .gte('load_date', startDate)
+      .lte('load_date', endDate),
+    supabase
+      .from('excavator_dumper_assignments')
+      .select('total_loads, total_bcm, excavator_activity!inner(activity_date, shift_type)')
+      .gte('excavator_activity.activity_date', startDate)
+      .lte('excavator_activity.activity_date', endDate),
+    supabase
+      .from('dozer_rolls')
+      .select('roll_date, shift_type, hours_operated')
+      .gte('roll_date', startDate)
+      .lte('roll_date', endDate),
+    fetchAllPostgrestPages(() =>
+      supabase
+        .from('machine_operations')
+        .select(
+          'shift_date, shift_type, hours_worked, machine:machines(machine_type), delay_entries:delay_entries(duration_hours, deleted_at, delay_category:delay_categories(name))'
+        )
+        .gte('shift_date', startDate)
+        .lte('shift_date', endDate)
+    ),
+    scopedLogsQuery
+      .gte('log_date', startDate)
+      .lte('log_date', endDate)
+      .order('log_date', { ascending: false }),
+  ]);
+}
+
+function createPerformanceContext(): PerformanceContext {
+  const delayGroupMap = new Map<CombinedDelayGroupKey, DelayAccumulator>();
+  for (const key of COMBINED_DELAY_GROUP_ORDER) {
+    delayGroupMap.set(key, { hours: 0, events: 0 });
+  }
+  return {
+    dailyDelayHours: new Map<string, number>(),
+    delayGroupMap,
+    shiftMap: new Map<string, MutableShiftBucket>(),
+  };
+}
+
+function ensurePerformanceShift(
+  shiftMap: Map<string, MutableShiftBucket>,
+  date: string,
+  rawShift: string | null | undefined
+): MutableShiftBucket {
+  const shiftType: 'day' | 'night' = rawShift === 'night' ? 'night' : 'day';
+  const key = `${date}|${shiftType}`;
+  let bucket = shiftMap.get(key);
+  if (!bucket) {
+    bucket = {
+      date,
+      shiftType,
+      haulBcm: 0,
+      excavatorBcm: 0,
+      rolloverBcm: 0,
+      haulLoads: 0,
+      smrHours: 0,
+      combinedDelayHours: 0,
+    };
+    shiftMap.set(key, bucket);
+  }
+  return bucket;
+}
+
+function applyPerformanceHourlyLoads(
+  ctx: PerformanceContext,
+  rows: PerfHourlyLoadRow[]
+): Set<string> {
+  const hourlyShiftKeys = new Set<string>();
+  for (const hl of rows) {
+    const b = ensurePerformanceShift(ctx.shiftMap, hl.load_date, hl.shift_type);
+    const loads = toNumOrFallback(hl.total_loads, 0);
+    if (loads > 0) hourlyShiftKeys.add(`${b.date}|${b.shiftType}`);
+    const machineObj = unwrapSingle(hl.machine);
+    const binFactor = toNumOrFallback(machineObj?.bin_factor, DEFAULT_BIN_FACTOR);
+    b.haulLoads += loads;
+    b.haulBcm += loads * binFactor;
+  }
+  return hourlyShiftKeys;
+}
+
+function applyPerformanceExcavatorAssignments(
+  ctx: PerformanceContext,
+  rows: PerfExcavatorRow[],
+  hourlyShiftKeys: Set<string>
+): void {
+  for (const ea of rows) {
+    const act = unwrapSingle(ea.excavator_activity);
+    if (!act?.activity_date) continue;
+    const b = ensurePerformanceShift(ctx.shiftMap, act.activity_date, act.shift_type);
+    const exLoads = toNumOrFallback(ea.total_loads, 0);
+    b.excavatorBcm += toNumOrFallback(ea.total_bcm, 0);
+    if (!hourlyShiftKeys.has(`${b.date}|${b.shiftType}`) && exLoads > 0) {
+      b.haulLoads += exLoads;
+    }
+  }
+}
+
+function applyPerformanceDozerRolls(
+  ctx: PerformanceContext,
+  rows: PerfDozerRollRow[]
+): Set<string> {
+  const dozerRollShifts = new Set<string>();
+  for (const dr of rows) {
+    const b = ensurePerformanceShift(ctx.shiftMap, dr.roll_date, dr.shift_type);
+    const hrs = toNumOrFallback(dr.hours_operated, 0);
+    if (hrs > 0) {
+      dozerRollShifts.add(`${b.date}|${b.shiftType}`);
+      b.rolloverBcm += hrs * DOZER_BCM_PER_HOUR;
+    }
+  }
+  return dozerRollShifts;
+}
+
+function accumulateDelayEntriesForOp(
+  ctx: PerformanceContext,
+  shiftDate: string,
+  bucket: MutableShiftBucket,
+  entries: RawDelayEntry[]
+): void {
+  for (const entry of entries) {
+    if (entry.deleted_at) continue;
+    const delayHrs = toNumOrFallback(entry.duration_hours, 0);
+    if (delayHrs <= 0) continue;
+    bucket.combinedDelayHours += delayHrs;
+    ctx.dailyDelayHours.set(shiftDate, (ctx.dailyDelayHours.get(shiftDate) ?? 0) + delayHrs);
+    const groupKey = classifyDelayGroup(getDelayCategoryName(entry.delay_category));
+    const groupAcc = ctx.delayGroupMap.get(groupKey)!;
+    groupAcc.hours += delayHrs;
+    groupAcc.events += 1;
+  }
+}
+
+function applyPerformanceMachineOps(
+  ctx: PerformanceContext,
+  rows: PerfMachineOpRow[],
+  dozerRollShifts: Set<string>
+): void {
+  for (const op of rows) {
+    const b = ensurePerformanceShift(ctx.shiftMap, op.shift_date, op.shift_type);
+    const hrs = toNumOrFallback(op.hours_worked, 0);
+    b.smrHours += hrs;
+    const machineObj = unwrapSingle(op.machine);
+    const isDozer = Boolean(machineObj?.machine_type?.toLowerCase().includes('dozer'));
+    if (isDozer && hrs > 0 && !dozerRollShifts.has(`${b.date}|${b.shiftType}`)) {
+      b.rolloverBcm += hrs * DOZER_BCM_PER_HOUR;
+    }
+    const entries = (op.delay_entries ?? []) as RawDelayEntry[];
+    accumulateDelayEntriesForOp(ctx, op.shift_date, b, entries);
+  }
+}
+
+function computeAttainmentPct(actual: number, target: number): number {
+  return target > 0 ? Number(((actual / target) * 100).toFixed(1)) : 0;
+}
+
+function computeShiftProductiveEfficiency(
+  smrHours: number,
+  combinedDelayHours: number,
+  pitBcm: number
+): number {
+  const availableHrs = smrHours + combinedDelayHours;
+  if (availableHrs > 0) {
+    return Number(((smrHours / availableHrs) * 100).toFixed(1));
+  }
+  if (pitBcm <= 0) return 0;
+  const netShiftPct = ((STANDARD_SHIFT_HOURS - combinedDelayHours) / STANDARD_SHIFT_HOURS) * 100;
+  return Number(Math.max(0, netShiftPct).toFixed(1));
+}
+
+function buildPerformanceShiftRows(
+  shiftMap: Map<string, MutableShiftBucket>,
+  monthDailyRows: DailyProductionRollupRow[],
+  pitBcmTarget: number
+): ProductionShiftPerformanceRow[] {
+  const dailyCoalWasteMap = new Map<string, DailyProductionRollupRow>();
+  for (const dr of monthDailyRows) {
+    dailyCoalWasteMap.set(dr.date, dr);
+  }
+
+  return Array.from(shiftMap.values())
+    .sort((a, b) =>
+      a.date === b.date ? (a.shiftType === 'night' ? -1 : 1) : b.date.localeCompare(a.date)
+    )
+    .map((b) => {
+      const pitBcm = Math.round(Math.max(b.haulBcm, b.excavatorBcm) + b.rolloverBcm);
+      const dayRow = dailyCoalWasteMap.get(b.date);
+      const isNight = b.shiftType === 'night';
+      const coalTonnes = isNight
+        ? (dayRow?.nightShiftCoalTonnes ?? 0)
+        : (dayRow?.dayShiftCoalTonnes ?? 0);
+      const wasteTonnes = isNight
+        ? (dayRow?.nightShiftWasteTonnes ?? 0)
+        : (dayRow?.dayShiftWasteTonnes ?? 0);
+
+      return {
+        id: `${b.date}|${b.shiftType}`,
+        date: b.date,
+        shiftType: b.shiftType,
+        pitBcm,
+        pitBcmTarget,
+        pitBcmAttainmentPct: computeAttainmentPct(pitBcm, pitBcmTarget),
+        coalTonnes,
+        wasteTonnes,
+        haulLoads: b.haulLoads,
+        rolloverBcm: Math.round(b.rolloverBcm),
+        smrHours: Number(b.smrHours.toFixed(1)),
+        combinedDelayHours: Number(b.combinedDelayHours.toFixed(1)),
+        productiveEfficiencyPct: computeShiftProductiveEfficiency(
+          b.smrHours,
+          b.combinedDelayHours,
+          pitBcm
+        ),
+      };
+    });
+}
+
+function buildPerformanceDailyRows(
+  monthDailyRows: DailyProductionRollupRow[],
+  dailyDelayHours: Map<string, number>,
+  pitBcmTarget: number
+): ProductionDailyPerformanceRow[] {
+  return monthDailyRows.map((row) => ({
+    date: row.date,
+    hasData: row.hasData,
+    pitBcm: row.totalBcm,
+    pitBcmTarget,
+    pitBcmVariance: row.totalBcm - pitBcmTarget,
+    pitBcmAttainmentPct: computeAttainmentPct(row.totalBcm, pitBcmTarget),
+    coalTonnes: row.totalCoalTonnes,
+    wasteTonnes: row.totalWasteTonnes,
+    haulLoads: row.haulTruckLoads,
+    rolloverBcm: row.dozerPushBcm,
+    smrHours: row.fleetOperatingHours,
+    combinedDelayHours: Number((dailyDelayHours.get(row.date) ?? 0).toFixed(1)),
+  }));
+}
+
+function summarizeWeekRange(
+  wk: { label: string; startDay: number; endDay: number },
+  selectedMonth: string,
+  dailyRows: ProductionDailyPerformanceRow[],
+  pitBcmTarget: number
+): ProductionWeeklyPerformanceRow {
+  const wkStart = formatCalendarDate(selectedMonth, wk.startDay);
+  const wkEnd = formatCalendarDate(selectedMonth, wk.endDay);
+  const inWeek = dailyRows.filter((d) => d.date >= wkStart && d.date <= wkEnd);
+
+  let daysCaptured = 0;
+  let pitBcm = 0;
+  let coalTonnes = 0;
+  let wasteTonnes = 0;
+  let haulLoads = 0;
+  let rolloverBcm = 0;
+  let smrHours = 0;
+  let combinedDelayHours = 0;
+
+  for (const d of inWeek) {
+    if (d.hasData) daysCaptured += 1;
+    pitBcm += d.pitBcm;
+    coalTonnes += d.coalTonnes;
+    wasteTonnes += d.wasteTonnes;
+    haulLoads += d.haulLoads;
+    rolloverBcm += d.rolloverBcm;
+    smrHours += d.smrHours;
+    combinedDelayHours += d.combinedDelayHours;
+  }
+
+  return {
+    weekLabel: wk.label,
+    dateRangeLabel: `${wkStart.slice(5)} to ${wkEnd.slice(5)}`,
+    startDate: wkStart,
+    endDate: wkEnd,
+    daysCaptured,
+    pitBcm,
+    pitBcmTarget,
+    pitBcmAttainmentPct: computeAttainmentPct(pitBcm, pitBcmTarget),
+    coalTonnes,
+    wasteTonnes,
+    haulLoads,
+    rolloverBcm,
+    smrHours: Number(smrHours.toFixed(1)),
+    combinedDelayHours: Number(combinedDelayHours.toFixed(1)),
+  };
+}
+
+function buildPerformanceWeeklyRows(
+  selectedMonth: string,
+  totalDays: number,
+  dailyRows: ProductionDailyPerformanceRow[],
+  pitBcmTarget: number
+): ProductionWeeklyPerformanceRow[] {
+  const weekRanges: Array<{ label: string; startDay: number; endDay: number }> = [
+    { label: 'Week 1', startDay: 1, endDay: 7 },
+    { label: 'Week 2', startDay: 8, endDay: 14 },
+    { label: 'Week 3', startDay: 15, endDay: 21 },
+    { label: 'Week 4', startDay: 22, endDay: 28 },
+  ];
+  if (totalDays > 28) {
+    weekRanges.push({ label: 'Week 5', startDay: 29, endDay: totalDays });
+  }
+  return weekRanges.map((wk) => summarizeWeekRange(wk, selectedMonth, dailyRows, pitBcmTarget));
+}
+
+function buildCombinedDelayGroups(
+  delayGroupMap: Map<CombinedDelayGroupKey, DelayAccumulator>,
+  totals: ProductionMonthReportData['totals']
+): { delayGroups: CombinedDelayGroupSummary[]; totalCombinedDelayHours: number } {
+  let totalCombinedDelayHours = 0;
+  for (const acc of delayGroupMap.values()) {
+    totalCombinedDelayHours += acc.hours;
+  }
+
+  const avgBcmPerSmrHour =
+    totals.fleetOperatingHours > 0
+      ? totals.totalBcm / totals.fleetOperatingHours
+      : DEFAULT_BIN_FACTOR * 8;
+
+  const delayGroups: CombinedDelayGroupSummary[] = COMBINED_DELAY_GROUP_ORDER.map((key) => {
+    const acc = delayGroupMap.get(key)!;
+    return {
+      key,
+      label: COMBINED_DELAY_GROUP_LABELS[key],
+      delayHours: Number(acc.hours.toFixed(1)),
+      delayMinutes: Math.round(acc.hours * MINUTES_PER_HOUR),
+      sharePct: computeAttainmentPct(acc.hours, totalCombinedDelayHours),
+      estimatedPitBcmImpact: Math.round(acc.hours * avgBcmPerSmrHour),
+      eventCount: acc.events,
+    };
+  });
+
+  return { delayGroups, totalCombinedDelayHours };
+}
+
+function buildMonthlyPerformanceRow(
+  selectedMonth: string,
+  monthLabel: string,
+  totals: ProductionMonthReportData['totals'],
+  monthlyTargets: ProductionPlatformTargets['monthly'],
+  totalCombinedDelayHours: number
+): ProductionMonthlyPerformanceRow {
+  return {
+    month: selectedMonth,
+    monthLabel,
+    pitBcm: totals.totalBcm,
+    pitBcmTarget: monthlyTargets.pitBcmTarget,
+    pitBcmAttainmentPct: computeAttainmentPct(totals.totalBcm, monthlyTargets.pitBcmTarget),
+    coalTonnes: totals.coalTonnes,
+    coalTarget: monthlyTargets.coalTonnesTarget,
+    wasteTonnes: totals.wasteTonnes,
+    wasteTarget: monthlyTargets.wasteTonnesTarget,
+    haulLoads: totals.haulTruckLoads,
+    loadsTarget: monthlyTargets.loadsTarget,
+    rolloverBcm: totals.dozerPushBcm,
+    rolloverTarget: monthlyTargets.rolloverTargetBcm,
+    smrHours: totals.fleetOperatingHours,
+    smrHoursTarget: monthlyTargets.smrHoursTarget,
+    combinedDelayHours: Number(totalCombinedDelayHours.toFixed(1)),
+    stripRatio: totals.stripRatio,
+  };
+}
+
+function buildForemanHandoverNotes(logs: PerfDailyLogNoteRow[]): string[] {
+  const notes = logs
+    .filter((l) => Boolean(l.notes && l.notes.trim().length > 0))
+    .slice(0, 5)
+    .map((l) => `${l.log_date} (${l.shift}): ${l.notes!.trim()}`);
+
+  if (notes.length === 0) {
+    notes.push(
+      'Maintain Pit BCM haul cycle focus and clear primary loading benches prior to shift handover.'
+    );
+  }
+  return notes;
+}
+
+function buildForemanSummary(options: {
+  endDate: string;
+  monthLabel: string;
+  totals: ProductionMonthReportData['totals'];
+  monthlyTargets: ProductionPlatformTargets['monthly'];
+  monthlyRow: ProductionMonthlyPerformanceRow;
+  delayGroups: CombinedDelayGroupSummary[];
+  totalCombinedDelayHours: number;
+  logRows: PerfDailyLogNoteRow[];
+}): ForemanReportSummary {
+  const {
+    endDate,
+    monthLabel,
+    totals,
+    monthlyTargets,
+    monthlyRow,
+    delayGroups,
+    totalCombinedDelayHours,
+    logRows,
+  } = options;
+
+  const totalHoursPool = totals.fleetOperatingHours + totalCombinedDelayHours;
+  const productiveEfficiencyPct =
+    totalHoursPool > 0
+      ? Number(((totals.fleetOperatingHours / totalHoursPool) * 100).toFixed(1))
+      : 100;
+
+  const topDelayGroup = [...delayGroups].sort((a, b) => b.delayHours - a.delayHours)[0];
+  const topLabel = topDelayGroup?.label ?? 'Production Delays';
+  const topHours = topDelayGroup?.delayHours.toFixed(1) ?? '0.0';
+  const keyVariances: string[] = [
+    `Pit BCM Moved: ${totals.totalBcm.toLocaleString('en-US')} BCM vs ${monthlyTargets.pitBcmTarget.toLocaleString('en-US')} BCM target (${monthlyRow.pitBcmAttainmentPct}% attainment).`,
+    `Combined Delays recorded: ${totalCombinedDelayHours.toFixed(1)} hrs total — largest driver: ${topLabel} (${topHours} hrs).`,
+    `Active production days captured: ${totals.daysLogged} of ${totals.totalDaysInMonth} calendar days in ${monthLabel}.`,
+  ];
+
+  return {
+    reportDate: endDate,
+    supervisorSummary: `${monthLabel} Foreman Production Summary across ${totals.daysLogged} active day(s): ${totals.totalBcm.toLocaleString('en-US')} Pit BCM moved with ${totalCombinedDelayHours.toFixed(1)} hrs combined delays.`,
+    pitBenchProgress: `Haul Truck Pit BCM: ${totals.haulTruckBcm.toLocaleString('en-US')} BCM · Excavator Pit BCM: ${totals.excavatorBcm.toLocaleString('en-US')} BCM · Dozer Rollover: ${totals.dozerPushBcm.toLocaleString('en-US')} BCM.`,
+    productiveEfficiencyPct,
+    totalPitBcm: totals.totalBcm,
+    pitBcmTarget: monthlyTargets.pitBcmTarget,
+    pitBcmAttainmentPct: monthlyRow.pitBcmAttainmentPct,
+    totalCoalTonnes: totals.coalTonnes,
+    totalWasteTonnes: totals.wasteTonnes,
+    totalHaulLoads: totals.haulTruckLoads,
+    totalRolloverBcm: totals.dozerPushBcm,
+    totalSmrHours: totals.fleetOperatingHours,
+    totalCombinedDelayHours: Number(totalCombinedDelayHours.toFixed(1)),
+    delayGroups,
+    keyVariances,
+    handoverNotes: buildForemanHandoverNotes(logRows),
+  };
+}
+
+function populatePerformanceContext(options: {
+  hourlyRows: PerfHourlyLoadRow[];
+  excavatorRows: PerfExcavatorRow[];
+  dozerRows: PerfDozerRollRow[];
+  opRows: PerfMachineOpRow[];
+}): PerformanceContext {
+  const ctx = createPerformanceContext();
+  const hourlyShiftKeys = applyPerformanceHourlyLoads(ctx, options.hourlyRows);
+  applyPerformanceExcavatorAssignments(ctx, options.excavatorRows, hourlyShiftKeys);
+  const dozerRollShifts = applyPerformanceDozerRolls(ctx, options.dozerRows);
+  applyPerformanceMachineOps(ctx, options.opRows, dozerRollShifts);
+  return ctx;
+}
+
+function assemblePerformanceData(options: {
+  selectedMonth: string;
+  monthLabel: string;
+  endDate: string;
+  totalDays: number;
+  availableMonths: Array<{ value: string; label: string; isPastMonth: boolean }>;
+  monthReport: ProductionMonthReportData;
+  targets: ProductionPlatformTargets;
+  ctx: PerformanceContext;
+  logRows: PerfDailyLogNoteRow[];
+}): ProductionPerformanceData {
+  const {
+    selectedMonth,
+    monthLabel,
+    endDate,
+    totalDays,
+    availableMonths,
+    monthReport,
+    targets,
+    ctx,
+    logRows,
+  } = options;
+  const shiftRows = buildPerformanceShiftRows(
+    ctx.shiftMap,
+    monthReport.dailyRows,
+    targets.shift.pitBcmTarget
+  );
+  const dailyRows = buildPerformanceDailyRows(
+    monthReport.dailyRows,
+    ctx.dailyDelayHours,
+    targets.daily.pitBcmTarget
+  );
+  const weeklyRows = buildPerformanceWeeklyRows(
+    selectedMonth,
+    totalDays,
+    dailyRows,
+    targets.weekly.pitBcmTarget
+  );
+  const { delayGroups, totalCombinedDelayHours } = buildCombinedDelayGroups(
+    ctx.delayGroupMap,
+    monthReport.totals
+  );
+  const monthlyRow = buildMonthlyPerformanceRow(
+    selectedMonth,
+    monthLabel,
+    monthReport.totals,
+    targets.monthly,
+    totalCombinedDelayHours
+  );
+  const foremanSummary = buildForemanSummary({
+    endDate,
+    monthLabel,
+    totals: monthReport.totals,
+    monthlyTargets: targets.monthly,
+    monthlyRow,
+    delayGroups,
+    totalCombinedDelayHours,
+    logRows,
+  });
+  return {
+    selectedMonth,
+    monthLabel,
+    availableMonths,
+    targets,
+    shiftRows,
+    dailyRows,
+    weeklyRows,
+    monthlyRows: [monthlyRow],
+    delayGroups,
+    foremanSummary,
+  };
+}
+
 /**
  * Aggregates Shift, Daily, Weekly, Monthly production performance vs targets,
  * Combined Delays across Production/Engineering/Natural/Non-Site groups, and Foreman Report summary.
@@ -1319,365 +2344,25 @@ export async function getProductionPerformanceData(
   const { startDate, endDate, totalDays, monthLabel } = getMonthDateBounds(selectedMonth);
 
   const supabase = await createServerSupabaseClient();
-  const baseLogsQuery = supabase.from('daily_logs').select('log_date, shift, notes');
-  const scopedLogsQuery =
-    deptId && typeof baseLogsQuery.eq === 'function'
-      ? baseLogsQuery.eq('department_id', deptId)
-      : baseLogsQuery;
-
   const [monthReport, targets, hourlyRes, excavatorRes, dozerRes, opsRes, logsRes] =
-    await Promise.all([
-      getProductionDepartmentData(selectedMonth, deptId),
-      getProductionPlatformTargets(),
-      supabase
-        .from('hourly_loads')
-        .select('load_date, shift_type, total_loads, machine:machines!machine_id(bin_factor)')
-        .gte('load_date', startDate)
-        .lte('load_date', endDate),
-      supabase
-        .from('excavator_dumper_assignments')
-        .select('total_bcm, excavator_activity!inner(activity_date, shift_type)')
-        .gte('excavator_activity.activity_date', startDate)
-        .lte('excavator_activity.activity_date', endDate),
-      supabase
-        .from('dozer_rolls')
-        .select('roll_date, shift_type, hours_operated')
-        .gte('roll_date', startDate)
-        .lte('roll_date', endDate),
-      supabase
-        .from('machine_operations')
-        .select(
-          'shift_date, shift_type, hours_worked, machine:machines(machine_type), delay_entries:delay_entries(duration_hours, deleted_at, delay_category:delay_categories(name))'
-        )
-        .gte('shift_date', startDate)
-        .lte('shift_date', endDate),
-      scopedLogsQuery
-        .gte('log_date', startDate)
-        .lte('log_date', endDate)
-        .order('log_date', { ascending: false }),
-    ]);
+    await fetchPerformanceSources(supabase, selectedMonth, deptId, startDate, endDate);
 
-  const dailyDelayHours = new Map<string, number>();
-  const delayGroupMap = new Map<CombinedDelayGroupKey, DelayAccumulator>();
-  for (const key of COMBINED_DELAY_GROUP_ORDER) {
-    delayGroupMap.set(key, { hours: 0, events: 0 });
-  }
-
-  interface MutableShiftBucket {
-    date: string;
-    shiftType: 'day' | 'night';
-    haulBcm: number;
-    excavatorBcm: number;
-    rolloverBcm: number;
-    haulLoads: number;
-    smrHours: number;
-    combinedDelayHours: number;
-  }
-
-  const shiftMap = new Map<string, MutableShiftBucket>();
-  const ensureShift = (date: string, rawShift: string | null | undefined): MutableShiftBucket => {
-    const shiftType: 'day' | 'night' = rawShift === 'night' ? 'night' : 'day';
-    const key = `${date}|${shiftType}`;
-    let bucket = shiftMap.get(key);
-    if (!bucket) {
-      bucket = {
-        date,
-        shiftType,
-        haulBcm: 0,
-        excavatorBcm: 0,
-        rolloverBcm: 0,
-        haulLoads: 0,
-        smrHours: 0,
-        combinedDelayHours: 0,
-      };
-      shiftMap.set(key, bucket);
-    }
-    return bucket;
-  };
-
-  for (const hl of hourlyRes.data ?? []) {
-    const b = ensureShift(hl.load_date, hl.shift_type);
-    const loads = Number(hl.total_loads) || 0;
-    const machineObj = Array.isArray(hl.machine) ? hl.machine[0] : hl.machine;
-    const binFactor = Number(machineObj?.bin_factor) || DEFAULT_BIN_FACTOR;
-    b.haulLoads += loads;
-    b.haulBcm += loads * binFactor;
-  }
-
-  for (const ea of excavatorRes.data ?? []) {
-    const act = Array.isArray(ea.excavator_activity)
-      ? ea.excavator_activity[0]
-      : ea.excavator_activity;
-    if (!act?.activity_date) continue;
-    const b = ensureShift(act.activity_date, act.shift_type);
-    b.excavatorBcm += Number(ea.total_bcm) || 0;
-  }
-
-  for (const op of opsRes.data ?? []) {
-    const b = ensureShift(op.shift_date, op.shift_type);
-    const hrs = Number(op.hours_worked) || 0;
-    b.smrHours += hrs;
-    const machineObj = Array.isArray(op.machine) ? op.machine[0] : op.machine;
-    const isDozer = Boolean(machineObj?.machine_type?.toLowerCase().includes('dozer'));
-    if (isDozer && hrs > 0) {
-      b.rolloverBcm += hrs * DOZER_BCM_PER_HOUR;
-    }
-
-    const entries = (op.delay_entries ?? []) as unknown as RawDelayEntry[];
-    for (const entry of entries) {
-      if (entry.deleted_at) continue;
-      const delayHrs = Number(entry.duration_hours) || 0;
-      if (delayHrs <= 0) continue;
-      b.combinedDelayHours += delayHrs;
-      dailyDelayHours.set(op.shift_date, (dailyDelayHours.get(op.shift_date) ?? 0) + delayHrs);
-      const groupKey = classifyDelayGroup(getDelayCategoryName(entry.delay_category));
-      const groupAcc = delayGroupMap.get(groupKey)!;
-      groupAcc.hours += delayHrs;
-      groupAcc.events += 1;
-    }
-  }
-
-  for (const dr of dozerRes.data ?? []) {
-    const b = ensureShift(dr.roll_date, dr.shift_type);
-    const hrs = Number(dr.hours_operated) || 0;
-    if (hrs > 0 && b.rolloverBcm === 0) {
-      b.rolloverBcm += hrs * DOZER_BCM_PER_HOUR;
-    }
-  }
-
-  const dailyCoalWasteMap = new Map<string, DailyProductionRollupRow>();
-  for (const dr of monthReport.dailyRows) {
-    dailyCoalWasteMap.set(dr.date, dr);
-  }
-
-  const shiftRows: ProductionShiftPerformanceRow[] = Array.from(shiftMap.values())
-    .sort((a, b) =>
-      a.date === b.date ? (a.shiftType === 'night' ? -1 : 1) : b.date.localeCompare(a.date)
-    )
-    .map((b) => {
-      const pitBcm = Math.round(Math.max(b.haulBcm, b.excavatorBcm) + b.rolloverBcm);
-      const dayRow = dailyCoalWasteMap.get(b.date);
-      const coalTonnes =
-        b.shiftType === 'night'
-          ? (dayRow?.nightShiftCoalTonnes ?? 0)
-          : (dayRow?.dayShiftCoalTonnes ?? 0);
-      const wasteTonnes =
-        b.shiftType === 'night'
-          ? (dayRow?.nightShiftWasteTonnes ?? 0)
-          : (dayRow?.dayShiftWasteTonnes ?? 0);
-      const pitBcmTarget = targets.shift.pitBcmTarget;
-      const pitBcmAttainmentPct =
-        pitBcmTarget > 0 ? Number(((pitBcm / pitBcmTarget) * 100).toFixed(1)) : 0;
-      const availableHrs = b.smrHours + b.combinedDelayHours;
-      const productiveEfficiencyPct =
-        availableHrs > 0
-          ? Number(((b.smrHours / availableHrs) * 100).toFixed(1))
-          : pitBcm > 0
-            ? Number(
-                Math.max(
-                  0,
-                  ((STANDARD_SHIFT_HOURS - b.combinedDelayHours) / STANDARD_SHIFT_HOURS) * 100
-                ).toFixed(1)
-              )
-            : 0;
-
-      return {
-        id: `${b.date}|${b.shiftType}`,
-        date: b.date,
-        shiftType: b.shiftType,
-        pitBcm,
-        pitBcmTarget,
-        pitBcmAttainmentPct,
-        coalTonnes,
-        wasteTonnes,
-        haulLoads: b.haulLoads,
-        rolloverBcm: Math.round(b.rolloverBcm),
-        smrHours: Number(b.smrHours.toFixed(1)),
-        combinedDelayHours: Number(b.combinedDelayHours.toFixed(1)),
-        productiveEfficiencyPct,
-      };
-    });
-
-  const dailyRows: ProductionDailyPerformanceRow[] = monthReport.dailyRows.map((row) => {
-    const pitBcmTarget = targets.daily.pitBcmTarget;
-    const delayHrs = Number((dailyDelayHours.get(row.date) ?? 0).toFixed(1));
-    const pitBcmVariance = row.totalBcm - pitBcmTarget;
-    const pitBcmAttainmentPct =
-      pitBcmTarget > 0 ? Number(((row.totalBcm / pitBcmTarget) * 100).toFixed(1)) : 0;
-    return {
-      date: row.date,
-      hasData: row.hasData,
-      pitBcm: row.totalBcm,
-      pitBcmTarget,
-      pitBcmVariance,
-      pitBcmAttainmentPct,
-      coalTonnes: row.totalCoalTonnes,
-      wasteTonnes: row.totalWasteTonnes,
-      haulLoads: row.haulTruckLoads,
-      rolloverBcm: row.dozerPushBcm,
-      smrHours: row.fleetOperatingHours,
-      combinedDelayHours: delayHrs,
-    };
+  const ctx = populatePerformanceContext({
+    hourlyRows: (hourlyRes.data ?? []) as unknown as PerfHourlyLoadRow[],
+    excavatorRows: (excavatorRes.data ?? []) as unknown as PerfExcavatorRow[],
+    dozerRows: (dozerRes.data ?? []) as unknown as PerfDozerRollRow[],
+    opRows: (opsRes.data ?? []) as unknown as PerfMachineOpRow[],
   });
 
-  const weekRanges: Array<{ label: string; startDay: number; endDay: number }> = [
-    { label: 'Week 1', startDay: 1, endDay: 7 },
-    { label: 'Week 2', startDay: 8, endDay: 14 },
-    { label: 'Week 3', startDay: 15, endDay: 21 },
-    { label: 'Week 4', startDay: 22, endDay: 28 },
-  ];
-  if (totalDays > 28) {
-    weekRanges.push({ label: 'Week 5', startDay: 29, endDay: totalDays });
-  }
-
-  const weeklyRows: ProductionWeeklyPerformanceRow[] = weekRanges.map((wk) => {
-    const wkStart = formatCalendarDate(selectedMonth, wk.startDay);
-    const wkEnd = formatCalendarDate(selectedMonth, wk.endDay);
-    let daysCaptured = 0;
-    let pitBcm = 0;
-    let coalTonnes = 0;
-    let wasteTonnes = 0;
-    let haulLoads = 0;
-    let rolloverBcm = 0;
-    let smrHours = 0;
-    let combinedDelayHours = 0;
-
-    for (const d of dailyRows) {
-      if (d.date >= wkStart && d.date <= wkEnd) {
-        if (d.hasData) daysCaptured += 1;
-        pitBcm += d.pitBcm;
-        coalTonnes += d.coalTonnes;
-        wasteTonnes += d.wasteTonnes;
-        haulLoads += d.haulLoads;
-        rolloverBcm += d.rolloverBcm;
-        smrHours += d.smrHours;
-        combinedDelayHours += d.combinedDelayHours;
-      }
-    }
-
-    const pitBcmTarget = targets.weekly.pitBcmTarget;
-    return {
-      weekLabel: wk.label,
-      dateRangeLabel: `${wkStart.slice(5)} to ${wkEnd.slice(5)}`,
-      startDate: wkStart,
-      endDate: wkEnd,
-      daysCaptured,
-      pitBcm,
-      pitBcmTarget,
-      pitBcmAttainmentPct:
-        pitBcmTarget > 0 ? Number(((pitBcm / pitBcmTarget) * 100).toFixed(1)) : 0,
-      coalTonnes,
-      wasteTonnes,
-      haulLoads,
-      rolloverBcm,
-      smrHours: Number(smrHours.toFixed(1)),
-      combinedDelayHours: Number(combinedDelayHours.toFixed(1)),
-    };
-  });
-
-  let totalCombinedDelayHours = 0;
-  for (const acc of delayGroupMap.values()) {
-    totalCombinedDelayHours += acc.hours;
-  }
-  const avgBcmPerSmrHour =
-    monthReport.totals.fleetOperatingHours > 0
-      ? monthReport.totals.totalBcm / monthReport.totals.fleetOperatingHours
-      : DEFAULT_BIN_FACTOR * 8;
-
-  const delayGroups: CombinedDelayGroupSummary[] = COMBINED_DELAY_GROUP_ORDER.map((key) => {
-    const acc = delayGroupMap.get(key)!;
-    const delayHours = Number(acc.hours.toFixed(1));
-    const sharePct =
-      totalCombinedDelayHours > 0
-        ? Number(((acc.hours / totalCombinedDelayHours) * 100).toFixed(1))
-        : 0;
-    return {
-      key,
-      label: COMBINED_DELAY_GROUP_LABELS[key],
-      delayHours,
-      delayMinutes: Math.round(acc.hours * MINUTES_PER_HOUR),
-      sharePct,
-      estimatedPitBcmImpact: Math.round(acc.hours * avgBcmPerSmrHour),
-      eventCount: acc.events,
-    };
-  });
-
-  const monthlyRow: ProductionMonthlyPerformanceRow = {
-    month: selectedMonth,
-    monthLabel,
-    pitBcm: monthReport.totals.totalBcm,
-    pitBcmTarget: targets.monthly.pitBcmTarget,
-    pitBcmAttainmentPct:
-      targets.monthly.pitBcmTarget > 0
-        ? Number(((monthReport.totals.totalBcm / targets.monthly.pitBcmTarget) * 100).toFixed(1))
-        : 0,
-    coalTonnes: monthReport.totals.coalTonnes,
-    coalTarget: targets.monthly.coalTonnesTarget,
-    wasteTonnes: monthReport.totals.wasteTonnes,
-    wasteTarget: targets.monthly.wasteTonnesTarget,
-    haulLoads: monthReport.totals.haulTruckLoads,
-    loadsTarget: targets.monthly.loadsTarget,
-    rolloverBcm: monthReport.totals.dozerPushBcm,
-    rolloverTarget: targets.monthly.rolloverTargetBcm,
-    smrHours: monthReport.totals.fleetOperatingHours,
-    smrHoursTarget: targets.monthly.smrHoursTarget,
-    combinedDelayHours: Number(totalCombinedDelayHours.toFixed(1)),
-    stripRatio: monthReport.totals.stripRatio,
-  };
-
-  const totalHoursPool = monthReport.totals.fleetOperatingHours + totalCombinedDelayHours;
-  const productiveEfficiencyPct =
-    totalHoursPool > 0
-      ? Number(((monthReport.totals.fleetOperatingHours / totalHoursPool) * 100).toFixed(1))
-      : 100;
-
-  const topDelayGroup = [...delayGroups].sort((a, b) => b.delayHours - a.delayHours)[0];
-  const keyVariances: string[] = [
-    `Pit BCM Moved: ${monthReport.totals.totalBcm.toLocaleString('en-US')} BCM vs ${targets.monthly.pitBcmTarget.toLocaleString('en-US')} BCM target (${monthlyRow.pitBcmAttainmentPct}% attainment).`,
-    `Combined Delays recorded: ${totalCombinedDelayHours.toFixed(1)} hrs total — largest driver: ${topDelayGroup?.label ?? 'Production Delays'} (${topDelayGroup?.delayHours.toFixed(1) ?? '0.0'} hrs).`,
-    `Active production days captured: ${monthReport.totals.daysLogged} of ${monthReport.totals.totalDaysInMonth} calendar days in ${monthLabel}.`,
-  ];
-
-  const handoverNotes = (logsRes.data ?? [])
-    .filter((l) => Boolean(l.notes && l.notes.trim().length > 0))
-    .slice(0, 5)
-    .map((l) => `${l.log_date} (${l.shift}): ${l.notes!.trim()}`);
-
-  if (handoverNotes.length === 0) {
-    handoverNotes.push(
-      'Maintain Pit BCM haul cycle focus and clear primary loading benches prior to shift handover.'
-    );
-  }
-
-  const foremanSummary: ForemanReportSummary = {
-    reportDate: endDate,
-    supervisorSummary: `${monthLabel} Foreman Production Summary across ${monthReport.totals.daysLogged} active day(s): ${monthReport.totals.totalBcm.toLocaleString('en-US')} Pit BCM moved with ${totalCombinedDelayHours.toFixed(1)} hrs combined delays.`,
-    pitBenchProgress: `Haul Truck Pit BCM: ${monthReport.totals.haulTruckBcm.toLocaleString('en-US')} BCM · Excavator Pit BCM: ${monthReport.totals.excavatorBcm.toLocaleString('en-US')} BCM · Dozer Rollover: ${monthReport.totals.dozerPushBcm.toLocaleString('en-US')} BCM.`,
-    productiveEfficiencyPct,
-    totalPitBcm: monthReport.totals.totalBcm,
-    pitBcmTarget: targets.monthly.pitBcmTarget,
-    pitBcmAttainmentPct: monthlyRow.pitBcmAttainmentPct,
-    totalCoalTonnes: monthReport.totals.coalTonnes,
-    totalWasteTonnes: monthReport.totals.wasteTonnes,
-    totalHaulLoads: monthReport.totals.haulTruckLoads,
-    totalRolloverBcm: monthReport.totals.dozerPushBcm,
-    totalSmrHours: monthReport.totals.fleetOperatingHours,
-    totalCombinedDelayHours: Number(totalCombinedDelayHours.toFixed(1)),
-    delayGroups,
-    keyVariances,
-    handoverNotes,
-  };
-
-  return {
+  return assemblePerformanceData({
     selectedMonth,
     monthLabel,
+    endDate,
+    totalDays,
     availableMonths,
+    monthReport,
     targets,
-    shiftRows,
-    dailyRows,
-    weeklyRows,
-    monthlyRows: [monthlyRow],
-    delayGroups,
-    foremanSummary,
-  };
+    ctx,
+    logRows: (logsRes.data ?? []) as unknown as PerfDailyLogNoteRow[],
+  });
 }

@@ -101,7 +101,6 @@ export default async function ExcavatorActivityPage({
       .select(
         '*, machine:machines(name), operator:operators(full_name), site:sites(name), block_mined:mine_blocks(name, code)'
       )
-      .eq('department_id', deptId)
       .eq('activity_date', today)
       .order('created_at', { ascending: false }),
     getMineralRegistry(),

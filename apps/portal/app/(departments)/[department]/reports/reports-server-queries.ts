@@ -205,6 +205,97 @@ interface CachedReportsRawDataPayload {
   productionEntries: [string, { coal_tonnes: number; waste_tonnes: number }][];
 }
 
+function sumNumericField(items: unknown, field: string): number {
+  if (!Array.isArray(items)) return 0;
+  let total = 0;
+  for (const item of items as Array<Record<string, unknown>>) {
+    total += Number(item?.[field] ?? 0);
+  }
+  return total;
+}
+
+function normalizeEmbeddedList(raw: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(raw)) return raw as Array<Record<string, unknown>>;
+  if (raw) return [raw as Record<string, unknown>];
+  return [];
+}
+
+function recordEmbeddedDailyRow(
+  row: Record<string, unknown>,
+  machineHoursMap: Map<string, number>,
+  fuelLogsMap: Map<string, number>,
+  productionMap: Map<string, { coal_tonnes: number; waste_tonnes: number }>
+): void {
+  const rowId = String(row.id ?? '');
+  if (!rowId) return;
+
+  const sumMh = sumNumericField(row.machine_hours, 'hours_worked');
+  if (sumMh > 0) machineHoursMap.set(rowId, sumMh);
+
+  const sumFl = sumNumericField(row.fuel_logs, 'diesel_litres');
+  if (sumFl > 0) fuelLogsMap.set(rowId, sumFl);
+
+  const firstPl = normalizeEmbeddedList(row.production_logs)[0];
+  if (firstPl) {
+    productionMap.set(rowId, {
+      coal_tonnes: Number(firstPl.coal_tonnes ?? 0),
+      waste_tonnes: Number(firstPl.waste_tonnes ?? 0),
+    });
+  }
+}
+
+function hasAnyEmbeddedDailyRelation(sampleRow: Record<string, unknown> | undefined): boolean {
+  if (!sampleRow) return false;
+  if ('machine_hours' in sampleRow) return true;
+  if ('fuel_logs' in sampleRow) return true;
+  return 'production_logs' in sampleRow;
+}
+
+function populateEmbeddedDailyRelations(
+  rawDailyList: Array<Record<string, unknown>>,
+  machineHoursMap: Map<string, number>,
+  fuelLogsMap: Map<string, number>,
+  productionMap: Map<string, { coal_tonnes: number; waste_tonnes: number }>
+): boolean {
+  if (!hasAnyEmbeddedDailyRelation(rawDailyList[0])) return false;
+  for (const row of rawDailyList) {
+    recordEmbeddedDailyRow(row, machineHoursMap, fuelLogsMap, productionMap);
+  }
+  return true;
+}
+
+const POSTGREST_PAGE_SIZE = 1000;
+const MAX_PAGINATED_PAGES = 10;
+
+async function fetchAllOperationsPages<T>(
+  buildQuery: () => {
+    range?: (
+      from: number,
+      to: number
+    ) => PromiseLike<{ data: T[] | null; error?: { message?: string } | null }>;
+  } & PromiseLike<{ data: T[] | null; error?: { message?: string } | null }>
+): Promise<{ data: T[] | null; error: { message?: string } | null }> {
+  const firstQuery = buildQuery();
+  if (typeof firstQuery.range !== 'function') {
+    const res = await firstQuery;
+    return { data: res.data ?? null, error: res.error ?? null };
+  }
+  const allRows: T[] = [];
+  for (let page = 0; page < MAX_PAGINATED_PAGES; page += 1) {
+    const from = page * POSTGREST_PAGE_SIZE;
+    const to = from + POSTGREST_PAGE_SIZE - 1;
+    const q = page === 0 ? firstQuery : buildQuery();
+    const res = await q.range!(from, to);
+    if (res.error) {
+      return { data: allRows.length > 0 ? allRows : null, error: res.error };
+    }
+    const batch = res.data ?? [];
+    allRows.push(...batch);
+    if (batch.length < POSTGREST_PAGE_SIZE) break;
+  }
+  return { data: allRows, error: null };
+}
+
 export async function fetchDepartmentReportsRawData(params: {
   supabase: DepartmentSupabaseClient;
   deptId: string;
@@ -218,7 +309,8 @@ export async function fetchDepartmentReportsRawData(params: {
 
   const cachedPayload = await withCache<CachedReportsRawDataPayload>(
     async () => {
-      const isControlRoom = deptSlug === 'control-room';
+      const isCrossFleetDept =
+        deptSlug === 'control-room' || deptSlug === 'availability-utilization';
       let dailyLogsQuery = supabase
         .from('daily_logs')
         .select(
@@ -228,7 +320,7 @@ export async function fetchDepartmentReportsRawData(params: {
         .lte('log_date', toDateStr)
         .order('log_date', { ascending: false });
 
-      if (!isControlRoom && deptId) {
+      if (!isCrossFleetDept && deptId) {
         dailyLogsQuery = dailyLogsQuery.eq('department_id', deptId);
       }
 
@@ -245,14 +337,16 @@ export async function fetchDepartmentReportsRawData(params: {
         { data: rawOperators },
         completeness,
       ] = await Promise.all([
-        supabase
-          .from('machine_operations')
-          .select(
-            'id, machine_id, shift_date, shift_type, start_smu, end_smu, hours_worked, operator_name, machine:machines(name, machine_type, bin_factor, serial_number, sites(name)), operator:operators(full_name), site:sites(name), delay_entries:delay_entries(duration_hours, manual_duration_hours, is_manual_override, deleted_at, description, delay_category:delay_categories(name))'
-          )
-          .gte('shift_date', fromDateStr)
-          .lte('shift_date', toDateStr)
-          .order('shift_date', { ascending: false }),
+        fetchAllOperationsPages<RawMachineOperationRow>(() =>
+          supabase
+            .from('machine_operations')
+            .select(
+              'id, machine_id, shift_date, shift_type, start_smu, end_smu, hours_worked, operator_name, machine:machines(name, machine_type, bin_factor, serial_number, sites(name)), operator:operators(full_name), site:sites(name), delay_entries:delay_entries(duration_hours, manual_duration_hours, is_manual_override, deleted_at, description, delay_category:delay_categories(name))'
+            )
+            .gte('shift_date', fromDateStr)
+            .lte('shift_date', toDateStr)
+            .order('shift_date', { ascending: false })
+        ),
         supabase
           .from('hourly_loads')
           .select(
@@ -332,54 +426,13 @@ export async function fetchDepartmentReportsRawData(params: {
       const productionMap = new Map<string, { coal_tonnes: number; waste_tonnes: number }>();
 
       // Check if embedded relations were returned in daily_logs
-      let hasEmbeddedRelations = false;
-      const rawDailyList = (dailyLogs || []) as Array<Record<string, unknown>>;
-      if (rawDailyList.length > 0) {
-        const sampleRow = rawDailyList[0];
-        if (
-          sampleRow &&
-          ('machine_hours' in sampleRow ||
-            'fuel_logs' in sampleRow ||
-            'production_logs' in sampleRow)
-        ) {
-          hasEmbeddedRelations = true;
-          for (const row of rawDailyList) {
-            const rowId = String(row.id || '');
-            if (!rowId) continue;
-
-            const mhList = Array.isArray(row.machine_hours)
-              ? (row.machine_hours as Array<Record<string, unknown>>)
-              : [];
-            const sumMh = mhList.reduce(
-              (acc: number, item) => acc + (Number(item?.hours_worked) || 0),
-              0
-            );
-            if (sumMh > 0) machineHoursMap.set(rowId, sumMh);
-
-            const flList = Array.isArray(row.fuel_logs)
-              ? (row.fuel_logs as Array<Record<string, unknown>>)
-              : [];
-            const sumFl = flList.reduce(
-              (acc: number, item) => acc + (Number(item?.diesel_litres) || 0),
-              0
-            );
-            if (sumFl > 0) fuelLogsMap.set(rowId, sumFl);
-
-            const plList = Array.isArray(row.production_logs)
-              ? (row.production_logs as Array<Record<string, unknown>>)
-              : row.production_logs
-                ? [row.production_logs as Record<string, unknown>]
-                : [];
-            if (plList.length > 0) {
-              const firstPl = plList[0];
-              productionMap.set(rowId, {
-                coal_tonnes: Number(firstPl?.coal_tonnes) || 0,
-                waste_tonnes: Number(firstPl?.waste_tonnes) || 0,
-              });
-            }
-          }
-        }
-      }
+      const rawDailyList = (dailyLogs ?? []) as Array<Record<string, unknown>>;
+      const hasEmbeddedRelations = populateEmbeddedDailyRelations(
+        rawDailyList,
+        machineHoursMap,
+        fuelLogsMap,
+        productionMap
+      );
 
       // Fallback: If relations were not embedded (e.g., in unit test mocks), execute fallback query
       if (!hasEmbeddedRelations) {
@@ -447,7 +500,7 @@ export async function fetchDepartmentReportsRawData(params: {
     },
     {
       category: CacheCategory.SHIFT,
-      keyParts: [deptId, deptSlug, fromDateStr, toDateStr, todayStr, currentShift],
+      keyParts: ['reports-v2', deptId, deptSlug, fromDateStr, toDateStr, todayStr, currentShift],
       tags: [
         `dept:${deptId}`,
         'table:machine_operations',

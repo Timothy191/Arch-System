@@ -362,7 +362,6 @@ export default async function EngineeringNotesPage({
            delay_category:delay_categories(name)
          )`
       )
-      .eq('department_id', deptId)
       .eq('shift_date', today)
       .eq('shift_type', currentShift),
     supabase
