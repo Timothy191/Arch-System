@@ -167,6 +167,12 @@ export function ExcavatorDropdown({
     closeMenu(true);
   };
 
+  const handleBoundaryKey = (event: KeyboardEvent<HTMLButtonElement>, index: number | 'last') => {
+    if (!isOpen || flatOptions.length === 0) return;
+    event.preventDefault();
+    setActiveIndex(index === 'last' ? flatOptions.length - 1 : index);
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
 
@@ -180,16 +186,13 @@ export function ExcavatorDropdown({
         moveActiveIndex(-1);
       },
       Home: () => {
-        if (!isOpen || flatOptions.length === 0) return;
-        event.preventDefault();
-        setActiveIndex(0);
+        handleBoundaryKey(event, 0);
       },
       End: () => {
-        if (!isOpen || flatOptions.length === 0) return;
-        event.preventDefault();
-        setActiveIndex(flatOptions.length - 1);
+        handleBoundaryKey(event, 'last');
       },
       Enter: () => {
+        if (event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         handleSelectKey();
       },

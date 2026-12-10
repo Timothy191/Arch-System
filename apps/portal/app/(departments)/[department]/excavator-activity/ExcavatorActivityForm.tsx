@@ -80,6 +80,7 @@ import {
   buildCategoryLoadTable,
   buildInitialCategorySubLedger,
   computeCategoryLoadCounts,
+  computeLiveSmrTelemetry,
   createEmptyCategorySubLedger,
   type ExcavatorCategorySubLedger,
   type ExcavatorShiftTemplate,
@@ -558,6 +559,17 @@ export function ExcavatorActivityForm({
     (excavatorId: string, shiftType: HourlyShift): ExcavatorShiftTelemetryDraft => {
       const key = buildExcavatorShiftTelemetryKey(excavatorId, shiftType);
       const source = initialShiftTelemetry[key] ?? fallbackTelemetryMap[key];
+      const exactAct = todayActivities.find(
+        (a) => a.machine_id === excavatorId && a.shift_type === shiftType
+      );
+      const excSiteId =
+        exactAct?.site_id ?? excavators.find((e) => e.id === excavatorId)?.site_id ?? null;
+      const status: 'draft' | 'finalized' | undefined =
+        source?.stopSmr != null && source?.operatorId && excSiteId
+          ? 'finalized'
+          : source?.startSmrSource === 'current_shift' || exactAct
+            ? 'draft'
+            : undefined;
       return {
         startSmrInput: source?.startSmr != null ? String(source.startSmr) : '',
         stopSmrInput: source?.stopSmr != null ? String(source.stopSmr) : '',
@@ -567,9 +579,10 @@ export function ExcavatorActivityForm({
         isDirty: false,
         isSaving: false,
         lastSavedAt: null,
+        status,
       };
     },
-    [initialShiftTelemetry, fallbackTelemetryMap]
+    [initialShiftTelemetry, fallbackTelemetryMap, todayActivities, excavators]
   );
 
   const [shiftDrafts, setShiftDrafts] = useState<Record<string, ExcavatorShiftTelemetryDraft>>(
@@ -585,20 +598,44 @@ export function ExcavatorActivityForm({
     }
   );
 
+  useEffect(() => {
+    setShiftDrafts((prev) => {
+      const next: Record<string, ExcavatorShiftTelemetryDraft> = {};
+      for (const exc of excavators) {
+        for (const sh of ['day', 'night'] as const) {
+          const key = buildExcavatorShiftTelemetryKey(exc.id, sh);
+          const existing = prev[key];
+          if (existing && (existing.isDirty || existing.isSaving)) {
+            next[key] = existing;
+          } else {
+            const fresh = buildDraftFromTelemetry(exc.id, sh);
+            next[key] = existing?.lastSavedAt
+              ? { ...fresh, lastSavedAt: existing.lastSavedAt }
+              : fresh;
+          }
+        }
+      }
+      return next;
+    });
+  }, [excavators, buildDraftFromTelemetry]);
+
   const [carriedOverUnverified, setCarriedOverUnverified] = useState<Record<string, boolean>>({});
   const [finalizeErrors, setFinalizeErrors] = useState<Record<string, string | null>>({});
   const [isBatchHydrating, setIsBatchHydrating] = useState(false);
+  const dirtySubLedgersRef = useRef<Set<string>>(new Set());
 
   const [subLedgers, setSubLedgers] = useState<Record<string, ExcavatorCategorySubLedger>>(() => {
     const seeded: Record<string, ExcavatorCategorySubLedger> = {};
     for (const exc of excavators) {
       for (const sh of ['day', 'night'] as const) {
         const key = buildExcavatorShiftTelemetryKey(exc.id, sh);
-        const act = resolveActivityForExcavator(exc.id, todayActivities, sh);
+        const exactAct = todayActivities.find(
+          (a) => a.machine_id === exc.id && a.shift_type === sh
+        );
         seeded[key] = buildInitialCategorySubLedger({
           excavatorId: exc.id,
           shift: sh,
-          activityId: act?.id ?? null,
+          activityId: exactAct?.id ?? null,
           loads: todayDumperLoads,
           assignments: todayAssignments,
           mineralRegistry,
@@ -607,6 +644,33 @@ export function ExcavatorActivityForm({
     }
     return seeded;
   });
+
+  useEffect(() => {
+    setSubLedgers((prev) => {
+      const next: Record<string, ExcavatorCategorySubLedger> = {};
+      for (const exc of excavators) {
+        for (const sh of ['day', 'night'] as const) {
+          const key = buildExcavatorShiftTelemetryKey(exc.id, sh);
+          if (dirtySubLedgersRef.current.has(key) && prev[key]) {
+            next[key] = prev[key]!;
+          } else {
+            const exactAct = activitiesState.find(
+              (a) => a.machine_id === exc.id && a.shift_type === sh
+            );
+            next[key] = buildInitialCategorySubLedger({
+              excavatorId: exc.id,
+              shift: sh,
+              activityId: exactAct?.id ?? null,
+              loads: loadsState,
+              assignments: todayAssignments,
+              mineralRegistry,
+            });
+          }
+        }
+      }
+      return next;
+    });
+  }, [excavators, loadsState, activitiesState, todayAssignments, mineralRegistry]);
 
   const confirmCarriedOver = useCallback(
     (excavatorId: string) => {
@@ -625,6 +689,7 @@ export function ExcavatorActivityForm({
       ) => ExcavatorCategorySubLedger[ExcavatorActivityMaterial]
     ) => {
       const key = buildExcavatorShiftTelemetryKey(excavatorId, selectedShift);
+      dirtySubLedgersRef.current.add(key);
       setSubLedgers((prev) => {
         const current = prev[key] ?? createEmptyCategorySubLedger();
         return {
@@ -659,7 +724,7 @@ export function ExcavatorActivityForm({
     (excavatorId: string) => {
       const key = buildExcavatorShiftTelemetryKey(excavatorId, selectedShift);
       const template = shiftTemplates[key];
-      if (!template || !template.hasPreviousTemplate) return;
+      if (!template?.hasPreviousTemplate) return;
 
       setExcavatorSites((prev) => ({ ...prev, [excavatorId]: template.siteId ?? '' }));
       setExcavatorBlocks((prev) => ({ ...prev, [excavatorId]: template.blockId ?? '' }));
@@ -788,8 +853,20 @@ export function ExcavatorActivityForm({
     async (excavator: ExcavatorMachine, mode: 'draft' | 'finalize' = 'finalize') => {
       const key = buildExcavatorShiftTelemetryKey(excavator.id, selectedShift);
       const draft = shiftDrafts[key] ?? buildDraftFromTelemetry(excavator.id, selectedShift);
+      if (draft.isSaving) return;
+
       const parsedStart = draft.startSmrInput.trim() ? Number(draft.startSmrInput) : null;
       const parsedStop = draft.stopSmrInput.trim() ? Number(draft.stopSmrInput) : null;
+
+      if (
+        (parsedStart !== null && (!Number.isFinite(parsedStart) || parsedStart < 0)) ||
+        (parsedStop !== null && (!Number.isFinite(parsedStop) || parsedStop < 0))
+      ) {
+        const msg = 'Enter valid non-negative SMR values.';
+        setFinalizeErrors((prev) => ({ ...prev, [key]: msg }));
+        toast.error(msg);
+        return;
+      }
 
       if (parsedStart !== null && parsedStop !== null && parsedStop < parsedStart) {
         const msg = 'Stop SMR must be greater than or equal to Start SMR.';
@@ -865,6 +942,7 @@ export function ExcavatorActivityForm({
           dumperAssignments,
         });
 
+        dirtySubLedgersRef.current.delete(key);
         setShiftDrafts((prev) => ({
           ...prev,
           [key]: {
@@ -890,6 +968,7 @@ export function ExcavatorActivityForm({
         });
       } catch (err) {
         logError(err, { context: 'save_excavator_shift_telemetry' });
+        dirtySubLedgersRef.current.delete(key);
         setShiftDrafts((prev) => ({
           ...prev,
           [key]: { ...draft, isSaving: false },
@@ -1452,8 +1531,14 @@ export function ExcavatorActivityForm({
 
                 const currentDraft =
                   shiftDrafts[shiftKey] ?? buildDraftFromTelemetry(excavator.id, selectedShift);
+                const liveSmr = computeLiveSmrTelemetry(
+                  currentDraft.startSmrInput,
+                  currentDraft.stopSmrInput,
+                  shiftDelayHours[shiftKey] ?? 0
+                );
                 const isFinalizeReady =
-                  Boolean(currentDraft.stopSmrInput.trim()) &&
+                  liveSmr.isValid &&
+                  liveSmr.stopVal !== null &&
                   Boolean(currentDraft.operatorId) &&
                   Boolean(currentSiteId);
 
@@ -1474,6 +1559,7 @@ export function ExcavatorActivityForm({
                       onKeyDown={(e) => {
                         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                           e.preventDefault();
+                          if (currentDraft.isSaving) return;
                           handleSaveShiftTelemetry(
                             excavator,
                             isFinalizeReady ? 'finalize' : 'draft'

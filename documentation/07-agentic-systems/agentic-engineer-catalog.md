@@ -58,7 +58,7 @@
 | `workspace-onboard` | `.agents/skills` | `.agents/skills/workspace-onboard/SKILL.md` | Bootstrap and verify a standalone or nested Arch-System monorepo checkout, dependencies, environment templates, policies, and MCP… |
 | `ci-local` | `.qoder/skills` | `.qoder/skills/ci-local/SKILL.md` | Replay Arch-System's GitHub Actions job matrix locally with tools/scripts/local-ci.mjs and triage the first real failure. Use before… |
 | `db-change` | `.qoder/skills` | `.qoder/skills/db-change/SKILL.md` | Add or change Arch-System database schema safely. Use for new tables, columns, RLS policies, migrations, or contract parity work; covers… |
-| `deploy-vercel` | `.qoder/skills` | `.qoder/skills/deploy-vercel/SKILL.md` | Deploy Arch-System's portal to Vercel (preview or production) with preflight and autonomous release verification. Use when asked to deploy,… |
+| `deploy-vercel` | `.qoder/skills` | `.qoder/skills/deploy-vercel/SKILL.md` | Deploy Arch-System's portal to Vercel (preview or production, including local prebuilt uploads via VERCEL_PREBUILT=1) with preflight and… |
 | `e2e-playwright-auth` | `.qoder/skills` | `.qoder/skills/e2e-playwright-auth/SKILL.md` | Write and debug authenticated Playwright specs in Arch-System's e2e suite. Use when an e2e test fails on login, storageState, or missing… |
 | `next16-cache-tags` | `.qoder/skills` | `.qoder/skills/next16-cache-tags/SKILL.md` | Apply Arch-System's Next.js 16 server-cache and tag-invalidation conventions. Use when writing or editing a Server Action, route handler,… |
 | `redis-change` | `.qoder/skills` | `.qoder/skills/redis-change/SKILL.md` | Add or change a Redis capability in Arch-System. Use for caching, sessions, streams, locks/idempotency, analytics counters, rate limiting,… |

@@ -32,6 +32,7 @@ import {
 } from './excavator-shift-helpers';
 import {
   buildExcavatorShiftTemplatesMap,
+  collectRelevantAssignmentActivityIds,
   type HistoricalDumperAssignmentRow,
   type HistoricalExcavatorActivityRow,
 } from './excavator-shift-hydration';
@@ -107,6 +108,7 @@ export default async function ExcavatorActivityPage({
       .select(
         '*, machine:machines(name), operator:operators(full_name), site:sites(name), block_mined:mine_blocks(name, code)'
       )
+      .eq('department_id', deptId)
       .lte('activity_date', today)
       .order('activity_date', { ascending: false })
       .order('created_at', { ascending: false })
@@ -133,15 +135,19 @@ export default async function ExcavatorActivityPage({
   const todayActivity = recentActivities.filter((a) => a.activity_date === today);
   const todayActivityIdSet = new Set(todayActivity.map((a) => a.id));
   const excavatorIds = (excavators ?? []).map((e) => e.id);
-  const recentActivityIds = recentActivities.map((a) => a.id).filter(Boolean);
+  const relevantActivityIds = collectRelevantAssignmentActivityIds({
+    excavatorIds,
+    recentActivities,
+    today,
+  });
 
   const [{ data: assignments }, { data: todayLoads }, machineOpsResult, delayResult] =
     await Promise.all([
-      recentActivityIds.length > 0
+      relevantActivityIds.length > 0
         ? supabase
             .from('excavator_dumper_assignments')
             .select('*, dumper:machines!dumper_machine_id(name, bin_factor, machine_type)')
-            .in('excavator_activity_id', recentActivityIds)
+            .in('excavator_activity_id', relevantActivityIds)
         : Promise.resolve({ data: [] }),
       supabase
         .from('hourly_loads')
@@ -156,6 +162,7 @@ export default async function ExcavatorActivityPage({
             .select(
               'id, machine_id, shift_date, shift_type, start_smu, end_smu, hours_worked, operator_id, operator_name'
             )
+            .eq('department_id', deptId)
             .in('machine_id', excavatorIds)
             .lte('shift_date', today)
             .order('shift_date', { ascending: false })

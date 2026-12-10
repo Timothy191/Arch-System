@@ -145,12 +145,12 @@ function findImmediatePrecedingActivity(
     )[0];
 }
 
-function findImmediatePrecedingOperation(
+function getPriorOperationsDesc(
   ops: readonly RawMachineOperationSmrRow[],
   machineId: string,
   today: string,
   targetShift: HourlyShift
-): RawMachineOperationSmrRow | undefined {
+): RawMachineOperationSmrRow[] {
   return ops
     .filter(
       (op) =>
@@ -162,7 +162,17 @@ function findImmediatePrecedingOperation(
         { date: a.shift_date, shiftType: a.shift_type },
         { date: b.shift_date, shiftType: b.shift_type }
       )
-    )[0];
+    );
+}
+
+function findLatestPriorOperationSmr(
+  priorOpsDesc: readonly RawMachineOperationSmrRow[]
+): number | null {
+  for (const op of priorOpsDesc) {
+    const candidate = parseFiniteSmrValue(op.end_smu) ?? parseFiniteSmrValue(op.start_smu);
+    if (candidate !== null) return candidate;
+  }
+  return null;
 }
 
 function resolveRecentOperatorIds(options: {
@@ -254,15 +264,16 @@ function buildSingleExcavatorShiftTemplate(options: {
     options.today,
     options.shiftType
   );
-  const prevOp = findImmediatePrecedingOperation(
+  const priorOpsDesc = getPriorOperationsDesc(
     options.machineOperations,
     options.excavator.id,
     options.today,
     options.shiftType
   );
+  const prevOp = priorOpsDesc[0];
 
   const parsedMat = parseExcavatorMaterial(prevAct?.material_type, options.mineralRegistry);
-  const prevSmr = parseFiniteSmrValue(prevOp?.end_smu) ?? parseFiniteSmrValue(prevOp?.start_smu);
+  const prevSmr = findLatestPriorOperationSmr(priorOpsDesc);
   const startSmr = prevSmr ?? dbStartSmr;
   const startSmrSource: StartSmrSource =
     prevSmr !== null ? 'previous_shift' : dbStartSmr !== null ? 'machine_db' : 'none';
@@ -334,6 +345,46 @@ export function buildExcavatorShiftTemplatesMap(options: {
   return result;
 }
 
+const DEFAULT_MAX_ASSIGNMENT_ACTIVITY_IDS = 100;
+
+/**
+ * Collects a bounded, deduplicated set of `excavator_activity` IDs needed for
+ * `excavator_dumper_assignments`: today's shift activities plus each excavator's
+ * immediate preceding (`t-1`) activity for Day and Night templates.
+ */
+export function collectRelevantAssignmentActivityIds(options: {
+  readonly excavatorIds: readonly string[];
+  readonly recentActivities: readonly HistoricalExcavatorActivityRow[];
+  readonly today: string;
+  readonly maxIds?: number;
+}): string[] {
+  const maxIds = options.maxIds ?? DEFAULT_MAX_ASSIGNMENT_ACTIVITY_IDS;
+  const ids = new Set<string>();
+
+  for (const act of options.recentActivities) {
+    if (act.id && act.activity_date === options.today) {
+      ids.add(act.id);
+    }
+  }
+
+  const shifts: readonly HourlyShift[] = ['day', 'night'];
+  for (const excavatorId of options.excavatorIds) {
+    for (const shiftType of shifts) {
+      const prevAct = findImmediatePrecedingActivity(
+        options.recentActivities,
+        excavatorId,
+        options.today,
+        shiftType
+      );
+      if (prevAct?.id) {
+        ids.add(prevAct.id);
+      }
+    }
+  }
+
+  return Array.from(ids).slice(0, maxIds);
+}
+
 /**
  * Builds an empty multi-category sub-ledger for one excavator shift.
  */
@@ -378,9 +429,13 @@ export function buildInitialCategorySubLedger(options: {
     for (const a of options.assignments) {
       if (a.excavator_activity_id !== options.activityId) continue;
       const cat = parseExcavatorMaterial(a.material_type, options.mineralRegistry).category;
-      if (buckets[cat].has(a.dumper_machine_id)) continue;
-      const loads = typeof a.total_loads === 'number' && a.total_loads > 0 ? a.total_loads : 0;
-      buckets[cat].set(a.dumper_machine_id, loads);
+      const savedLoads = typeof a.total_loads === 'number' && a.total_loads > 0 ? a.total_loads : 0;
+      const existingHourlyLoads = buckets[cat].get(a.dumper_machine_id);
+      if (savedLoads > 0) {
+        buckets[cat].set(a.dumper_machine_id, savedLoads);
+      } else if (existingHourlyLoads === undefined) {
+        buckets[cat].set(a.dumper_machine_id, 0);
+      }
     }
   }
 
