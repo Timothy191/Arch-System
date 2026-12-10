@@ -95,7 +95,7 @@
     "lint": "biome check .",
     "lint:ci": "biome ci .",
     "start": "next start -H ${HOST:-0.0.0.0}",
-    "test": "jest --passWithNoTests --runInBand",
+    "test": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --max-old-space-size=8192\" jest --passWithNoTests --runInBand",
     "test:integration": "jest --config jest.integration.config.cjs --runInBand",
     "test:speed-insights": "jest --passWithNoTests --runInBand lib/observability/speed-insights.test.ts",
     "type-check": "tsc --noEmit",
