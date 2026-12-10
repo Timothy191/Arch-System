@@ -61,3 +61,4 @@ checkout, fetch the base branch or pass `--root` to a full checkout; the gate fa
 `HEAD~1` but a missing base weakens change-sync coverage.
 
 - **2026-12-08**: Hardened QG-4 (`quality-gate-pre-deploy.cjs`), `quality-gate-post-deploy.cjs`, `vercel-deploy.sh` auto-rollback, and `autonomous-ci-gatekeeper.mjs` `gitTreeHash` parity (see `documentation/03-audit-reports/deployment-autonomy-audit-2026-12-08.md`).
+- **2026-12-09**: Corrected `.qoder/skills/deploy-vercel/SKILL.md` to match the shipped deploy path: canonical domain is `plantcorarch.app` (never verify against the foreign `arch-system.vercel.app`), `VERCEL_PREBUILT=1` builds go through `vercel-prebuilt-sanitize.cjs`, the post-deploy gate asserts `/api/version` identity + commit, and rollback is `vercel rollback --yes` or the `rollback.yml` workflow.
