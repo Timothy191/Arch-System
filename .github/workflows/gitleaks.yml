@@ -24,5 +24,4 @@ jobs:
           trufflehog --version
       - name: Run TruffleHog Secret Scan
         run: |
-          trufflehog filesystem . --only-verified --fail 2>&1 || true
-        continue-on-error: true
+          trufflehog filesystem . --only-verified --fail 2>&1

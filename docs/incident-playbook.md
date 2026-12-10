@@ -9,23 +9,32 @@
 | P3 - Medium   | 4 hours       | Performance degradation    |
 | P4 - Low      | 24 hours      | Minor issues, cosmetic     |
 
+**Every P1/P2** opens a GitHub issue labeled `incident`: name an Incident Commander (repository
+owner unless delegated), record T+0 declaration time, post an update every 30 minutes, and close
+with an RCA link (8D template in `.agents/skills/industrial-rca`). Communication follows
+`docs/operations/status-communication.md`.
+
 ---
 
 ## Playbook 1: Database Outage
 
+> Production runs on **cloud Supabase** — there is no local Docker database to restart.
+
 ### Detection
 
-- Portal returns 500 errors
-- Cloud Supabase health check fails
+- `/api/health` reports the `supabase` probe unhealthy (503)
+- Portal returns 500 errors on DB-backed routes
 
 ### Response
 
-1. **Check Docker**: `docker ps` - is Supabase running?
-2. **Check logs**: `docker logs supabase-db`
-3. **Restart if needed**:
-   ```bash
-   pnpm --filter @repo/database supabase:dev
-   ```
+1. **Confirm scope**: `curl -s https://plantcorarch.app/api/health | jq '.checks'`
+2. **Check Supabase status**: status.supabase.com and the project dashboard (Database → health/logs;
+   Connection Pooler metrics).
+3. **Bad deploy implicated?** `vercel rollback --yes`, then re-run
+   `node tools/scripts/quality-gate-post-deploy.cjs --url=https://plantcorarch.app`.
+4. **Provider-side incident**: stop local debugging; communicate per the status procedure; do not
+   attempt to "restart" managed Postgres.
+5. **Suspected data damage**: follow the restore procedure in `docs/DISASTER_RECOVERY.md`.
 
 ### Post-Incident
 

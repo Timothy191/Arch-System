@@ -18,7 +18,7 @@
  * Trigger point: post-deploy (via tools/scripts/vercel-deploy.sh or CI deploy workflow).
  * Blocking: Yes — failed smoke / health checks fail the gate (and trigger rollback in prod).
  *
- * Usage: node tools/scripts/quality-gate-post-deploy.cjs [--url=https://arch-system.vercel.app]
+ * Usage: node tools/scripts/quality-gate-post-deploy.cjs [--url=https://plantcorarch.app] [--expected-commit=<sha>]
  */
 
 'use strict';
@@ -58,7 +58,21 @@ function parseUrlArg(argv) {
       return argv[i + 1].replace(/\/+$/, '');
     }
   }
-  return (process.env.PRODUCTION_URL || 'https://arch-system.vercel.app').replace(/\/+$/, '');
+  return (process.env.PRODUCTION_URL || 'https://plantcorarch.app').replace(/\/+$/, '');
+}
+
+function parseExpectedCommit(argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a.startsWith('--expected-commit=')) {
+      const value = a.slice('--expected-commit='.length).trim();
+      return value || null;
+    }
+    if (a === '--expected-commit' && argv[i + 1]) {
+      return argv[i + 1].trim() || null;
+    }
+  }
+  return null;
 }
 
 async function probeWithRetry(url, { attempts = 5, delayMs = 3000, expectJson = false } = {}) {
@@ -118,7 +132,9 @@ async function probeWithRetry(url, { attempts = 5, delayMs = 3000, expectJson = 
 }
 
 async function main() {
-  const baseUrl = parseUrlArg(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const baseUrl = parseUrlArg(argv);
+  const expectedCommit = parseExpectedCommit(argv);
   let gitCommitSha = 'unknown';
   try {
     gitCommitSha = execFileSync('git', ['rev-parse', 'HEAD'], {
@@ -168,7 +184,43 @@ async function main() {
     }
   );
 
-  const codes = [loginRes.status, liveRes.status, healthRes.status];
+  const versionRes = await probeWithRetry(`${baseUrl}/api/version`, { expectJson: true });
+  const liveVersion = versionRes.json;
+  const liveCommitFull =
+    typeof liveVersion?.commitFull === 'string' ? liveVersion.commitFull.toLowerCase() : '';
+  const versionIdentityOk =
+    versionRes.status === 200 &&
+    liveVersion?.name === 'Arch-System Portal' &&
+    typeof liveVersion?.commit === 'string' &&
+    /^[0-9a-f]{7,40}$/i.test(liveVersion.commit) &&
+    liveCommitFull.length === 40;
+  record(
+    'Live /api/version identifies Arch-System with a git commit stamp',
+    versionIdentityOk,
+    versionIdentityOk
+      ? `name=${liveVersion.name} commit=${liveVersion.commitFull} in ${versionRes.latencyMs}ms`
+      : `HTTP ${versionRes.status || 'unreachable'}; body=${JSON.stringify(liveVersion)?.slice(0, 120) ?? 'non-JSON'}`,
+    { httpStatus: versionRes.status, latencyMs: versionRes.latencyMs, liveCommit: liveCommitFull }
+  );
+
+  if (expectedCommit) {
+    const expected = expectedCommit.toLowerCase();
+    const commitMatch =
+      versionIdentityOk &&
+      (liveCommitFull === expected ||
+        liveCommitFull.startsWith(expected) ||
+        expected.startsWith(liveCommitFull));
+    record(
+      'Live deployment commit matches the expected build commit',
+      commitMatch,
+      commitMatch
+        ? `live=${liveCommitFull} expected=${expected}`
+        : `live=${liveCommitFull || 'n/a'} expected=${expected}`,
+      { expectedCommit: expected, liveCommit: liveCommitFull }
+    );
+  }
+
+  const codes = [loginRes.status, liveRes.status, healthRes.status, versionRes.status];
   const no5xx = codes.every((c) => c > 0 && c < 500);
   record(
     'No 5xx or unreachable errors in post-deploy live probes',
@@ -187,6 +239,8 @@ async function main() {
     enforcedAt: 'post-deployment (tools/scripts/vercel-deploy.sh / CI deploy workflow)',
     url: baseUrl,
     gitCommitSha,
+    expectedCommit: expectedCommit || null,
+    liveCommit: liveCommitFull || null,
     runId: `qg-post-deploy_${new Date().toISOString().replace(/[:.-]/g, '')}`,
     startedAt: new Date().toISOString(),
     overallStatus: failures === 0 ? 'PASSED' : 'FAILED',

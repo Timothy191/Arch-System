@@ -149,6 +149,7 @@ run(
   120
 );
 run('Environment contract parity', 'pnpm', ['env:check'], true, 60);
+run('Environment template parity', 'pnpm', ['env:example:check'], true, 30);
 run('API & Zod contract drift', 'pnpm', ['audit:drift'], true, 120);
 run(
   'Code-Intelligence Substrate Integrity',

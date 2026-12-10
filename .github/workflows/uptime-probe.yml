@@ -1,0 +1,53 @@
+name: Uptime Probe
+
+# External vantage point (GitHub-hosted runner, not Vercel) for the production
+# surface. The in-platform /api/cron/observability-slo probe cannot detect a
+# platform-level outage; this workflow can.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe production health endpoints
+        env:
+          BASE_URL: ${{ vars.PRODUCTION_URL || 'https://plantcorarch.app' }}
+        run: |
+          set -euo pipefail
+          fail=0
+          check() {
+            local path="$1"
+            local code
+            code=$(curl -s -o /tmp/body -w '%{http_code}' --max-time 15 -H 'cache-control: no-cache' "${BASE_URL}${path}" || echo 000)
+            echo "${path} -> HTTP ${code} ($(head -c 120 /tmp/body 2>/dev/null || true))"
+            if [ "${code}" != "200" ]; then
+              echo "::error::${BASE_URL}${path} returned HTTP ${code}"
+              fail=1
+            fi
+          }
+          check /api/health/live
+          check /api/health
+          check /api/version
+          exit "${fail}"
+
+      - name: Assert /api/version identifies Arch-System
+        env:
+          BASE_URL: ${{ vars.PRODUCTION_URL || 'https://plantcorarch.app' }}
+        run: |
+          set -euo pipefail
+          body=$(curl -s --max-time 15 -H 'cache-control: no-cache' "${BASE_URL}/api/version")
+          echo "${body}"
+          printf '%s' "${body}" | grep -q '"name":"Arch-System Portal"' || { echo "::error::/api/version does not identify Arch-System"; exit 1; }
+          printf '%s' "${body}" | grep -qE '"commitFull":"[0-9a-f]{40}"' || { echo "::error::/api/version missing commitFull stamp"; exit 1; }

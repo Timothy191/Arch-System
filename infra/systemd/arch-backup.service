@@ -1,0 +1,11 @@
+[Unit]
+Description=Arch-System daily logical database backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Optional env file supplying DATABASE_URL / SUPABASE_* used by backup-db.sh.
+EnvironmentFile=-/opt/arch-system/.env
+ExecStart=/usr/bin/env bash /opt/arch-system/scripts/backup-db.sh
+Nice=10

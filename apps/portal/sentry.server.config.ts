@@ -16,6 +16,7 @@ Sentry.init({
   tracesSampleRate: 0.1,
   // Only capture errors in production to reduce noise
   environment: process.env.NEXT_PUBLIC_VERCEL_ENV || process.env.NODE_ENV,
+  release: process.env.SENTRY_RELEASE ?? process.env.VERCEL_GIT_COMMIT_SHA,
   beforeSend(event) {
     // Scrub potentially sensitive fields from server events
     if (event.request?.headers) {

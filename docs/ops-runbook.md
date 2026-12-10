@@ -2,12 +2,12 @@
 
 ## Quick Reference
 
-| Command                                     | Purpose                 |
-| ------------------------------------------- | ----------------------- |
-| `pnpm dev`                                  | Start portal dev server |
-| `pnpm --filter @repo/database supabase:dev` | Start Supabase local    |
-| `pnpm build`                                | Full build              |
-| `pnpm test`                                 | Run tests               |
+| Command         | Purpose                         |
+| --------------- | ------------------------------- |
+| `pnpm dev`      | Start portal dev server         |
+| `pnpm redis:up` | Start the local Redis container |
+| `pnpm build`    | Full build                      |
+| `pnpm test`     | Run tests                       |
 
 ---
 
@@ -15,10 +15,11 @@
 
 ### Database Connection Refused
 
-- **Cause**: Docker not running or Supabase not started
+- **Cause**: Cloud Supabase unreachable, connection-pooler limit, or missing env vars
 - **Fix**:
-  1. Start Docker Desktop
-  2. Run `pnpm --filter @repo/database supabase:dev`
+  1. Check `curl -s https://plantcorarch.app/api/health | jq '.checks'`
+  2. Check status.supabase.com and the project dashboard (Connection Pooler metrics)
+  3. Verify `DATABASE_URL` / `DATABASE_POOLER_URL` are set in the environment you are running
 
 ### Types Not Updating
 
@@ -84,6 +85,39 @@ pnpm build
 
 ---
 
+## Deployment & Rollback (Vercel)
+
+Canonical production surface: **<https://plantcorarch.app>** (alias `arch-system-dun.vercel.app`).
+`arch-system.vercel.app` belongs to a different Vercel project — never use it as a verification target.
+
+### Deploy path (CLI, prebuilt)
+
+```bash
+pnpm deploy:vercel:preview                 # preview deploy (vercel-deploy.sh)
+VERCEL_PREBUILT=1 pnpm deploy:vercel:prod  # production: preflight → QG-4 → vercel build
+                                           # → vercel-prebuilt-sanitize.cjs → deploy --prebuilt
+                                           # → post-deploy gate (auto-rollback on failure)
+```
+
+- `tools/scripts/vercel-prebuilt-sanitize.cjs` strips root `.env*` filePathMap entries the
+  `@vercel/next` builder injects but `.vercelignore` excludes — without it the prebuilt
+  uploader fails with ENOENT.
+- `apps/portal/next.config.mjs` mirrors every `outputFileTracingExcludes` pattern with a
+  `../../` prefix; Next resolves patterns against `apps/portal`, so repo-root artifacts
+  (`.ci-local`, `.vibemon`) only match when prefixed.
+- Post-deploy gate (`quality-gate-post-deploy.cjs`) asserts `/api/version` identifies
+  Arch-System and (when passed `--expected-commit`) that the live commit matches the build.
+
+### Rollback
+
+```bash
+vercel rollback --yes                          # previous production deployment
+gh workflow run rollback.yml -f environment=production
+gh workflow run rollback.yml -f environment=production -f deployment=<dpl_...|url>
+```
+
+After rollback, re-run the post-deploy gate against `https://plantcorarch.app`.
+
 ## Monitoring
 
 ### Key Metrics
@@ -97,3 +131,16 @@ pnpm build
 - **Application**: Sentry dashboard
 - **Database**: Supabase dashboard logs
 - **API**: Next.js console output
+
+---
+
+## Related Operations Docs
+
+- `docs/incident-playbook.md` — P1–P4 severities, cloud-first recovery playbooks
+- `docs/operations/status-communication.md` — machine endpoints and user communication cadence
+- `docs/operations/platform-access-control.md` — who can change Vercel/GitHub/Supabase/Upstash
+- `docs/operations/runbooks/secret-rotation.md` — credential rotation and secret-alert response
+- `docs/operations/runbooks/deploy-failure.md` — bad-deploy diagnosis and rollback
+- `docs/operations/runbooks/redis-unavailable.md` — cache degradation behavior
+- `docs/DISASTER_RECOVERY.md` — RTO/RPO, restore procedure, drills
+- `docs/runbooks/rollback-drill.md` / `docs/runbooks/restore-drill.md` — drill logs

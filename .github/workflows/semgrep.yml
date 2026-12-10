@@ -42,16 +42,17 @@ jobs:
             --config p/nextjs \
             --config p/owasp-top-ten \
             --config tools/audits/semgrep.yml \
-            --json \
             --quiet \
             --exclude node_modules \
             --exclude .next \
             --exclude dist \
             --exclude '*.test.*' \
             --exclude '*.spec.*' \
+            --severity ERROR \
+            --error \
             --sarif \
             --output semgrep-results.sarif \
-            . || true
+            .
 
       - name: Upload SARIF to GitHub Security
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

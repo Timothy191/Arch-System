@@ -204,7 +204,7 @@ jobs:
           pnpm deploy:vercel:prod
         env:
           VERCEL_PREBUILT: '1'
-          PRODUCTION_URL: ${{ vars.PRODUCTION_URL || 'https://arch-system.vercel.app' }}
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL || 'https://plantcorarch.app' }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
@@ -258,9 +258,12 @@ jobs:
             docker pull ${{ secrets.DOCKER_USERNAME }}/arch-systems:latest
             docker compose up -d --no-deps --build portal
 
+      # For the Vercel target, production verification (including commit parity
+      # and auto-rollback) is owned by tools/scripts/vercel-deploy.sh, which the
+      # deploy step above invokes with PRODUCTION_URL.
       - name: Production Health Check
         if: vars.DEPLOY_TARGET != 'vercel'
-        run: node tools/scripts/quality-gate-post-deploy.cjs --url="${{ vars.PRODUCTION_URL || 'https://arch-system.vercel.app' }}"
+        run: node tools/scripts/quality-gate-post-deploy.cjs --url="${{ vars.PRODUCTION_URL || 'https://plantcorarch.app' }}" --expected-commit="${{ github.sha }}"
 
       - name: Print Deployment HUD Certificate
         run: |

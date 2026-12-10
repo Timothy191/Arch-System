@@ -51,6 +51,10 @@
     {
       "path": "/api/cron/closeout-reports",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/system-log-retention",
+      "schedule": "30 3 * * *"
     }
   ]
 }

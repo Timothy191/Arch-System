@@ -67,6 +67,12 @@ export const REGISTERED_VERCEL_CRONS: readonly CronScheduleDescriptor[] = [
     description:
       'Five-minute drain of outbox-queued shift closeout PDF reports when Inngest is unavailable',
   },
+  {
+    path: '/api/cron/system-log-retention',
+    schedule: '30 3 * * *',
+    description:
+      'Daily prune of system_logs rows beyond the retention window (SYSTEM_LOG_RETENTION_DAYS, default 90)',
+  },
 ] as const;
 
 export async function GET(req: Request): Promise<NextResponse> {
