@@ -329,11 +329,13 @@ async function authorizeAssignmentConfigChange(
   employee: EmployeeSummary,
   validated: AssignmentConfigData
 ): Promise<string | null> {
+  // Machines edited from this page may belong to another department (e.g. the
+  // control-room page edits production excavators), so the authoritative key is
+  // the machine id alone — the department gate is assertDepartmentAccess above.
   const { data: machineRow, error: machineLookupError } = await serviceClient
     .from('machines')
     .select('site_id')
     .eq('id', validated.excavatorId)
-    .eq('department_id', validated.departmentId)
     .maybeSingle();
   if (machineLookupError) throw machineLookupError;
   if (!machineRow) throw new Error('Machine not found');
@@ -350,8 +352,7 @@ async function authorizeAssignmentConfigChange(
   const { error: siteUpdateError } = await serviceClient
     .from('machines')
     .update({ site_id: validated.siteId })
-    .eq('id', validated.excavatorId)
-    .eq('department_id', validated.departmentId);
+    .eq('id', validated.excavatorId);
   if (siteUpdateError) throw siteUpdateError;
   return currentSiteId;
 }

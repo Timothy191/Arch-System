@@ -724,6 +724,39 @@ describe('Control Room Hourly Loads actions', () => {
       );
     });
 
+    it('updates a machine owned by another department without a department-scoped lookup', async () => {
+      // Control-room cards edit production machines; the machines lookup must key
+      // on the machine id alone or every material change 500s with 'Machine not found'.
+      setPrincipal({ role: 'operator', employeeDepartmentId: departmentId });
+      const machinesQuery = makeQuery({ site_id: siteId, department_id: otherDepartmentId });
+      const activityQuery = makeQuery([]);
+      const assignmentsQuery = makeQuery();
+
+      const customServiceClient = {
+        from: jest.fn((table: string) => {
+          if (table === 'machines') return machinesQuery;
+          if (table === 'hourly_loads') return makeQuery([]);
+          if (table === 'excavator_activity') return activityQuery;
+          if (table === 'excavator_dumper_assignments') return assignmentsQuery;
+          throw new Error(`Unexpected table: ${table}`);
+        }),
+      };
+      jest.mocked(createServiceRoleClient).mockReturnValue(customServiceClient as never);
+
+      await expect(
+        updateExcavatorAssignmentConfig({
+          departmentId,
+          excavatorId,
+          loadDate: '2026-10-14',
+          shiftType: 'day',
+          materialType: 'Coal',
+        })
+      ).resolves.toEqual({ success: true });
+
+      expect(machinesQuery.eq).toHaveBeenCalledWith('id', excavatorId);
+      expect(machinesQuery.eq).not.toHaveBeenCalledWith('department_id', expect.anything());
+    });
+
     it('rejects quickAddMineBlock from unauthorized departments', async () => {
       setPrincipal({ role: 'operator', employeeDepartmentId: departmentId });
 
