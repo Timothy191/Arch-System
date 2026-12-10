@@ -56,6 +56,8 @@ interface ExcavatorShiftTelemetryControlsProps {
   readonly draft: ExcavatorShiftTelemetryDraft;
   /** Delay hours logged against this excavator's shift (machine_operations_with_delays). */
   readonly delayHours?: number;
+  /** Disables every input and hides the save actions when the user lacks site write access. */
+  readonly readOnly?: boolean;
   readonly onUpdateDraft: (
     patch: Partial<
       Pick<
@@ -110,6 +112,7 @@ export function ExcavatorShiftTelemetryControls({
   finalizeValidationError = null,
   draft,
   delayHours = 0,
+  readOnly = false,
   onUpdateDraft,
   onSave,
   onSaveDraft,
@@ -210,6 +213,7 @@ export function ExcavatorShiftTelemetryControls({
               pinnedHeading="Suggested / Recent (t-2)"
               optionsHeading="All Operators"
               placeholder="Select excavator operator..."
+              disabled={readOnly}
               onChange={(val) => onUpdateDraft({ operatorId: val })}
               testId={`operator-dropdown-${excavatorName}`}
             />
@@ -226,6 +230,7 @@ export function ExcavatorShiftTelemetryControls({
                 step="0.1"
                 min="0"
                 value={draft.startSmrInput}
+                disabled={readOnly}
                 onChange={(e) => onUpdateDraft({ startSmrInput: e.target.value })}
                 placeholder="e.g. 14500.0"
                 aria-label={`Start SMR for ${excavatorName}`}
@@ -244,6 +249,7 @@ export function ExcavatorShiftTelemetryControls({
                 min={telemetry.startVal !== null ? telemetry.startVal : 0}
                 max={telemetry.maxStopSmr ?? undefined}
                 value={draft.stopSmrInput}
+                disabled={readOnly}
                 onChange={(e) => onUpdateDraft({ stopSmrInput: e.target.value })}
                 placeholder="Enter Stop SMR"
                 aria-label={`Stop SMR for ${excavatorName}`}
@@ -306,10 +312,11 @@ export function ExcavatorShiftTelemetryControls({
               <button
                 key={tag}
                 type="button"
+                disabled={readOnly}
                 onClick={() =>
                   onUpdateDraft({ comment: appendShiftCommentTag(draft.comment, tag) })
                 }
-                className={CHIP_CLASS}
+                className={`${CHIP_CLASS} disabled:cursor-not-allowed disabled:opacity-45`}
               >
                 + {tag}
               </button>
@@ -321,6 +328,7 @@ export function ExcavatorShiftTelemetryControls({
             rows={2}
             maxLength={500}
             value={draft.comment}
+            readOnly={readOnly}
             onChange={(e) => onUpdateDraft({ comment: e.target.value })}
             placeholder="Bench notes, floor condition, or handover comment..."
             aria-label={`Shift comment for ${excavatorName}`}
@@ -335,10 +343,18 @@ export function ExcavatorShiftTelemetryControls({
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
             <span className="font-medium text-[10px] text-[var(--text-secondary)]">
-              Ctrl/Cmd+Enter to save
+              {readOnly ? 'Read-only — no write access to this site' : 'Ctrl/Cmd+Enter to save'}
             </span>
             <div className="flex items-center gap-1.5">
-              {handleDraftAction && (
+              {readOnly && (
+                <span
+                  data-testid={`telemetry-readonly-badge-${excavatorName}`}
+                  className={SOURCE_BADGE_CLASS}
+                >
+                  Read-only
+                </span>
+              )}
+              {!readOnly && handleDraftAction && (
                 <button
                   type="button"
                   disabled={draft.isSaving}
@@ -350,7 +366,7 @@ export function ExcavatorShiftTelemetryControls({
                   <span>Save Draft</span>
                 </button>
               )}
-              {handleFinalizeAction && (
+              {!readOnly && handleFinalizeAction && (
                 <button
                   type="button"
                   disabled={draft.isSaving || !telemetry.isValid}

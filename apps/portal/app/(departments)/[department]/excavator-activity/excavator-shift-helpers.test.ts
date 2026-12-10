@@ -16,12 +16,10 @@ import {
   classifySiteFilterGroup,
   computeMaxStopSmr,
   filterExcavatorOperators,
-  filterExcavatorsBySiteIds,
   groupSitesForFilter,
   isExcavatorOperator,
   normalizeDelayHours,
   sortExcavatorsForLog,
-  UNASSIGNED_SITE_FILTER_ID,
   validateStopSmrCap,
 } from './excavator-shift-helpers';
 
@@ -249,23 +247,6 @@ describe('excavator-shift-helpers', () => {
 
       const onlyBrak = groupSitesForFilter([sites[1]!]);
       expect(onlyBrak.map((g) => g.key)).toEqual(['brakfontein']);
-    });
-
-    it('filters excavators by selected site IDs including unassigned', () => {
-      const excavators = [{ id: 'ex-1' }, { id: 'ex-2' }, { id: 'ex-3' }];
-      const siteMap = { 'ex-1': 's-brak-pit', 'ex-2': 's-ext', 'ex-3': '' };
-
-      expect(filterExcavatorsBySiteIds(excavators, siteMap, new Set())).toEqual(excavators);
-      expect(filterExcavatorsBySiteIds(excavators, siteMap, new Set(['s-brak-pit']))).toEqual([
-        { id: 'ex-1' },
-      ]);
-      expect(
-        filterExcavatorsBySiteIds(
-          excavators,
-          siteMap,
-          new Set(['s-ext', UNASSIGNED_SITE_FILTER_ID])
-        )
-      ).toEqual([{ id: 'ex-2' }, { id: 'ex-3' }]);
     });
   });
 });

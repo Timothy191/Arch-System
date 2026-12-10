@@ -38,6 +38,11 @@ jest.mock('@repo/supabase/service-role', () => ({
   createServiceRoleClient: jest.fn(),
 }));
 
+jest.mock('@/lib/site-access', () => ({
+  assertSiteWritable: jest.fn(async () => undefined),
+  assertSitesWritable: jest.fn(async () => undefined),
+}));
+
 const DEPT_ID = 'd290f1ee-6c54-4b01-90e6-d701748f0851';
 const EXCAVATOR_ID = 'd290f1ee-6c54-4b01-90e6-d701748f0853';
 const OPERATOR_ID = 'd290f1ee-6c54-4b01-90e6-d701748f0859';
@@ -45,9 +50,20 @@ const SITE_ID = 'd290f1ee-6c54-4b01-90e6-d701748f0854';
 
 function makeQuery(result: { data: unknown; error?: unknown } = { data: [], error: null }) {
   const chain: Record<string, jest.Mock | ((r: (v: unknown) => unknown) => Promise<unknown>)> = {};
-  for (const method of ['select', 'update', 'insert', 'delete', 'eq', 'order', 'single']) {
+  for (const method of [
+    'select',
+    'update',
+    'insert',
+    'upsert',
+    'delete',
+    'eq',
+    'in',
+    'order',
+    'single',
+  ]) {
     chain[method] = jest.fn(() => chain);
   }
+  chain.maybeSingle = jest.fn(() => Promise.resolve(result));
   chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(result).then(resolve);
   return chain;
 }
@@ -133,6 +149,9 @@ describe('excavator-activity saveExcavatorShiftTelemetry action', () => {
         if (table === 'machine_operations_with_delays') {
           return delaySelectChain;
         }
+        if (table === 'machines') {
+          return makeQuery({ data: { site_id: SITE_ID }, error: null });
+        }
         throw new Error(`Unexpected table ${table}`);
       }),
     });
@@ -209,6 +228,9 @@ describe('excavator-activity saveExcavatorShiftTelemetry action', () => {
         if (table === 'machine_operations') {
           opCall += 1;
           return opCall === 1 ? opSelectChain : opInsertChain;
+        }
+        if (table === 'machines') {
+          return makeQuery({ data: { site_id: SITE_ID }, error: null });
         }
         throw new Error(`Unexpected table ${table}`);
       }),
@@ -296,6 +318,9 @@ describe('excavator-activity saveExcavatorShiftTelemetry action', () => {
         if (table === 'excavator_activity') return actSelectChain;
         if (table === 'machine_operations') return opSelectChain;
         if (table === 'machine_operations_with_delays') return delaySelectChain;
+        if (table === 'machines') {
+          return makeQuery({ data: { site_id: SITE_ID }, error: null });
+        }
         throw new Error(`Unexpected table ${table}`);
       }),
     });
@@ -343,6 +368,57 @@ describe('excavator-activity saveExcavatorShiftTelemetry action', () => {
     ).rejects.toThrow('Finalize requires Stop SMR, Operator, and Site / Location.');
   });
 
+  it('rejects the save before any write when the resolved site is not writable', async () => {
+    (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
+      user: { id: 'user-1' },
+      employee: {
+        id: 'emp-1',
+        role: 'operator',
+        department_id: DEPT_ID,
+        accessible_departments: ['control-room'],
+      },
+    });
+
+    const siteAccess = jest.requireMock('@/lib/site-access') as {
+      assertSiteWritable: jest.Mock;
+    };
+    siteAccess.assertSiteWritable.mockRejectedValueOnce(
+      new Error('Not authorized to modify this site')
+    );
+
+    const writeChain = makeQuery({ data: null, error: null });
+    (createServiceRoleClient as jest.Mock).mockReturnValue({
+      from: jest.fn((table: string) => {
+        if (table === 'machines') {
+          return makeQuery({ data: { site_id: SITE_ID }, error: null });
+        }
+        return writeChain;
+      }),
+    });
+
+    await expect(
+      saveExcavatorShiftTelemetry({
+        departmentId: DEPT_ID,
+        excavatorId: EXCAVATOR_ID,
+        loadDate: '2026-11-24',
+        shiftType: 'day',
+        startSmr: 100,
+        stopSmr: 110,
+        operatorId: OPERATOR_ID,
+        operatorName: 'Thabo Mokoena',
+        comment: null,
+      })
+    ).rejects.toThrow('Not authorized to modify this site');
+
+    expect(siteAccess.assertSiteWritable).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ role: 'operator' }),
+      SITE_ID
+    );
+    expect(writeChain.insert).not.toHaveBeenCalled();
+    expect(writeChain.update).not.toHaveBeenCalled();
+  });
+
   it('batchHydrateExcavatorShiftDrafts inserts activity, operation, and 0-load circuit assignments', async () => {
     (getAuthenticatedEmployee as jest.Mock).mockResolvedValueOnce({
       user: { id: 'user-1' },
@@ -363,6 +439,9 @@ describe('excavator-activity saveExcavatorShiftTelemetry action', () => {
         if (table === 'excavator_activity') return actInsertChain;
         if (table === 'machine_operations') return opInsertChain;
         if (table === 'excavator_dumper_assignments') return assignInsertChain;
+        if (table === 'machines') {
+          return makeQuery({ data: [{ id: EXCAVATOR_ID, site_id: SITE_ID }], error: null });
+        }
         return makeQuery();
       }),
     });

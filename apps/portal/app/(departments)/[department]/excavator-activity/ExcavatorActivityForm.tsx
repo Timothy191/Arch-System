@@ -17,7 +17,7 @@ import { Logo } from '@repo/ui/Logo';
 import { cn } from '@repo/ui/lib/utils';
 import { getCurrentShift } from '@repo/utils/client';
 import { LazyMotion, MotionConfig, m, useReducedMotion } from 'framer-motion';
-import { Check, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Check, Lock, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
   Fragment,
@@ -52,7 +52,7 @@ import {
   ExcavatorShiftTelemetryControls,
   type ExcavatorShiftTelemetryDraft,
 } from './ExcavatorShiftTelemetryControls';
-import { ExcavatorSiteFilterBar } from './ExcavatorSiteFilterBar';
+import { buildSiteTabs, ExcavatorSiteTabs, pickInitialSiteTab } from './ExcavatorSiteTabs';
 import {
   CARD_TOP_HIGHLIGHT_CLASS,
   EXCAVATOR_CARD_CLASS,
@@ -71,7 +71,6 @@ import {
   buildExcavatorShiftTelemetryKey,
   buildInitialShiftTelemetryMap,
   type ExcavatorShiftSmrDefaults,
-  filterExcavatorsBySiteIds,
   sortExcavatorsForLog,
   UNASSIGNED_SITE_FILTER_ID,
   validateStopSmrCap,
@@ -160,7 +159,14 @@ interface ExcavatorActivityFormProps {
   };
   today?: string;
   initialShift?: HourlyShift;
+  /** True for admins (and while site grants are unconfigured): every site is writable. */
+  canWriteAllSites?: boolean;
+  /** Sites this user holds an explicit write grant for; all other sites are read-only. */
+  writableSiteIds?: readonly string[];
 }
+
+/** Stable empty default: a fresh `{}` identity per render re-fires the hydration effect forever. */
+const EMPTY_SHIFT_TELEMETRY: Record<string, ExcavatorShiftSmrDefaults> = {};
 
 const GOLDEN_SEPARATOR_CLASS =
   'h-px w-full bg-gradient-to-r from-accent-gold/80 via-accent-gold/25 to-transparent';
@@ -245,12 +251,14 @@ export function ExcavatorActivityForm({
   todayDumperLoads,
   todayActivities = [],
   todayAssignments = [],
-  initialShiftTelemetry = {},
+  initialShiftTelemetry = EMPTY_SHIFT_TELEMETRY,
   shiftTemplates = {},
   shiftDelayHours = {},
   mineralRegistry,
   today,
   initialShift,
+  canWriteAllSites = true,
+  writableSiteIds = [],
 }: ExcavatorActivityFormProps) {
   const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
@@ -311,6 +319,13 @@ export function ExcavatorActivityForm({
       return merged;
     });
   }, [todayActivities]);
+
+  const writableSiteIdSet = useMemo(() => new Set(writableSiteIds), [writableSiteIds]);
+
+  const isSiteWritable = useCallback(
+    (siteId: string | null) => canWriteAllSites || (siteId ? writableSiteIdSet.has(siteId) : false),
+    [canWriteAllSites, writableSiteIdSet]
+  );
 
   const resolveActivityForExcavator = useCallback(
     (
@@ -769,7 +784,8 @@ export function ExcavatorActivityForm({
       const hasExisting = activitiesState.some(
         (a) => a.machine_id === exc.id && a.shift_type === selectedShift
       );
-      return Boolean(tpl?.hasPreviousTemplate) && !hasExisting;
+      const candidateSiteId = tpl?.siteId ?? excavatorSites[exc.id] ?? null;
+      return Boolean(tpl?.hasPreviousTemplate) && !hasExisting && isSiteWritable(candidateSiteId);
     });
 
     if (candidates.length === 0) {
@@ -823,6 +839,8 @@ export function ExcavatorActivityForm({
     operators,
     departmentId,
     effectiveToday,
+    excavatorSites,
+    isSiteWritable,
     handleResetToPrevShift,
     router,
   ]);
@@ -1344,39 +1362,6 @@ export function ExcavatorActivityForm({
     [excavators, excavatorMaterials]
   );
 
-  const [selectedSiteFilterIds, setSelectedSiteFilterIds] = useState<Set<string>>(() => new Set());
-
-  const handleToggleSiteFilter = useCallback((siteId: string) => {
-    setSelectedSiteFilterIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(siteId)) {
-        next.delete(siteId);
-      } else {
-        next.add(siteId);
-      }
-      return next;
-    });
-  }, []);
-
-  const handleToggleSiteGroupFilter = useCallback((groupSiteIds: readonly string[]) => {
-    setSelectedSiteFilterIds((prev) => {
-      const next = new Set(prev);
-      const allSelected = groupSiteIds.length > 0 && groupSiteIds.every((id) => next.has(id));
-      for (const id of groupSiteIds) {
-        if (allSelected) {
-          next.delete(id);
-        } else {
-          next.add(id);
-        }
-      }
-      return next;
-    });
-  }, []);
-
-  const handleClearSiteFilters = useCallback(() => {
-    setSelectedSiteFilterIds(new Set());
-  }, []);
-
   const countsBySiteId = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const exc of excavators) {
@@ -1386,17 +1371,39 @@ export function ExcavatorActivityForm({
     return counts;
   }, [excavators, excavatorSites]);
 
-  const filteredOrderedExcavators = useMemo(
-    () => filterExcavatorsBySiteIds(orderedExcavators, excavatorSites, selectedSiteFilterIds),
-    [orderedExcavators, excavatorSites, selectedSiteFilterIds]
+  const siteTabs = useMemo(
+    () => buildSiteTabs({ sites, countsBySiteId, canWriteSite: isSiteWritable }),
+    [sites, countsBySiteId, isSiteWritable]
   );
+
+  const [activeSiteTabId, setActiveSiteTabId] = useState<string | null>(() =>
+    pickInitialSiteTab(siteTabs)
+  );
+
+  useEffect(() => {
+    const activeTabExists =
+      activeSiteTabId !== null && siteTabs.some((tab) => tab.id === activeSiteTabId);
+    if (!activeTabExists) {
+      setActiveSiteTabId(pickInitialSiteTab(siteTabs));
+    }
+  }, [activeSiteTabId, siteTabs]);
+
+  const tabExcavators = useMemo(() => {
+    if (!activeSiteTabId) return orderedExcavators;
+    return orderedExcavators.filter(
+      (exc) => (excavatorSites[exc.id] || UNASSIGNED_SITE_FILTER_ID) === activeSiteTabId
+    );
+  }, [orderedExcavators, excavatorSites, activeSiteTabId]);
+
+  const activeSiteTabLabel =
+    siteTabs.find((tab) => tab.id === activeSiteTabId)?.label ?? 'this site';
 
   const firstRegularExcavatorId = useMemo(
     () =>
-      filteredOrderedExcavators.find((e) =>
+      tabExcavators.find((e) =>
         isRegularMachineExcavatorActivity(excavatorMaterials[e.id] || 'Waste')
       )?.id ?? null,
-    [filteredOrderedExcavators, excavatorMaterials]
+    [tabExcavators, excavatorMaterials]
   );
 
   return (
@@ -1416,15 +1423,22 @@ export function ExcavatorActivityForm({
                 />
                 <p className="font-medium text-[var(--text-secondary)] text-xs">
                   Assign each Excavator to a Site, Block Mined / Area, and Material (Waste, Coal,
-                  Plant, or Other). Selecting Plant or Other logs the Excavator as a regular machine
-                  and moves it to the end of the log.
+                  Plant, or Other). Excavators are grouped under their site tabs; moving one to
+                  another site hands its complete machine log to that site unchanged. Selecting
+                  Plant or Other logs the Excavator as a regular machine and moves it to the end of
+                  the log.
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={isBatchHydrating}
+                  disabled={isBatchHydrating || (!canWriteAllSites && writableSiteIdSet.size === 0)}
                   onClick={handleBatchClonePreviousShift}
+                  title={
+                    !canWriteAllSites && writableSiteIdSet.size === 0
+                      ? 'Requires write access to at least one site'
+                      : undefined
+                  }
                   data-testid="clone-prev-shift-setup-btn"
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-accent-gold/60 bg-white px-3 py-1 font-semibold text-[var(--text-heading)] text-xs shadow-2xs transition hover:border-accent-gold hover:bg-accent-gold/10 disabled:opacity-45"
                 >
@@ -1458,22 +1472,23 @@ export function ExcavatorActivityForm({
                 </div>
               </div>
             </div>
-            <ExcavatorSiteFilterBar
-              sites={sites}
-              selectedSiteIds={selectedSiteFilterIds}
-              countsBySiteId={countsBySiteId}
+            <ExcavatorSiteTabs
+              tabs={siteTabs}
+              activeTabId={activeSiteTabId}
               totalExcavators={orderedExcavators.length}
-              visibleExcavators={filteredOrderedExcavators.length}
-              onToggleSite={handleToggleSiteFilter}
-              onToggleGroup={handleToggleSiteGroupFilter}
-              onClearFilters={handleClearSiteFilters}
+              onSelectTab={setActiveSiteTabId}
             />
-            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
-              {filteredOrderedExcavators.map((excavator) => {
+            <div
+              id="excavator-site-tabpanel"
+              role="tabpanel"
+              className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3"
+            >
+              {tabExcavators.map((excavator) => {
                 const currentSiteId = excavatorSites[excavator.id] || '';
                 const currentBlockId = excavatorBlocks[excavator.id] || '';
                 const currentMaterial = excavatorMaterials[excavator.id] || 'Waste';
                 const currentSubCategory = excavatorMaterialSubCategories[excavator.id] || '';
+                const cardWritable = isSiteWritable(currentSiteId || null);
                 const materialSubCategories = getMaterialSubCategories(
                   currentMaterial,
                   mineralRegistry
@@ -1505,7 +1520,9 @@ export function ExcavatorActivityForm({
 
                 const siteOptions = [
                   { value: '', label: 'No Site' },
-                  ...sites.map((s) => ({ value: s.id, label: s.name })),
+                  ...sites
+                    .filter((s) => isSiteWritable(s.id) || s.id === currentSiteId)
+                    .map((s) => ({ value: s.id, label: s.name })),
                 ];
                 const blockOptions = [
                   { value: '', label: 'Select block / area...' },
@@ -1559,7 +1576,7 @@ export function ExcavatorActivityForm({
                       onKeyDown={(e) => {
                         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                           e.preventDefault();
-                          if (currentDraft.isSaving) return;
+                          if (currentDraft.isSaving || !cardWritable) return;
                           handleSaveShiftTelemetry(
                             excavator,
                             isFinalizeReady ? 'finalize' : 'draft'
@@ -1577,12 +1594,22 @@ export function ExcavatorActivityForm({
                               <Logo variant="gold" className="h-4 w-4 shrink-0" />
                               <span>{excavator.name}</span>
                             </span>
+                            {!cardWritable && (
+                              <span
+                                data-testid={`card-readonly-badge-${excavator.name}`}
+                                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-secondary)] px-2 py-0.5 font-semibold text-[10px] text-[var(--text-secondary)]"
+                              >
+                                <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                                <span>Read-only</span>
+                              </span>
+                            )}
                             {template?.hasPreviousTemplate && (
                               <button
                                 type="button"
+                                disabled={!cardWritable}
                                 onClick={() => handleResetToPrevShift(excavator.id)}
                                 data-testid={`reset-prev-shift-${excavator.name}`}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-accent-gold/55 bg-white px-2 py-0.5 font-semibold text-[10px] text-[var(--text-heading)] transition hover:bg-accent-gold/10"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-accent-gold/55 bg-white px-2 py-0.5 font-semibold text-[10px] text-[var(--text-heading)] transition hover:bg-accent-gold/10 disabled:cursor-not-allowed disabled:opacity-45"
                               >
                                 <RotateCcw
                                   className="h-2.5 w-2.5 text-accent-amber"
@@ -1602,9 +1629,10 @@ export function ExcavatorActivityForm({
                               </span>
                               <button
                                 type="button"
+                                disabled={!cardWritable}
                                 onClick={() => confirmCarriedOver(excavator.id)}
                                 data-testid={`confirm-carried-over-${excavator.name}`}
-                                className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-semibold text-[10px] text-emerald-800 transition hover:bg-emerald-100"
+                                className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-semibold text-[10px] text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-45"
                               >
                                 <Check className="h-2.5 w-2.5" aria-hidden="true" />
                                 <span>Confirm</span>
@@ -1635,6 +1663,7 @@ export function ExcavatorActivityForm({
                               <button
                                 key={matOption}
                                 type="button"
+                                disabled={!cardWritable}
                                 aria-pressed={isSelected}
                                 onClick={() =>
                                   handleExcavatorMaterialChange(excavator.id, matOption)
@@ -1648,7 +1677,8 @@ export function ExcavatorActivityForm({
                                   MATERIAL_SEGMENT_BUTTON_CLASS,
                                   isSelected
                                     ? MATERIAL_PILL_ACTIVE_TEXT
-                                    : MATERIAL_SEGMENT_IDLE_TEXT
+                                    : MATERIAL_SEGMENT_IDLE_TEXT,
+                                  !cardWritable && 'cursor-not-allowed opacity-60'
                                 )}
                               >
                                 {isSelected && (
@@ -1690,27 +1720,38 @@ export function ExcavatorActivityForm({
                           table={loadTable}
                           availableDumpers={dumpers}
                           previousCircuitTrucks={previousCircuitTrucks}
-                          onClonePreviousCircuit={() =>
-                            handleClonePreviousCircuit(excavator.id, currentMaterial)
+                          onClonePreviousCircuit={
+                            cardWritable
+                              ? () => handleClonePreviousCircuit(excavator.id, currentMaterial)
+                              : undefined
                           }
-                          onAssignMachine={(machineId) =>
-                            handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
-                              entries.some((e) => e.machineId === machineId)
-                                ? entries
-                                : [...entries, { machineId, loads: 0 }]
-                            )
+                          onAssignMachine={
+                            cardWritable
+                              ? (machineId) =>
+                                  handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
+                                    entries.some((e) => e.machineId === machineId)
+                                      ? entries
+                                      : [...entries, { machineId, loads: 0 }]
+                                  )
+                              : undefined
                           }
-                          onUpdateTruckLoads={(machineId, nextLoads) =>
-                            handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
-                              entries.map((e) =>
-                                e.machineId === machineId ? { ...e, loads: nextLoads } : e
-                              )
-                            )
+                          onUpdateTruckLoads={
+                            cardWritable
+                              ? (machineId, nextLoads) =>
+                                  handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
+                                    entries.map((e) =>
+                                      e.machineId === machineId ? { ...e, loads: nextLoads } : e
+                                    )
+                                  )
+                              : undefined
                           }
-                          onRemoveTruck={(machineId) =>
-                            handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
-                              entries.filter((e) => e.machineId !== machineId)
-                            )
+                          onRemoveTruck={
+                            cardWritable
+                              ? (machineId) =>
+                                  handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
+                                    entries.filter((e) => e.machineId !== machineId)
+                                  )
+                              : undefined
                           }
                         />
                       )}
@@ -1734,6 +1775,7 @@ export function ExcavatorActivityForm({
                                 value={currentSiteId}
                                 options={siteOptions}
                                 placeholder="No Site"
+                                disabled={!cardWritable}
                                 onChange={(val) => {
                                   confirmCarriedOver(excavator.id);
                                   handleExcavatorSiteChange(excavator.id, val || null);
@@ -1753,34 +1795,37 @@ export function ExcavatorActivityForm({
                                     value={currentBlockId}
                                     options={blockOptions}
                                     placeholder="Select block / area..."
+                                    disabled={!cardWritable}
                                     onChange={(val) => {
                                       confirmCarriedOver(excavator.id);
                                       handleExcavatorBlockChange(excavator.id, val || null);
                                     }}
                                     testId={`block-dropdown-${excavator.name}`}
                                   />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (isQuickAddOpen) {
-                                        setQuickAddExcavatorId(null);
-                                      } else {
-                                        setQuickAddExcavatorId(excavator.id);
-                                        setQuickBlockName('');
-                                        setQuickBlockCode('');
-                                      }
-                                    }}
-                                    aria-label={`Quick add Block Mined / Area for ${excavator.name}`}
-                                    title="Quick add Block (auto-configures format & BLK code)"
-                                    data-testid={`quick-add-block-btn-${excavator.name}`}
-                                    className={QUICK_ADD_BTN_CLASS}
-                                  >
-                                    {isQuickAddOpen ? (
-                                      <X className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                                    ) : (
-                                      <Plus className="h-3.5 w-3.5 text-accent-amber" />
-                                    )}
-                                  </button>
+                                  {cardWritable && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (isQuickAddOpen) {
+                                          setQuickAddExcavatorId(null);
+                                        } else {
+                                          setQuickAddExcavatorId(excavator.id);
+                                          setQuickBlockName('');
+                                          setQuickBlockCode('');
+                                        }
+                                      }}
+                                      aria-label={`Quick add Block Mined / Area for ${excavator.name}`}
+                                      title="Quick add Block (auto-configures format & BLK code)"
+                                      data-testid={`quick-add-block-btn-${excavator.name}`}
+                                      className={QUICK_ADD_BTN_CLASS}
+                                    >
+                                      {isQuickAddOpen ? (
+                                        <X className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                                      ) : (
+                                        <Plus className="h-3.5 w-3.5 text-accent-amber" />
+                                      )}
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             )}
@@ -1801,6 +1846,7 @@ export function ExcavatorActivityForm({
                               value={currentSubCategory}
                               options={subCategoryOptions}
                               placeholder={subCategoryPlaceholder}
+                              disabled={!cardWritable}
                               onChange={(val) => {
                                 confirmCarriedOver(excavator.id);
                                 handleExcavatorMaterialSubCategoryChange(excavator.id, val || null);
@@ -1810,7 +1856,7 @@ export function ExcavatorActivityForm({
                           </div>
 
                           {/* Inline Quick Add Block Drawer with Auto-Formatter */}
-                          {isQuickAddOpen && (
+                          {isQuickAddOpen && cardWritable && (
                             <div
                               data-testid={`quick-add-block-panel-${excavator.name}`}
                               className="gold-steel-border gold-steel-border-slim space-y-2 rounded-lg border border-accent-amber/35 bg-[var(--bg-primary)] p-2.5 shadow-2xs"
@@ -1869,6 +1915,7 @@ export function ExcavatorActivityForm({
                         finalizeValidationError={finalizeErrors[shiftKey] ?? null}
                         delayHours={shiftDelayHours[shiftKey] ?? 0}
                         draft={currentDraft}
+                        readOnly={!cardWritable}
                         onUpdateDraft={(patch) => handleUpdateTelemetryDraft(excavator.id, patch)}
                         onSaveDraft={() => handleSaveShiftTelemetry(excavator, 'draft')}
                         onFinalize={() => handleSaveShiftTelemetry(excavator, 'finalize')}
@@ -1882,21 +1929,13 @@ export function ExcavatorActivityForm({
                   No active excavators found. Please add excavators in Machine DB.
                 </p>
               )}
-              {excavators.length > 0 && filteredOrderedExcavators.length === 0 && (
+              {excavators.length > 0 && tabExcavators.length === 0 && (
                 <div
-                  data-testid="empty-site-filter-state"
-                  className="col-span-full flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent-gold/40 bg-[var(--bg-secondary)]/50 p-3 text-xs"
+                  data-testid="empty-site-tab-state"
+                  className="col-span-full rounded-lg border border-accent-gold/40 bg-[var(--bg-secondary)]/50 p-3 font-medium text-[var(--text-secondary)] text-xs"
                 >
-                  <span className="font-medium text-[var(--text-secondary)]">
-                    No excavators match the selected site filter(s).
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleClearSiteFilters}
-                    className="cursor-pointer font-semibold text-[var(--accent-blue)] hover:underline"
-                  >
-                    Clear Filters
-                  </button>
+                  No excavators are currently assigned to {activeSiteTabLabel}. Reassign one from
+                  its site dropdown to move its full machine log here.
                 </div>
               )}
             </div>

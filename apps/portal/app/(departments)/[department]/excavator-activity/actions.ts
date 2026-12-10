@@ -23,6 +23,7 @@ import {
   RateLimitError,
   ValidationError,
 } from '@/lib/errors/error-classes';
+import { assertSitesWritable, assertSiteWritable } from '@/lib/site-access';
 import { parseExcavatorMaterial } from '../hourly-loads/loads-utils';
 import { SHIFT_LENGTH_HOURS, validateStopSmrCap } from './excavator-shift-helpers';
 
@@ -118,10 +119,13 @@ const ALLOWED_EXCAVATOR_ROLES = new Set([
   'control_room_operator',
 ]);
 
+type AuthenticatedPrincipal = NonNullable<Awaited<ReturnType<typeof getAuthenticatedEmployee>>>;
+type AuthenticatedEmployee = NonNullable<AuthenticatedPrincipal['employee']>;
+
 function assertExcavatorTelemetryAccess(
   principal: Awaited<ReturnType<typeof getAuthenticatedEmployee>>,
   departmentId: string
-): string {
+): { readonly actorKey: string; readonly employee: AuthenticatedEmployee } {
   if (!principal?.employee) {
     throw new AuthError('Unauthorized');
   }
@@ -133,34 +137,46 @@ function assertExcavatorTelemetryAccess(
   if (!ALLOWED_EXCAVATOR_ROLES.has(role) || !hasDeptAccess) {
     throw new ForbiddenError('Not authorized to record Control Room excavator telemetry');
   }
-  return principal.user?.id ?? principal.employee.id;
+  return {
+    actorKey: principal.user?.id ?? principal.employee.id,
+    employee: principal.employee,
+  };
 }
 
 async function fetchExistingShiftRows(
   serviceClient: ReturnType<typeof createServiceRoleClient>,
   data: z.infer<typeof saveExcavatorShiftTelemetrySchema>
 ) {
-  const [{ data: existingActivities }, { data: existingOperations }] = await Promise.all([
-    serviceClient
-      .from('excavator_activity')
-      .select('id')
-      .eq('department_id', data.departmentId)
-      .eq('machine_id', data.excavatorId)
-      .eq('activity_date', data.loadDate)
-      .eq('shift_type', data.shiftType)
-      .order('created_at', { ascending: false }),
-    serviceClient
-      .from('machine_operations')
-      .select('id')
-      .eq('department_id', data.departmentId)
-      .eq('machine_id', data.excavatorId)
-      .eq('shift_date', data.loadDate)
-      .eq('shift_type', data.shiftType)
-      .order('created_at', { ascending: false }),
-  ]);
+  const [{ data: existingActivities }, { data: existingOperations }, { data: machine }] =
+    await Promise.all([
+      serviceClient
+        .from('excavator_activity')
+        .select('id, site_id')
+        .eq('department_id', data.departmentId)
+        .eq('machine_id', data.excavatorId)
+        .eq('activity_date', data.loadDate)
+        .eq('shift_type', data.shiftType)
+        .order('created_at', { ascending: false }),
+      serviceClient
+        .from('machine_operations')
+        .select('id')
+        .eq('department_id', data.departmentId)
+        .eq('machine_id', data.excavatorId)
+        .eq('shift_date', data.loadDate)
+        .eq('shift_type', data.shiftType)
+        .order('created_at', { ascending: false }),
+      serviceClient
+        .from('machines')
+        .select('site_id')
+        .eq('id', data.excavatorId)
+        .eq('department_id', data.departmentId)
+        .maybeSingle(),
+    ]);
   return {
     existingActivityId: existingActivities?.[0]?.id ?? null,
+    existingActivitySiteId: existingActivities?.[0]?.site_id ?? null,
     existingOperationId: existingOperations?.[0]?.id ?? null,
+    machineSiteId: machine?.site_id ?? null,
   };
 }
 
@@ -381,7 +397,7 @@ export async function saveExcavatorShiftTelemetry(
   rawInput: ExcavatorShiftTelemetryInput
 ): Promise<ExcavatorShiftTelemetryResult> {
   const principal = await getAuthenticatedEmployee();
-  const actorKey = assertExcavatorTelemetryAccess(principal, rawInput.departmentId);
+  const { actorKey, employee } = assertExcavatorTelemetryAccess(principal, rawInput.departmentId);
 
   const parsed = saveExcavatorShiftTelemetrySchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -400,10 +416,10 @@ export async function saveExcavatorShiftTelemetry(
   const hoursWorked = computeHoursWorked(data.startSmr, data.stopSmr);
 
   const serviceClient = createServiceRoleClient();
-  const { existingActivityId, existingOperationId } = await fetchExistingShiftRows(
-    serviceClient,
-    data
-  );
+  const { existingActivityId, existingActivitySiteId, existingOperationId, machineSiteId } =
+    await fetchExistingShiftRows(serviceClient, data);
+  const resolvedSiteId = data.siteId ?? existingActivitySiteId ?? machineSiteId;
+  await assertSiteWritable(serviceClient, employee, resolvedSiteId);
   await assertDelayAwareSmrCap(serviceClient, existingOperationId, data.startSmr, data.stopSmr);
 
   const [actRes, opRes] = await Promise.all([
@@ -558,11 +574,38 @@ async function hydrateSingleShiftDraft(
   return true;
 }
 
+async function resolveHydrationSiteIds(
+  serviceClient: ReturnType<typeof createServiceRoleClient>,
+  drafts: readonly z.infer<typeof batchHydrateDraftItemSchema>[]
+): Promise<(string | null)[]> {
+  const machineIds = Array.from(new Set(drafts.map((item) => item.excavatorId)));
+  const { data, error } = await serviceClient
+    .from('machines')
+    .select('id, site_id')
+    .in('id', machineIds);
+  if (error) throw error;
+  const siteByMachineId = new Map<string, string | null>(
+    (data ?? []).map((row) => [row.id, row.site_id])
+  );
+  return drafts.map((item) => item.siteId ?? siteByMachineId.get(item.excavatorId) ?? null);
+}
+
+function dedupeHydrationDrafts(
+  drafts: readonly z.infer<typeof batchHydrateDraftItemSchema>[]
+): z.infer<typeof batchHydrateDraftItemSchema>[] {
+  const seenExcavators = new Set<string>();
+  return drafts.filter((item) => {
+    if (seenExcavators.has(item.excavatorId)) return false;
+    seenExcavators.add(item.excavatorId);
+    return true;
+  });
+}
+
 export async function batchHydrateExcavatorShiftDrafts(
   rawInput: BatchHydrateExcavatorShiftDraftsInput
 ): Promise<{ readonly success: true; readonly hydratedCount: number }> {
   const principal = await getAuthenticatedEmployee();
-  const actorKey = assertExcavatorTelemetryAccess(principal, rawInput.departmentId);
+  const { actorKey, employee } = assertExcavatorTelemetryAccess(principal, rawInput.departmentId);
 
   const parsed = batchHydrateExcavatorShiftDraftsSchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -576,12 +619,10 @@ export async function batchHydrateExcavatorShiftDrafts(
 
   const data = parsed.data;
   const serviceClient = createServiceRoleClient();
-  const seenExcavators = new Set<string>();
-  const uniqueDrafts = data.drafts.filter((item) => {
-    if (seenExcavators.has(item.excavatorId)) return false;
-    seenExcavators.add(item.excavatorId);
-    return true;
-  });
+  const uniqueDrafts = dedupeHydrationDrafts(data.drafts);
+  const draftSiteIds = await resolveHydrationSiteIds(serviceClient, uniqueDrafts);
+  // All-or-nothing: a batch touching any unauthorized site is rejected before writes begin.
+  await assertSitesWritable(serviceClient, employee, draftSiteIds);
 
   let hydratedCount = 0;
   for (const item of uniqueDrafts) {

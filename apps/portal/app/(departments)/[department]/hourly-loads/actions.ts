@@ -30,6 +30,7 @@ import { createServiceRoleClient } from '@repo/supabase/service-role';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { withAsyncSpan } from '@/lib/observability/tracing';
+import { assertReassignmentWritable, assertSitesWritable } from '@/lib/site-access';
 import {
   deriveExcavatorDumperAssignments,
   formatExcavatorMaterial,
@@ -243,12 +244,16 @@ export async function updateMachineSite(machineId: string, siteId: string | null
   const serviceClient = createServiceRoleClient();
   const { data: machine, error: machineError } = await serviceClient
     .from('machines')
-    .select('department_id')
+    .select('department_id, site_id')
     .eq('id', validated.machineId)
     .maybeSingle();
   if (machineError) throw machineError;
   if (!machine) throw new Error('Machine not found');
   assertDepartmentAccess(principal.employee, machine.department_id, ['admin', 'supervisor']);
+  await assertReassignmentWritable(serviceClient, principal.employee, {
+    fromSiteId: machine.site_id ?? null,
+    toSiteId: validated.siteId,
+  });
 
   if (validated.siteId) {
     const { data: site, error: siteError } = await serviceClient
@@ -280,6 +285,229 @@ export async function updateMachineSite(machineId: string, siteId: string | null
   return { success: true };
 }
 
+type HourlyLoadServiceClient = ReturnType<typeof createServiceRoleClient>;
+type HourlyLoadSaveData = z.infer<typeof saveHourlyLoadSchema>;
+type AssignmentConfigData = z.infer<typeof updateExcavatorAssignmentConfigSchema>;
+type QuickAddBlockData = z.infer<typeof quickAddMineBlockSchema>;
+type UpdateLoadExcavatorData = z.infer<typeof updateHourlyLoadExcavatorSchema>;
+type SplitLoadData = z.infer<typeof splitHourlyLoadSchema>;
+
+async function trySyncExcavatorActivity(
+  serviceClient: HourlyLoadServiceClient,
+  params: {
+    readonly departmentId: string;
+    readonly excavatorId: string | null | undefined;
+    readonly loadDate: string;
+    readonly shiftType: HourlyShift;
+    readonly skipCacheInvalidation?: boolean;
+  }
+): Promise<void> {
+  if (!params.excavatorId) return;
+  try {
+    await syncExcavatorActivityFromHourlyLoads(serviceClient, {
+      departmentId: params.departmentId,
+      excavatorId: params.excavatorId,
+      loadDate: params.loadDate,
+      shiftType: params.shiftType,
+      skipCacheInvalidation: params.skipCacheInvalidation,
+    });
+  } catch {
+    // Best-effort excavator activity sync
+  }
+}
+
+function resolveHourlyLoadMaterial(
+  materialType: string | null | undefined
+): 'Coal' | 'Waste' | null {
+  if (materialType === 'Coal') return 'Coal';
+  if (materialType === 'Waste') return 'Waste';
+  return null;
+}
+
+async function authorizeAssignmentConfigChange(
+  serviceClient: HourlyLoadServiceClient,
+  employee: EmployeeSummary,
+  validated: AssignmentConfigData
+): Promise<string | null> {
+  const { data: machineRow, error: machineLookupError } = await serviceClient
+    .from('machines')
+    .select('site_id')
+    .eq('id', validated.excavatorId)
+    .eq('department_id', validated.departmentId)
+    .maybeSingle();
+  if (machineLookupError) throw machineLookupError;
+  if (!machineRow) throw new Error('Machine not found');
+
+  const currentSiteId: string | null = machineRow.site_id ?? null;
+  if (validated.siteId === undefined) {
+    await assertSitesWritable(serviceClient, employee, [currentSiteId]);
+    return currentSiteId;
+  }
+  await assertReassignmentWritable(serviceClient, employee, {
+    fromSiteId: currentSiteId,
+    toSiteId: validated.siteId,
+  });
+  const { error: siteUpdateError } = await serviceClient
+    .from('machines')
+    .update({ site_id: validated.siteId })
+    .eq('id', validated.excavatorId)
+    .eq('department_id', validated.departmentId);
+  if (siteUpdateError) throw siteUpdateError;
+  return currentSiteId;
+}
+
+function buildActivityMaterialState(
+  existingActivity: { material_type?: string | null } | null,
+  validated: AssignmentConfigData
+) {
+  const parsedExistingMaterial = parseExcavatorMaterial(existingActivity?.material_type);
+  const nextCategory = validated.materialType ?? parsedExistingMaterial.category;
+  const nextSubCategory =
+    validated.materialSubCategory !== undefined
+      ? validated.materialSubCategory
+      : validated.materialType && validated.materialType !== parsedExistingMaterial.category
+        ? null
+        : parsedExistingMaterial.subCategory || null;
+  const formattedActivityMaterial = formatExcavatorMaterial(nextCategory, nextSubCategory);
+  return {
+    formattedActivityMaterial,
+    regularMachineMode: isRegularMachineExcavatorActivity(formattedActivityMaterial),
+  };
+}
+
+function buildExistingActivityPatch(options: {
+  readonly existingActivity: { site_id?: string | null; material_type?: string | null };
+  readonly validated: AssignmentConfigData;
+  readonly currentSiteId: string | null;
+  readonly formattedActivityMaterial: string;
+  readonly regularMachineMode: boolean;
+}): Record<string, unknown> {
+  const { existingActivity, validated, currentSiteId, regularMachineMode } = options;
+  const patch: Record<string, unknown> = {};
+  if (validated.siteId !== undefined) {
+    patch.site_id = validated.siteId;
+  } else if (!existingActivity.site_id && currentSiteId) {
+    patch.site_id = currentSiteId;
+  }
+  if (regularMachineMode) {
+    patch.block_mined_id = null;
+  } else if (validated.blockMinedId !== undefined) {
+    patch.block_mined_id = validated.blockMinedId;
+  }
+  if (validated.materialType !== undefined || validated.materialSubCategory !== undefined) {
+    patch.material_type = options.formattedActivityMaterial;
+    if (regularMachineMode) {
+      patch.notes = `Regular machine activity (${options.formattedActivityMaterial})`;
+    }
+  }
+  return patch;
+}
+
+async function persistAssignmentConfigActivity(options: {
+  readonly serviceClient: HourlyLoadServiceClient;
+  readonly validated: AssignmentConfigData;
+  readonly existingActivity: {
+    id: string;
+    site_id?: string | null;
+    material_type?: string | null;
+  } | null;
+  readonly currentSiteId: string | null;
+  readonly formattedActivityMaterial: string;
+  readonly regularMachineMode: boolean;
+}): Promise<void> {
+  const { serviceClient, validated, existingActivity } = options;
+  if (existingActivity) {
+    const patch = buildExistingActivityPatch({
+      existingActivity,
+      validated,
+      currentSiteId: options.currentSiteId,
+      formattedActivityMaterial: options.formattedActivityMaterial,
+      regularMachineMode: options.regularMachineMode,
+    });
+    if (Object.keys(patch).length > 0) {
+      await serviceClient
+        .from('excavator_activity')
+        .update(patch)
+        .eq('id', existingActivity.id)
+        .eq('department_id', validated.departmentId);
+    }
+    return;
+  }
+
+  await serviceClient.from('excavator_activity').insert({
+    department_id: validated.departmentId,
+    machine_id: validated.excavatorId,
+    activity_date: validated.loadDate,
+    shift_type: validated.shiftType,
+    site_id: validated.siteId !== undefined ? validated.siteId : options.currentSiteId,
+    block_mined_id: options.regularMachineMode ? null : (validated.blockMinedId ?? null),
+    material_type: options.formattedActivityMaterial,
+    notes: options.regularMachineMode
+      ? `Regular machine activity (${options.formattedActivityMaterial})`
+      : null,
+    passes: 0,
+    loads: 0,
+  });
+}
+
+function parseAssignmentConfigInput(
+  rawInput: UpdateExcavatorAssignmentConfigInput
+): AssignmentConfigData {
+  const normalizedInput: UpdateExcavatorAssignmentConfigInput = {
+    ...rawInput,
+    materialSubCategory: rawInput.materialSubCategory === '' ? null : rawInput.materialSubCategory,
+  };
+  return updateExcavatorAssignmentConfigSchema.parse(normalizedInput);
+}
+
+async function loadAssignmentConfigActivity(options: {
+  readonly serviceClient: HourlyLoadServiceClient;
+  readonly validated: AssignmentConfigData;
+  readonly hourlyLoadMaterial: 'Coal' | 'Waste' | null;
+}): Promise<{ id: string; site_id?: string | null; material_type?: string | null } | null> {
+  const { serviceClient, validated, hourlyLoadMaterial } = options;
+  const [, { data: existingActivities }] = await Promise.all([
+    hourlyLoadMaterial
+      ? serviceClient
+          .from('hourly_loads')
+          .update({ material_type: hourlyLoadMaterial })
+          .eq('department_id', validated.departmentId)
+          .eq('excavator_id', validated.excavatorId)
+          .eq('load_date', validated.loadDate)
+          .eq('shift_type', validated.shiftType)
+          .eq('is_locked', false)
+      : Promise.resolve(null),
+    serviceClient
+      .from('excavator_activity')
+      .select('id, site_id, block_mined_id, material_type')
+      .eq('department_id', validated.departmentId)
+      .eq('machine_id', validated.excavatorId)
+      .eq('activity_date', validated.loadDate)
+      .eq('shift_type', validated.shiftType)
+      .order('created_at', { ascending: false }),
+  ]);
+  return existingActivities?.[0] ?? null;
+}
+
+async function finalizeAssignmentConfigWrite(
+  serviceClient: HourlyLoadServiceClient,
+  validated: AssignmentConfigData
+): Promise<void> {
+  await trySyncExcavatorActivity(serviceClient, {
+    departmentId: validated.departmentId,
+    excavatorId: validated.excavatorId,
+    loadDate: validated.loadDate,
+    shiftType: validated.shiftType,
+    skipCacheInvalidation: true,
+  });
+  await invalidateHourlyLoadsCache(validated.departmentId, [
+    'table:machines',
+    'table:excavator_activity',
+    'table:excavator_dumper_assignments',
+    `dept:${validated.departmentId}`,
+  ]);
+}
+
 export async function updateExcavatorAssignmentConfig(
   rawInput: UpdateExcavatorAssignmentConfigInput
 ) {
@@ -297,12 +525,7 @@ export async function updateExcavatorAssignmentConfig(
         throw new Error('Unauthorized');
       }
 
-      const normalizedInput: UpdateExcavatorAssignmentConfigInput = {
-        ...rawInput,
-        materialSubCategory:
-          rawInput.materialSubCategory === '' ? null : rawInput.materialSubCategory,
-      };
-      const validated = updateExcavatorAssignmentConfigSchema.parse(normalizedInput);
+      const validated = parseAssignmentConfigInput(rawInput);
       assertDepartmentAccess(principal.employee, validated.departmentId, [
         'admin',
         'operator',
@@ -311,126 +534,88 @@ export async function updateExcavatorAssignmentConfig(
       ]);
 
       const serviceClient = createServiceRoleClient();
-      const hourlyLoadMaterial =
-        validated.materialType === 'Coal'
-          ? 'Coal'
-          : validated.materialType === 'Waste'
-            ? 'Waste'
-            : null;
+      const hourlyLoadMaterial = resolveHourlyLoadMaterial(validated.materialType);
+      const currentSiteId = await authorizeAssignmentConfigChange(
+        serviceClient,
+        principal.employee,
+        validated
+      );
+      const existingActivity = await loadAssignmentConfigActivity({
+        serviceClient,
+        validated,
+        hourlyLoadMaterial,
+      });
 
-      const [machineSiteResult, , { data: existingActivities }] = await Promise.all([
-        validated.siteId !== undefined
-          ? serviceClient
-              .from('machines')
-              .update({ site_id: validated.siteId })
-              .eq('id', validated.excavatorId)
-              .eq('department_id', validated.departmentId)
-              .then(() => ({ siteId: validated.siteId ?? null }))
-          : serviceClient
-              .from('machines')
-              .select('site_id')
-              .eq('id', validated.excavatorId)
-              .eq('department_id', validated.departmentId)
-              .maybeSingle()
-              .then(({ data }) => ({ siteId: data?.site_id ?? null })),
-        hourlyLoadMaterial
-          ? serviceClient
-              .from('hourly_loads')
-              .update({ material_type: hourlyLoadMaterial })
-              .eq('department_id', validated.departmentId)
-              .eq('excavator_id', validated.excavatorId)
-              .eq('load_date', validated.loadDate)
-              .eq('shift_type', validated.shiftType)
-              .eq('is_locked', false)
-          : Promise.resolve(null),
-        serviceClient
-          .from('excavator_activity')
-          .select('id, site_id, block_mined_id, material_type')
-          .eq('department_id', validated.departmentId)
-          .eq('machine_id', validated.excavatorId)
-          .eq('activity_date', validated.loadDate)
-          .eq('shift_type', validated.shiftType)
-          .order('created_at', { ascending: false }),
-      ]);
+      const { formattedActivityMaterial, regularMachineMode } = buildActivityMaterialState(
+        existingActivity,
+        validated
+      );
+      await persistAssignmentConfigActivity({
+        serviceClient,
+        validated,
+        existingActivity,
+        currentSiteId,
+        formattedActivityMaterial,
+        regularMachineMode,
+      });
 
-      const excavatorSiteId: string | null = machineSiteResult.siteId;
-
-      const existingActivity = existingActivities?.[0] ?? null;
-      const parsedExistingMaterial = parseExcavatorMaterial(existingActivity?.material_type);
-      const nextCategory = validated.materialType ?? parsedExistingMaterial.category;
-      const nextSubCategory =
-        validated.materialSubCategory !== undefined
-          ? validated.materialSubCategory
-          : validated.materialType && validated.materialType !== parsedExistingMaterial.category
-            ? null
-            : parsedExistingMaterial.subCategory || null;
-      const formattedActivityMaterial = formatExcavatorMaterial(nextCategory, nextSubCategory);
-      const regularMachineMode = isRegularMachineExcavatorActivity(formattedActivityMaterial);
-
-      if (existingActivity) {
-        const patch: Record<string, unknown> = {};
-        if (validated.siteId !== undefined) {
-          patch.site_id = validated.siteId;
-        } else if (!existingActivity.site_id && excavatorSiteId) {
-          patch.site_id = excavatorSiteId;
-        }
-        if (regularMachineMode) {
-          patch.block_mined_id = null;
-        } else if (validated.blockMinedId !== undefined) {
-          patch.block_mined_id = validated.blockMinedId;
-        }
-        if (validated.materialType !== undefined || validated.materialSubCategory !== undefined) {
-          patch.material_type = formattedActivityMaterial;
-          if (regularMachineMode) {
-            patch.notes = `Regular machine activity (${formattedActivityMaterial})`;
-          }
-        }
-        if (Object.keys(patch).length > 0) {
-          await serviceClient
-            .from('excavator_activity')
-            .update(patch)
-            .eq('id', existingActivity.id)
-            .eq('department_id', validated.departmentId);
-        }
-      } else {
-        await serviceClient.from('excavator_activity').insert({
-          department_id: validated.departmentId,
-          machine_id: validated.excavatorId,
-          activity_date: validated.loadDate,
-          shift_type: validated.shiftType,
-          site_id: validated.siteId !== undefined ? validated.siteId : excavatorSiteId,
-          block_mined_id: regularMachineMode ? null : (validated.blockMinedId ?? null),
-          material_type: formattedActivityMaterial,
-          notes: regularMachineMode
-            ? `Regular machine activity (${formattedActivityMaterial})`
-            : null,
-          passes: 0,
-          loads: 0,
-        });
-      }
-
-      try {
-        await syncExcavatorActivityFromHourlyLoads(serviceClient, {
-          departmentId: validated.departmentId,
-          excavatorId: validated.excavatorId,
-          loadDate: validated.loadDate,
-          shiftType: validated.shiftType,
-          skipCacheInvalidation: true,
-        });
-      } catch {
-        // Best-effort sync
-      }
-
-      await invalidateHourlyLoadsCache(validated.departmentId, [
-        'table:machines',
-        'table:excavator_activity',
-        'table:excavator_dumper_assignments',
-        `dept:${validated.departmentId}`,
-      ]);
-
+      await finalizeAssignmentConfigWrite(serviceClient, validated);
       return { success: true };
     }
   );
+}
+
+async function fetchActiveSiteName(
+  serviceClient: HourlyLoadServiceClient,
+  siteId: string
+): Promise<string | null> {
+  const { data: siteRow, error: siteError } = await serviceClient
+    .from('sites')
+    .select('id, name')
+    .eq('id', siteId)
+    .eq('active', true)
+    .maybeSingle();
+  if (siteError) {
+    throw new Error('Failed to verify site for mine block');
+  }
+  if (!siteRow) {
+    throw new Error('Active site not found');
+  }
+  return siteRow.name ?? null;
+}
+
+async function findActiveMineBlockByCode(
+  serviceClient: HourlyLoadServiceClient,
+  formattedCode: string
+) {
+  const { data: existingBlock } = await serviceClient
+    .from('mine_blocks')
+    .select('id, name, code, site_id')
+    .eq('code', formattedCode)
+    .eq('active', true)
+    .maybeSingle();
+  return existingBlock;
+}
+
+async function insertMineBlockRecord(
+  serviceClient: HourlyLoadServiceClient,
+  validated: QuickAddBlockData,
+  formatted: { readonly formattedName: string; readonly formattedCode: string }
+) {
+  const { data: insertedBlock, error: insertError } = await serviceClient
+    .from('mine_blocks')
+    .insert({
+      name: formatted.formattedName,
+      code: formatted.formattedCode,
+      site_id: validated.siteId || null,
+      active: true,
+    })
+    .select('id, name, code, site_id')
+    .single();
+  if (insertError || !insertedBlock) {
+    throw new Error('Failed to quick-add mine block');
+  }
+  return insertedBlock;
 }
 
 export async function quickAddMineBlock(rawInput: QuickAddMineBlockInput) {
@@ -454,70 +639,59 @@ export async function quickAddMineBlock(rawInput: QuickAddMineBlockInput) {
       ]);
 
       const serviceClient = createServiceRoleClient();
+      await assertSitesWritable(serviceClient, principal.employee, [validated.siteId]);
 
-      let siteName: string | null = null;
-      if (validated.siteId) {
-        const { data: siteRow, error: siteError } = await serviceClient
-          .from('sites')
-          .select('id, name')
-          .eq('id', validated.siteId)
-          .eq('active', true)
-          .maybeSingle();
-        if (siteError) {
-          throw new Error('Failed to verify site for mine block');
-        }
-        if (!siteRow) {
-          throw new Error('Active site not found');
-        }
-        siteName = siteRow.name ?? null;
-      }
+      const siteName = validated.siteId
+        ? await fetchActiveSiteName(serviceClient, validated.siteId)
+        : null;
+      const formatted = normalizeQuickBlockFormat(validated.name, validated.code, siteName);
 
-      const { formattedName, formattedCode } = normalizeQuickBlockFormat(
-        validated.name,
-        validated.code,
-        siteName
-      );
-
-      const { data: existingBlock } = await serviceClient
-        .from('mine_blocks')
-        .select('id, name, code, site_id')
-        .eq('code', formattedCode)
-        .eq('active', true)
-        .maybeSingle();
-
+      const existingBlock = await findActiveMineBlockByCode(serviceClient, formatted.formattedCode);
       if (existingBlock) {
-        return {
-          success: true,
-          block: existingBlock,
-        };
+        return { success: true, block: existingBlock };
       }
 
-      const { data: insertedBlock, error: insertError } = await serviceClient
-        .from('mine_blocks')
-        .insert({
-          name: formattedName,
-          code: formattedCode,
-          site_id: validated.siteId || null,
-          active: true,
-        })
-        .select('id, name, code, site_id')
-        .single();
-
-      if (insertError || !insertedBlock) {
-        throw new Error('Failed to quick-add mine block');
-      }
-
+      const insertedBlock = await insertMineBlockRecord(serviceClient, validated, formatted);
       await invalidateHourlyLoadsCache(validated.departmentId, [
         'table:mine_blocks',
         `dept:${validated.departmentId}`,
       ]);
-
-      return {
-        success: true,
-        block: insertedBlock,
-      };
+      return { success: true, block: insertedBlock };
     }
   );
+}
+
+async function applyHourlyLoadExcavatorUpdate(
+  serviceClient: HourlyLoadServiceClient,
+  validated: UpdateLoadExcavatorData,
+  loadId?: string | null
+): Promise<void> {
+  if (loadId && !loadId.startsWith('local-')) {
+    const { data, error } = await serviceClient
+      .from('hourly_loads')
+      .update({ excavator_id: validated.excavatorId })
+      .eq('id', loadId)
+      .eq('department_id', validated.departmentId)
+      .eq('machine_id', validated.machineId)
+      .eq('load_date', validated.loadDate)
+      .eq('shift_type', validated.shiftType)
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      throw new Error('Hourly load not found for the selected department, machine, date and shift');
+    }
+    return;
+  }
+
+  const { error } = await serviceClient
+    .from('hourly_loads')
+    .update({ excavator_id: validated.excavatorId })
+    .eq('department_id', validated.departmentId)
+    .eq('machine_id', validated.machineId)
+    .eq('load_date', validated.loadDate)
+    .eq('shift_type', validated.shiftType);
+  if (error) throw error;
 }
 
 export async function updateHourlyLoadExcavator(
@@ -556,56 +730,33 @@ export async function updateHourlyLoadExcavator(
       ]);
 
       const serviceClient = createServiceRoleClient();
-      if (loadId && !loadId.startsWith('local-')) {
-        const { data, error } = await serviceClient
-          .from('hourly_loads')
-          .update({ excavator_id: validated.excavatorId })
-          .eq('id', loadId)
-          .eq('department_id', validated.departmentId)
-          .eq('machine_id', validated.machineId)
-          .eq('load_date', validated.loadDate)
-          .eq('shift_type', validated.shiftType)
-          .select('id')
-          .maybeSingle();
-
-        if (error) {
-          throw error;
-        }
-        if (!data) {
-          throw new Error(
-            'Hourly load not found for the selected department, machine, date and shift'
-          );
-        }
-      } else {
-        const { error } = await serviceClient
-          .from('hourly_loads')
-          .update({ excavator_id: validated.excavatorId })
-          .eq('department_id', validated.departmentId)
-          .eq('machine_id', validated.machineId)
-          .eq('load_date', validated.loadDate)
-          .eq('shift_type', validated.shiftType);
-
-        if (error) {
-          throw error;
-        }
-      }
-
-      if (validated.excavatorId) {
-        try {
-          await syncExcavatorActivityFromHourlyLoads(serviceClient, {
-            departmentId: validated.departmentId,
-            excavatorId: validated.excavatorId,
-            loadDate: validated.loadDate,
-            shiftType: validated.shiftType,
-          });
-        } catch {
-          // Best-effort excavator activity sync
-        }
-      }
+      await applyHourlyLoadExcavatorUpdate(serviceClient, validated, loadId);
+      await trySyncExcavatorActivity(serviceClient, {
+        departmentId: validated.departmentId,
+        excavatorId: validated.excavatorId,
+        loadDate: validated.loadDate,
+        shiftType: validated.shiftType,
+      });
 
       return { success: true };
     }
   );
+}
+
+function buildSplitLoadPayload(validated: SplitLoadData) {
+  return {
+    p_department_id: validated.departmentId,
+    p_machine_id: validated.machineId,
+    p_load_date: validated.loadDate,
+    p_shift_type: validated.shiftType,
+    p_start_hour: validated.startHour,
+    p_excavator_id: validated.excavatorId,
+    p_material_type: validated.materialType,
+    p_previous_load_id:
+      validated.previousLoadId && !validated.previousLoadId.startsWith('local-')
+        ? validated.previousLoadId
+        : null,
+  };
 }
 
 export async function splitMachineHourlyLoad(input: SplitHourlyLoadInput) {
@@ -631,42 +782,261 @@ export async function splitMachineHourlyLoad(input: SplitHourlyLoadInput) {
       ]);
 
       const serviceClient = createServiceRoleClient();
-      const { data, error } = await serviceClient.rpc('atomic_split_hourly_load', {
-        p_department_id: validated.departmentId,
-        p_machine_id: validated.machineId,
-        p_load_date: validated.loadDate,
-        p_shift_type: validated.shiftType,
-        p_start_hour: validated.startHour,
-        p_excavator_id: validated.excavatorId,
-        p_material_type: validated.materialType,
-        p_previous_load_id:
-          validated.previousLoadId && !validated.previousLoadId.startsWith('local-')
-            ? validated.previousLoadId
-            : null,
-      });
-
+      const { data, error } = await serviceClient.rpc(
+        'atomic_split_hourly_load',
+        buildSplitLoadPayload(validated)
+      );
       if (error) throw error;
       const newLoad = data?.[0];
       if (!newLoad) {
         throw new Error('Hourly-load split RPC returned no new segment');
       }
 
-      if (validated.excavatorId) {
-        try {
-          await syncExcavatorActivityFromHourlyLoads(serviceClient, {
-            departmentId: validated.departmentId,
-            excavatorId: validated.excavatorId,
-            loadDate: validated.loadDate,
-            shiftType: validated.shiftType,
-          });
-        } catch {
-          // Best-effort excavator activity sync
-        }
-      }
+      await trySyncExcavatorActivity(serviceClient, {
+        departmentId: validated.departmentId,
+        excavatorId: validated.excavatorId,
+        loadDate: validated.loadDate,
+        shiftType: validated.shiftType,
+      });
 
       return { success: true, newLoad };
     }
   );
+}
+
+function buildHourlyLoadCleanPatch(
+  validated: HourlyLoadSaveData,
+  employeeId: string
+): Record<string, unknown> {
+  const cleanPatch: Record<string, unknown> = {};
+  for (let i = 1; i <= 12; i++) {
+    const prop = `hour_${i.toString().padStart(2, '0')}` as keyof typeof validated.patch;
+    if (validated.patch[prop] !== undefined) {
+      cleanPatch[prop] = validated.patch[prop];
+    }
+  }
+  if (validated.patch.material_type !== undefined) {
+    cleanPatch.material_type = validated.patch.material_type;
+  }
+  if ('excavator_id' in validated.patch) {
+    cleanPatch.excavator_id = validated.patch.excavator_id ? validated.patch.excavator_id : null;
+  }
+  cleanPatch.updated_by = employeeId;
+  cleanPatch.updated_at = new Date().toISOString();
+  return cleanPatch;
+}
+
+async function applyExistingLoadIdUpdate(
+  serviceClient: HourlyLoadServiceClient,
+  validated: HourlyLoadSaveData,
+  cleanPatch: Record<string, unknown>
+) {
+  const { data: updated, error: updateError } = await serviceClient
+    .from('hourly_loads')
+    .update(cleanPatch)
+    .eq('id', validated.loadId as string)
+    .eq('department_id', validated.departmentId)
+    .eq('machine_id', validated.machineId)
+    .eq('load_date', validated.loadDate)
+    .eq('shift_type', validated.shiftType)
+    .select('*')
+    .maybeSingle();
+  if (updateError) throw updateError;
+  if (!updated) {
+    throw new Error('Hourly load not found for the selected department, machine, date and shift');
+  }
+
+  await invalidateHourlyLoadsCache(validated.departmentId, [
+    'table:hourly_loads',
+    `dept:${validated.departmentId}`,
+  ]);
+
+  const syncedExcavatorId =
+    (updated.excavator_id as string | null) ?? (cleanPatch.excavator_id as string | null) ?? null;
+  await trySyncExcavatorActivity(serviceClient, {
+    departmentId: validated.departmentId,
+    excavatorId: syncedExcavatorId,
+    loadDate: validated.loadDate,
+    shiftType: validated.shiftType,
+  });
+
+  return { success: true as const, load: updated };
+}
+
+async function applyUnlockedLoadUpdate(
+  serviceClient: HourlyLoadServiceClient,
+  validated: HourlyLoadSaveData,
+  cleanPatch: Record<string, unknown>,
+  target: { id: string; excavator_id?: string | null }
+) {
+  const previousExcavatorId = target.excavator_id ?? null;
+  const { data: updated, error: updateError } = await serviceClient
+    .from('hourly_loads')
+    .update(cleanPatch)
+    .eq('id', target.id)
+    .eq('department_id', validated.departmentId)
+    .eq('load_date', validated.loadDate)
+    .select('*')
+    .maybeSingle();
+  if (updateError) throw updateError;
+  if (!updated) {
+    throw new Error('Failed to update existing hourly load record');
+  }
+
+  await invalidateHourlyLoadsCache(validated.departmentId, [
+    'table:hourly_loads',
+    `dept:${validated.departmentId}`,
+  ]);
+
+  const excavatorIdsToSync = new Set<string>();
+  if (previousExcavatorId) excavatorIdsToSync.add(previousExcavatorId);
+  if (updated.excavator_id) excavatorIdsToSync.add(updated.excavator_id as string);
+  for (const excavatorId of excavatorIdsToSync) {
+    await trySyncExcavatorActivity(serviceClient, {
+      departmentId: validated.departmentId,
+      excavatorId,
+      loadDate: validated.loadDate,
+      shiftType: validated.shiftType,
+    });
+  }
+
+  return { success: true as const, load: updated };
+}
+
+async function resolveOrCreateDailyLog(
+  serviceClient: HourlyLoadServiceClient,
+  validated: HourlyLoadSaveData,
+  employeeId: string
+): Promise<string> {
+  const { data: existingDailyLog, error: dailyLogError } = await serviceClient
+    .from('daily_logs')
+    .select('id, log_date')
+    .eq('department_id', validated.departmentId)
+    .eq('log_date', validated.loadDate)
+    .eq('shift', validated.shiftType)
+    .maybeSingle();
+  if (dailyLogError) throw dailyLogError;
+  if (existingDailyLog) return existingDailyLog.id;
+
+  const { data: newDailyLog, error: createLogErr } = await serviceClient
+    .from('daily_logs')
+    .insert({
+      department_id: validated.departmentId,
+      log_date: validated.loadDate,
+      shift: validated.shiftType,
+      created_by: employeeId,
+      notes: null,
+    })
+    .select('id, log_date')
+    .single();
+  if (!createLogErr) return newDailyLog.id;
+
+  const { data: retryLog, error: retryErr } = await serviceClient
+    .from('daily_logs')
+    .select('id, log_date')
+    .eq('department_id', validated.departmentId)
+    .eq('log_date', validated.loadDate)
+    .eq('shift', validated.shiftType)
+    .maybeSingle();
+  if (retryErr || !retryLog) {
+    throw createLogErr;
+  }
+  return retryLog.id;
+}
+
+function buildHourlyLoadInsertPayload(options: {
+  readonly validated: HourlyLoadSaveData;
+  readonly cleanPatch: Record<string, unknown>;
+  readonly dailyLogId: string;
+  readonly employeeId: string;
+}) {
+  const { validated, cleanPatch } = options;
+  return {
+    department_id: validated.departmentId,
+    machine_id: validated.machineId,
+    load_date: validated.loadDate,
+    shift_type: validated.shiftType,
+    daily_log_id: options.dailyLogId,
+    daily_log_date: validated.loadDate,
+    start_hour: 1,
+    end_hour: 12,
+    is_locked: false,
+    material_type: (cleanPatch.material_type as string) ?? 'Waste',
+    excavator_id: (cleanPatch.excavator_id as string | null) ?? null,
+    created_by: options.employeeId,
+    updated_by: options.employeeId,
+    hour_01: 0,
+    hour_02: 0,
+    hour_03: 0,
+    hour_04: 0,
+    hour_05: 0,
+    hour_06: 0,
+    hour_07: 0,
+    hour_08: 0,
+    hour_09: 0,
+    hour_10: 0,
+    hour_11: 0,
+    hour_12: 0,
+    ...cleanPatch,
+  };
+}
+
+async function insertNewHourlyLoad(
+  serviceClient: HourlyLoadServiceClient,
+  validated: HourlyLoadSaveData,
+  cleanPatch: Record<string, unknown>,
+  dailyLogId: string,
+  employeeId: string
+) {
+  const { data: inserted, error: insertError } = await serviceClient
+    .from('hourly_loads')
+    .insert(buildHourlyLoadInsertPayload({ validated, cleanPatch, dailyLogId, employeeId }))
+    .select('*')
+    .single();
+  if (insertError) throw insertError;
+
+  await invalidateHourlyLoadsCache(validated.departmentId, [
+    'table:hourly_loads',
+    'table:daily_logs',
+    `dept:${validated.departmentId}`,
+  ]);
+  await trySyncExcavatorActivity(serviceClient, {
+    departmentId: validated.departmentId,
+    excavatorId: inserted?.excavator_id as string | undefined,
+    loadDate: validated.loadDate,
+    shiftType: validated.shiftType,
+  });
+
+  return { success: true as const, load: inserted };
+}
+
+function fetchUnlockedHourlyLoads(
+  serviceClient: HourlyLoadServiceClient,
+  validated: HourlyLoadSaveData
+) {
+  return serviceClient
+    .from('hourly_loads')
+    .select('*')
+    .eq('department_id', validated.departmentId)
+    .eq('machine_id', validated.machineId)
+    .eq('load_date', validated.loadDate)
+    .eq('shift_type', validated.shiftType)
+    .eq('is_locked', false)
+    .order('start_hour', { ascending: true });
+}
+
+function parseSaveHourlyLoadInput(
+  input: SaveHourlyLoadInput,
+  span?: { setAttributes?: (attributes: Record<string, string>) => void }
+): HourlyLoadSaveData {
+  const validated = saveHourlyLoadSchema.parse(input);
+  span?.setAttributes?.({
+    department_id: validated.departmentId,
+    machine_id: validated.machineId,
+    load_date: validated.loadDate,
+    shift_type: validated.shiftType,
+  });
+  return validated;
 }
 
 export async function saveHourlyLoad(input: SaveHourlyLoadInput) {
@@ -684,13 +1054,7 @@ export async function saveHourlyLoad(input: SaveHourlyLoadInput) {
         throw new Error('Unauthorized');
       }
 
-      const validated = saveHourlyLoadSchema.parse(input);
-      span?.setAttributes?.({
-        department_id: validated.departmentId,
-        machine_id: validated.machineId,
-        load_date: validated.loadDate,
-        shift_type: validated.shiftType,
-      });
+      const validated = parseSaveHourlyLoadInput(input, span);
       assertDepartmentAccess(principal.employee, validated.departmentId, [
         'admin',
         'operator',
@@ -698,227 +1062,35 @@ export async function saveHourlyLoad(input: SaveHourlyLoadInput) {
       ]);
 
       const serviceClient = createServiceRoleClient();
+      const cleanPatch = buildHourlyLoadCleanPatch(validated, principal.employee.id);
 
-      const cleanPatch: Record<string, unknown> = {};
-      for (let i = 1; i <= 12; i++) {
-        const prop = `hour_${i.toString().padStart(2, '0')}` as keyof typeof validated.patch;
-        if (validated.patch[prop] !== undefined) {
-          cleanPatch[prop] = validated.patch[prop];
-        }
-      }
-      if (validated.patch.material_type !== undefined) {
-        cleanPatch.material_type = validated.patch.material_type;
-      }
-      if ('excavator_id' in validated.patch) {
-        cleanPatch.excavator_id = validated.patch.excavator_id
-          ? validated.patch.excavator_id
-          : null;
-      }
-      cleanPatch.updated_by = principal.employee.id;
-      cleanPatch.updated_at = new Date().toISOString();
-
-      // 1. If an existing load ID is provided and is not a local virtual placeholder, update the row
       if (validated.loadId && !validated.loadId.startsWith('local-')) {
-        const { data: updated, error: updateError } = await serviceClient
-          .from('hourly_loads')
-          .update(cleanPatch)
-          .eq('id', validated.loadId)
-          .eq('department_id', validated.departmentId)
-          .eq('machine_id', validated.machineId)
-          .eq('load_date', validated.loadDate)
-          .eq('shift_type', validated.shiftType)
-          .select('*')
-          .maybeSingle();
-
-        if (updateError) throw updateError;
-        if (!updated) {
-          throw new Error(
-            'Hourly load not found for the selected department, machine, date and shift'
-          );
-        }
-
-        await invalidateHourlyLoadsCache(validated.departmentId, [
-          'table:hourly_loads',
-          `dept:${validated.departmentId}`,
-        ]);
-
-        const syncedExcavatorId =
-          (updated.excavator_id as string | null) ??
-          (cleanPatch.excavator_id as string | null) ??
-          null;
-        if (syncedExcavatorId) {
-          try {
-            await syncExcavatorActivityFromHourlyLoads(serviceClient, {
-              departmentId: validated.departmentId,
-              excavatorId: syncedExcavatorId,
-              loadDate: validated.loadDate,
-              shiftType: validated.shiftType,
-            });
-          } catch {
-            // Best-effort excavator activity sync
-          }
-        }
-
-        return { success: true, load: updated };
+        return applyExistingLoadIdUpdate(serviceClient, validated, cleanPatch);
       }
 
-      // 2. If loadId is virtual or missing, check if an unlocked record already exists
-      const { data: existingRows, error: findError } = await serviceClient
-        .from('hourly_loads')
-        .select('*')
-        .eq('department_id', validated.departmentId)
-        .eq('machine_id', validated.machineId)
-        .eq('load_date', validated.loadDate)
-        .eq('shift_type', validated.shiftType)
-        .eq('is_locked', false)
-        .order('start_hour', { ascending: true });
-
+      const { data: existingRows, error: findError } = await fetchUnlockedHourlyLoads(
+        serviceClient,
+        validated
+      );
       if (findError) throw findError;
 
-      if (existingRows && existingRows.length > 0) {
-        const target = existingRows[0];
-        const previousExcavatorId = (target.excavator_id as string | null) ?? null;
-        const { data: updated, error: updateError } = await serviceClient
-          .from('hourly_loads')
-          .update(cleanPatch)
-          .eq('id', target.id)
-          .eq('department_id', validated.departmentId)
-          .eq('load_date', validated.loadDate)
-          .select('*')
-          .maybeSingle();
-
-        if (updateError) throw updateError;
-        if (!updated) {
-          throw new Error('Failed to update existing hourly load record');
-        }
-
-        await invalidateHourlyLoadsCache(validated.departmentId, [
-          'table:hourly_loads',
-          `dept:${validated.departmentId}`,
-        ]);
-
-        const excavatorIdsToSync = new Set<string>();
-        if (previousExcavatorId) excavatorIdsToSync.add(previousExcavatorId);
-        if (updated.excavator_id) excavatorIdsToSync.add(updated.excavator_id as string);
-        for (const exId of excavatorIdsToSync) {
-          try {
-            await syncExcavatorActivityFromHourlyLoads(serviceClient, {
-              departmentId: validated.departmentId,
-              excavatorId: exId,
-              loadDate: validated.loadDate,
-              shiftType: validated.shiftType,
-            });
-          } catch {
-            // Best-effort excavator activity sync
-          }
-        }
-
-        return { success: true, load: updated };
+      const target = existingRows?.[0];
+      if (target) {
+        return applyUnlockedLoadUpdate(serviceClient, validated, cleanPatch, target);
       }
 
-      // 3. No record exists yet. Resolve or create daily_logs parent record to satisfy foreign key fk_hourly_loads_daily_log
-      let dailyLogId: string;
-      const { data: existingDailyLog, error: dailyLogError } = await serviceClient
-        .from('daily_logs')
-        .select('id, log_date')
-        .eq('department_id', validated.departmentId)
-        .eq('log_date', validated.loadDate)
-        .eq('shift', validated.shiftType)
-        .maybeSingle();
-
-      if (dailyLogError) throw dailyLogError;
-
-      if (existingDailyLog) {
-        dailyLogId = existingDailyLog.id;
-      } else {
-        const { data: newDailyLog, error: createLogErr } = await serviceClient
-          .from('daily_logs')
-          .insert({
-            department_id: validated.departmentId,
-            log_date: validated.loadDate,
-            shift: validated.shiftType,
-            created_by: principal.employee.id,
-            notes: null,
-          })
-          .select('id, log_date')
-          .single();
-
-        if (createLogErr) {
-          const { data: retryLog, error: retryErr } = await serviceClient
-            .from('daily_logs')
-            .select('id, log_date')
-            .eq('department_id', validated.departmentId)
-            .eq('log_date', validated.loadDate)
-            .eq('shift', validated.shiftType)
-            .maybeSingle();
-
-          if (retryErr || !retryLog) {
-            throw createLogErr;
-          }
-          dailyLogId = retryLog.id;
-        } else {
-          dailyLogId = newDailyLog.id;
-        }
-      }
-
-      // 4. Insert new hourly_loads record with all required columns and foreign keys
-      const insertPayload = {
-        department_id: validated.departmentId,
-        machine_id: validated.machineId,
-        load_date: validated.loadDate,
-        shift_type: validated.shiftType,
-        daily_log_id: dailyLogId,
-        daily_log_date: validated.loadDate,
-        start_hour: 1,
-        end_hour: 12,
-        is_locked: false,
-        material_type: (cleanPatch.material_type as string) ?? 'Waste',
-        excavator_id: (cleanPatch.excavator_id as string | null) ?? null,
-        created_by: principal.employee.id,
-        updated_by: principal.employee.id,
-        hour_01: 0,
-        hour_02: 0,
-        hour_03: 0,
-        hour_04: 0,
-        hour_05: 0,
-        hour_06: 0,
-        hour_07: 0,
-        hour_08: 0,
-        hour_09: 0,
-        hour_10: 0,
-        hour_11: 0,
-        hour_12: 0,
-        ...cleanPatch,
-      };
-
-      const { data: inserted, error: insertError } = await serviceClient
-        .from('hourly_loads')
-        .insert(insertPayload)
-        .select('*')
-        .single();
-
-      if (insertError) throw insertError;
-
-      await invalidateHourlyLoadsCache(validated.departmentId, [
-        'table:hourly_loads',
-        'table:daily_logs',
-        `dept:${validated.departmentId}`,
-      ]);
-
-      if (inserted?.excavator_id) {
-        try {
-          await syncExcavatorActivityFromHourlyLoads(serviceClient, {
-            departmentId: validated.departmentId,
-            excavatorId: inserted.excavator_id as string,
-            loadDate: validated.loadDate,
-            shiftType: validated.shiftType,
-          });
-        } catch {
-          // Best-effort excavator activity sync
-        }
-      }
-
-      return { success: true, load: inserted };
+      const dailyLogId = await resolveOrCreateDailyLog(
+        serviceClient,
+        validated,
+        principal.employee.id
+      );
+      return insertNewHourlyLoad(
+        serviceClient,
+        validated,
+        cleanPatch,
+        dailyLogId,
+        principal.employee.id
+      );
     }
   );
 }
@@ -932,6 +1104,77 @@ const saveHourlyLoadMachineOpSchema = z.object({
   stopSmr: z.number().min(0).nullable().optional(),
   startSmr: z.number().min(0).nullable().optional(),
 });
+
+type MachineOperationData = z.infer<typeof saveHourlyLoadMachineOpSchema>;
+
+function buildMachineOperationPatch(
+  existing: { start_smu: number | null },
+  data: MachineOperationData
+): Record<string, unknown> {
+  const updatePatch: Record<string, unknown> = {};
+  if (data.operatorId !== undefined) updatePatch.operator_id = data.operatorId;
+  if (data.stopSmr !== undefined) updatePatch.end_smu = data.stopSmr;
+  if (existing.start_smu == null && data.startSmr != null) {
+    updatePatch.start_smu = data.startSmr;
+  }
+  return updatePatch;
+}
+
+async function revalidateMachineOperationSurfaces(): Promise<void> {
+  revalidatePath('/control-room/machine-operations');
+  revalidatePath('/control-room/hourly-loads');
+}
+
+async function updateExistingMachineOperation(
+  serviceClient: HourlyLoadServiceClient,
+  data: MachineOperationData,
+  existing: { id: string; start_smu: number | null }
+) {
+  const { data: updated, error: updateError } = await serviceClient
+    .from('machine_operations')
+    .update(buildMachineOperationPatch(existing, data))
+    .eq('id', existing.id)
+    .select('id, machine_id, operator_id, start_smu, end_smu, shift_type')
+    .single();
+  if (updateError) throw updateError;
+
+  await invalidateHourlyLoadsCache(data.departmentId, [
+    'table:machine_operations',
+    'table:hourly_loads',
+    `dept:${data.departmentId}`,
+  ]);
+  await revalidateMachineOperationSurfaces();
+  return { success: true as const, operation: updated };
+}
+
+async function insertMachineOperation(
+  serviceClient: HourlyLoadServiceClient,
+  data: MachineOperationData
+) {
+  const { data: inserted, error: insertError } = await serviceClient
+    .from('machine_operations')
+    .insert({
+      department_id: data.departmentId,
+      machine_id: data.machineId,
+      operator_id: data.operatorId ?? null,
+      shift_date: data.shiftDate,
+      shift_type: data.shiftType,
+      start_time: data.shiftType === 'day' ? '06:00' : '18:00',
+      start_smu: data.startSmr ?? data.stopSmr ?? null,
+      end_smu: data.stopSmr ?? null,
+    } as never)
+    .select('id, machine_id, operator_id, start_smu, end_smu, shift_type')
+    .single();
+  if (insertError) throw insertError;
+
+  await invalidateHourlyLoadsCache(data.departmentId, [
+    'table:machine_operations',
+    'table:hourly_loads',
+    `dept:${data.departmentId}`,
+  ]);
+  await revalidateMachineOperationSurfaces();
+  return { success: true as const, operation: inserted };
+}
 
 export async function saveHourlyLoadMachineOperation(
   input: z.infer<typeof saveHourlyLoadMachineOpSchema>
@@ -950,75 +1193,22 @@ export async function saveHourlyLoadMachineOperation(
     throw new Error(parsed.error.issues[0]?.message ?? 'Invalid machine operation input');
   }
 
-  const { departmentId, machineId, shiftDate, shiftType, operatorId, stopSmr, startSmr } =
-    parsed.data;
+  const data = parsed.data;
   const serviceClient = createServiceRoleClient();
-
   const { data: existingRows, error: fetchError } = await serviceClient
     .from('machine_operations')
     .select('id, operator_id, start_smu, end_smu')
-    .eq('department_id', departmentId)
-    .eq('machine_id', machineId)
-    .eq('shift_date', shiftDate)
-    .eq('shift_type', shiftType)
+    .eq('department_id', data.departmentId)
+    .eq('machine_id', data.machineId)
+    .eq('shift_date', data.shiftDate)
+    .eq('shift_type', data.shiftType)
     .order('created_at', { ascending: false })
     .limit(1);
-
   if (fetchError) throw fetchError;
 
-  const existing = existingRows?.[0] ?? null;
-
+  const existing = existingRows?.[0];
   if (existing) {
-    const updatePatch: Record<string, unknown> = {};
-    if (operatorId !== undefined) updatePatch.operator_id = operatorId;
-    if (stopSmr !== undefined) updatePatch.end_smu = stopSmr;
-    if (existing.start_smu == null && startSmr != null) {
-      updatePatch.start_smu = startSmr;
-    }
-
-    const { data: updated, error: updateError } = await serviceClient
-      .from('machine_operations')
-      .update(updatePatch)
-      .eq('id', existing.id)
-      .select('id, machine_id, operator_id, start_smu, end_smu, shift_type')
-      .single();
-
-    if (updateError) throw updateError;
-
-    await invalidateHourlyLoadsCache(departmentId, [
-      'table:machine_operations',
-      'table:hourly_loads',
-      `dept:${departmentId}`,
-    ]);
-    revalidatePath('/control-room/machine-operations');
-    revalidatePath('/control-room/hourly-loads');
-    return { success: true as const, operation: updated };
+    return updateExistingMachineOperation(serviceClient, data, existing);
   }
-
-  const effectiveStartSmr = startSmr ?? stopSmr ?? null;
-  const { data: inserted, error: insertError } = await serviceClient
-    .from('machine_operations')
-    .insert({
-      department_id: departmentId,
-      machine_id: machineId,
-      operator_id: operatorId ?? null,
-      shift_date: shiftDate,
-      shift_type: shiftType,
-      start_time: shiftType === 'day' ? '06:00' : '18:00',
-      start_smu: effectiveStartSmr,
-      end_smu: stopSmr ?? null,
-    } as never)
-    .select('id, machine_id, operator_id, start_smu, end_smu, shift_type')
-    .single();
-
-  if (insertError) throw insertError;
-
-  await invalidateHourlyLoadsCache(departmentId, [
-    'table:machine_operations',
-    'table:hourly_loads',
-    `dept:${departmentId}`,
-  ]);
-  revalidatePath('/control-room/machine-operations');
-  revalidatePath('/control-room/hourly-loads');
-  return { success: true as const, operation: inserted };
+  return insertMachineOperation(serviceClient, data);
 }

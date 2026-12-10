@@ -48,6 +48,12 @@ jest.mock('@repo/supabase/service-role', () => ({
   createServiceRoleClient: jest.fn(),
 }));
 
+jest.mock('@/lib/site-access', () => ({
+  assertSiteWritable: jest.fn(async () => undefined),
+  assertSitesWritable: jest.fn(async () => undefined),
+  assertReassignmentWritable: jest.fn(async () => undefined),
+}));
+
 const departmentId = 'd290f1ee-6c54-4b01-90e6-d701748f0851';
 const otherDepartmentId = 'd290f1ee-6c54-4b01-90e6-d701748f0852';
 const machineId = 'd290f1ee-6c54-4b01-90e6-d701748f0853';
@@ -156,6 +162,27 @@ describe('Control Room Hourly Loads actions', () => {
     await expect(updateMachineSite(machineId, siteId)).resolves.toEqual({ success: true });
     expect(siteQuery.eq).toHaveBeenCalledWith('active', true);
     expect(serviceClient.from).toHaveBeenCalledTimes(3);
+  });
+
+  it('denies a machine reassignment before any write when the target site is not granted', async () => {
+    setPrincipal();
+    const siteAccess = jest.requireMock('@/lib/site-access') as {
+      assertReassignmentWritable: jest.Mock;
+    };
+    siteAccess.assertReassignmentWritable.mockRejectedValueOnce(
+      new Error('Not authorized to move this machine between sites.')
+    );
+    const { serviceClient } = setServiceClient();
+
+    await expect(updateMachineSite(machineId, siteId)).rejects.toThrow(
+      'Not authorized to move this machine between sites.'
+    );
+    expect(siteAccess.assertReassignmentWritable).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ role: 'supervisor' }),
+      { fromSiteId: null, toSiteId: siteId }
+    );
+    expect(serviceClient.from).toHaveBeenCalledTimes(1);
   });
 
   it('rejects hourly-load updates for departments outside the employee access list', async () => {

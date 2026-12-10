@@ -9,6 +9,7 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
+import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createServiceRoleClient } from '@repo/supabase/service-role';
 import { getCurrentShift, getOperationalToday } from '@repo/utils';
 import { connection } from 'next/server';
@@ -20,6 +21,7 @@ import {
   requireDepartment,
   resolveOperationalShiftType,
 } from '~/lib/dept-context';
+import { loadSiteAccessContext } from '~/lib/site-access';
 import { HAUL_TRUCK_MACHINE_TYPES, parseExcavatorMaterial } from '../hourly-loads/loads-utils';
 import { ExcavatorActivityForm } from './ExcavatorActivityForm';
 import { ExcavatorActivityList } from './ExcavatorActivityList';
@@ -66,6 +68,9 @@ export default async function ExcavatorActivityPage({
       return supabase;
     }
   })();
+
+  const principal = await getAuthenticatedEmployee(supabase);
+  const siteAccess = await loadSiteAccessContext(serviceSupabase, principal?.employee ?? null);
 
   // Parallel fetch of independent reference data, today's activity, mineral registry, and targets
   const [
@@ -270,6 +275,8 @@ export default async function ExcavatorActivityPage({
         mineralRegistry={mineralRegistry}
         today={today}
         initialShift={initialShift}
+        canWriteAllSites={siteAccess.canWriteAllSites || !siteAccess.grantsConfigured}
+        writableSiteIds={Array.from(siteAccess.writableSiteIds)}
       />
 
       {todayActivity && todayActivity.length > 0 && (

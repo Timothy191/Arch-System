@@ -10,6 +10,7 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 import { z } from 'zod';
+import { sitePermissionsMapSchema } from './employee-site-access.schema';
 
 export const adminDataQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional().default(50),
@@ -173,6 +174,7 @@ export const upsertAdminEmployeeSchema = z.object({
   department_id: z.string().nullable(),
   accessible_departments: z.array(z.string()),
   department_permissions: departmentPermissionsMapSchema.optional().default({}),
+  site_permissions: sitePermissionsMapSchema.optional().default({}),
 });
 export type UpsertAdminEmployeeSchemaInput = z.infer<typeof upsertAdminEmployeeSchema>;
 

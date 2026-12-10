@@ -128,6 +128,9 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
       { id: 'blk-1', name: 'Block 101', code: '101', site_id: 'site-1' },
       { id: 'blk-2', name: 'Block 202', code: '202', site_id: 'site-2' },
     ],
+    // Always supplied by the server page; a stable identity here keeps the shift-draft
+    // hydration effect (which memoizes on this prop) from re-firing on every render.
+    initialShiftTelemetry: {},
     todayDumperLoads: [
       {
         id: 'load-1',
@@ -147,6 +150,14 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('renders without re-render loops when initialShiftTelemetry is omitted', () => {
+    // Regression: a fresh `{}` default identity re-fired the hydration effect forever.
+    expect(() =>
+      render(<ExcavatorActivityForm {...mockProps} initialShiftTelemetry={undefined} />)
+    ).not.toThrow();
+    expect(screen.getByText('EX-10')).toBeInTheDocument();
   });
 
   it('renders Excavator Location, Block Mined & Material Mapping panel, golden separators, and accessible loads table', () => {
@@ -203,6 +214,9 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
       );
     });
 
+    // Reassigning EX-10 to North Pit hands its whole log to that site tab
+    fireEvent.click(screen.getByTestId('site-tab-site-2'));
+
     const coalBtn = screen.getByRole('button', { name: 'Coal' });
     fireEvent.click(coalBtn);
 
@@ -227,6 +241,8 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     render(
       <ExcavatorActivityForm
         {...mockProps}
+        // No site tabs: this test asserts the single-log ordering across all machines
+        sites={[]}
         excavators={[
           {
             id: 'ex-10',
@@ -533,70 +549,98 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     });
   });
 
-  it('groups Brakfontein, Extension, and Other Sites in the Site Filter bar and filters excavators independently', () => {
+  const siteTabFixture = {
+    sites: [
+      { id: 's-bp', name: 'Brakfontein Pit', site_code: 'BRAK-PIT' },
+      { id: 's-brak-plant', name: 'Brakfontein Plant', site_code: 'BRAK-PLT' },
+      { id: 's-ext', name: 'Extension Pit', site_code: 'EXT-PIT' },
+      { id: 's-ho', name: 'Head Office', site_code: 'HO' },
+    ],
+    excavators: [
+      {
+        id: 'ex-1',
+        name: 'EX-01',
+        machine_type: 'Excavator',
+        serial_number: 'Hitachi',
+        site_id: 's-bp',
+      },
+      {
+        id: 'ex-2',
+        name: 'EX-02',
+        machine_type: 'Excavator',
+        serial_number: 'CAT',
+        site_id: 's-brak-plant',
+      },
+      {
+        id: 'ex-3',
+        name: 'EX-03',
+        machine_type: 'Excavator',
+        serial_number: 'Komatsu',
+        site_id: 's-ext',
+      },
+    ],
+  };
+
+  it('renders one tab per site and regroups excavator cards under the active site tab', () => {
+    render(<ExcavatorActivityForm {...mockProps} {...siteTabFixture} />);
+
+    expect(screen.getByTestId('excavator-site-tabs')).toBeInTheDocument();
+    expect(screen.getByTestId('site-tab-s-bp')).toHaveTextContent('Brakfontein Pit');
+    expect(screen.getByTestId('site-tab-s-bp')).toHaveTextContent('1');
+    expect(screen.getByTestId('site-tab-s-ext')).toHaveTextContent('Extension Pit');
+    expect(screen.getByTestId('site-tab-s-ho')).toHaveTextContent('Head Office');
+
+    // Opens on the first populated tab: only EX-01 is visible, EX-02/EX-03 are regrouped away
+    expect(screen.getByTestId('site-tab-s-bp')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('excavator-activity-card-EX-01')).toBeInTheDocument();
+    expect(screen.queryByTestId('excavator-activity-card-EX-02')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('excavator-activity-card-EX-03')).not.toBeInTheDocument();
+
+    // Switching tabs regroups without touching card state
+    fireEvent.click(screen.getByTestId('site-tab-s-ext'));
+    expect(screen.getByTestId('excavator-activity-card-EX-03')).toBeInTheDocument();
+    expect(screen.queryByTestId('excavator-activity-card-EX-01')).not.toBeInTheDocument();
+
+    // Empty site tab shows the regroup hint instead of excavator cards
+    fireEvent.click(screen.getByTestId('site-tab-s-ho'));
+    expect(screen.getByTestId('empty-site-tab-state')).toHaveTextContent('No excavators');
+  });
+
+  it('locks tabs and cards read-only for sites without a write grant', () => {
     render(
       <ExcavatorActivityForm
         {...mockProps}
-        sites={[
-          { id: 's-bp', name: 'Brakfontein Pit', site_code: 'BRAK-PIT' },
-          { id: 's-brak-plant', name: 'Brakfontein Plant', site_code: 'BRAK-PLT' },
-          { id: 's-ext', name: 'Extension Pit', site_code: 'EXT-PIT' },
-          { id: 's-ho', name: 'Head Office', site_code: 'HO' },
-        ]}
-        excavators={[
-          {
-            id: 'ex-1',
-            name: 'EX-01',
-            machine_type: 'Excavator',
-            serial_number: 'Hitachi',
-            site_id: 's-bp',
-          },
-          {
-            id: 'ex-2',
-            name: 'EX-02',
-            machine_type: 'Excavator',
-            serial_number: 'CAT',
-            site_id: 's-brak-plant',
-          },
-          {
-            id: 'ex-3',
-            name: 'EX-03',
-            machine_type: 'Excavator',
-            serial_number: 'Komatsu',
-            site_id: 's-ext',
-          },
-        ]}
+        {...siteTabFixture}
+        canWriteAllSites={false}
+        writableSiteIds={['s-bp']}
       />
     );
 
-    const filterSection = screen.getByTestId('excavator-site-filter-section');
-    expect(filterSection).toBeInTheDocument();
+    expect(screen.getByTestId('site-tab-s-bp')).not.toHaveTextContent('Read-only');
+    expect(screen.getByTestId('site-tab-s-ext')).toHaveAttribute(
+      'title',
+      'Extension Pit — read-only for your account'
+    );
 
-    const brakGroup = screen.getByTestId('site-filter-group-brakfontein');
-    const extGroup = screen.getByTestId('site-filter-group-extension');
-    const otherGroup = screen.getByTestId('site-filter-group-other');
+    fireEvent.click(screen.getByTestId('site-tab-s-ext'));
 
-    expect(within(brakGroup).getByRole('button', { name: /Brakfontein Pit/i })).toBeInTheDocument();
+    expect(screen.getByTestId('card-readonly-badge-EX-03')).toHaveTextContent('Read-only');
+
+    // Section bodies only mount when expanded
+    const ex03Card = screen.getByTestId('excavator-activity-card-EX-03');
+    fireEvent.click(within(ex03Card).getByRole('button', { name: /1\. Location & Material/i }));
+    fireEvent.click(within(ex03Card).getByRole('button', { name: /3\. Shift Comment/i }));
+
+    expect(screen.getByTestId('telemetry-readonly-badge-EX-03')).toHaveTextContent('Read-only');
     expect(
-      within(brakGroup).getByRole('button', { name: /Brakfontein Plant/i })
-    ).toBeInTheDocument();
-    expect(within(extGroup).getByRole('button', { name: /Extension Pit/i })).toBeInTheDocument();
-    expect(within(otherGroup).getByRole('button', { name: /Head Office/i })).toBeInTheDocument();
-
-    // Toggle Brakfontein group header -> shows EX-01 and EX-02, hides EX-03
-    fireEvent.click(within(brakGroup).getByRole('button', { name: 'Brakfontein' }));
-    expect(screen.getByTestId('excavator-activity-card-EX-01')).toBeInTheDocument();
-    expect(screen.getByTestId('excavator-activity-card-EX-02')).toBeInTheDocument();
-    expect(screen.queryByTestId('excavator-activity-card-EX-03')).not.toBeInTheDocument();
-    expect(screen.getByTestId('site-filter-visible-count')).toHaveTextContent('Showing 2 of 3');
-
-    // Clear Filters -> all 3 visible again
-    fireEvent.click(screen.getByTestId('clear-site-filters-btn'));
-    expect(screen.getByTestId('excavator-activity-card-EX-03')).toBeInTheDocument();
-
-    // Filter to Head Office (0 excavators) -> empty filter state
-    fireEvent.click(within(otherGroup).getByRole('button', { name: /Head Office/i }));
-    expect(screen.getByTestId('empty-site-filter-state')).toBeInTheDocument();
+      screen.getByRole('combobox', { name: 'Select Site / Location for EX-03' })
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Plant' })).toBeDisabled();
+    expect(screen.queryByTestId('quick-add-block-btn-EX-03')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Finalize shift log for EX-03/i })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save draft for EX-03/i })).not.toBeInTheDocument();
   });
 
   it('supports Reset to Prev Shift, Carried-Over Confirm, inline load tallying, multi-tab preservation, and Draft/Finalize', async () => {

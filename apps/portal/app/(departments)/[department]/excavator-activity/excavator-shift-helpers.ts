@@ -444,20 +444,3 @@ export function groupSitesForFilter(
     ),
   })).filter((group) => group.sites.length > 0);
 }
-
-/**
- * Filters excavators by selected site IDs. Returns all excavators when `selectedSiteIds` is empty.
- * Supports `UNASSIGNED_SITE_FILTER_ID` for excavators with no assigned site.
- */
-export function filterExcavatorsBySiteIds<T extends { readonly id: string }>(
-  excavators: readonly T[],
-  excavatorSites: Readonly<Record<string, string | undefined>>,
-  selectedSiteIds: ReadonlySet<string>
-): readonly T[] {
-  if (selectedSiteIds.size === 0) return excavators;
-  return excavators.filter((excavator) => {
-    const siteId = excavatorSites[excavator.id] || '';
-    if (!siteId) return selectedSiteIds.has(UNASSIGNED_SITE_FILTER_ID);
-    return selectedSiteIds.has(siteId);
-  });
-}
