@@ -1348,3 +1348,11 @@
 - Created `packages/database/migrations/246_add_audit_equipment_department.sql` and registered it in `department-database-catalog.ts`.
 - Implemented `/audit-equipment`, `/audit-equipment/scanner-audit` (**Scanner Audit**), and `/audit-equipment/tools-audit` (**Tools Audit**) with live Supabase queries (`equipment`, `access_logs`, `audit_logs`) and `recordEquipmentAudit` Server Action.
 - Added unit tests in `apps/portal/app/(departments)/audit-equipment/page.test.tsx`.
+
+## [2026-12-11T14:00:00+02:00] Infrastructure Node Capacity (`infra/eks-node-groups`)
+
+- **EKS node group codified**: `infra/terraform/eks.tf` previously defined only the EKS control plane — zero worker nodes. Added `aws_eks_node_group.main` (managed, `m6i.large`, 50 GiB gp3, min=3/desired=3/max=6) with node IAM role + `AmazonEKSWorkerNodePolicy`/`AmazonEKS_CNI_Policy`/`AmazonEC2ContainerRegistryReadOnly`, `update_config.max_unavailable=1`, and `lifecycle.ignore_changes` on `desired_size` for cluster-autoscaler ownership. Sized against `infra/k8s` expectations: `replicas=3`, HPA `minReplicas=3`/`maxReplicas=10` @ 70% CPU / 80% mem.
+- **EKS addons added**: `vpc-cni`, `kube-proxy`, `coredns` — without the CNI addon the node group cannot schedule pods at all.
+- **Cluster version pinned**: `var.kubernetes_version` (default `1.31`) on `aws_eks_cluster.main`.
+- **Swarm HA guard**: `deploy-swarm.sh` `preflight_swarm` now counts Ready nodes and warns when <2 (stack runs portal×2 + caddy×2 + redis×1 manager-pinned; single-node = zero HA). `infra/docker/swarm/README.md` documents the ≥2-node assumption.
+- **New outputs**: `eks_node_group_name`, `eks_cluster_endpoint`.
