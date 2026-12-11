@@ -212,8 +212,8 @@ export async function withRateLimit(
     skipIf?: (_request: Request | NextRequest) => boolean;
   }
 ): Promise<NextResponse> {
-  // Allow disabling rate limit for load testing and development
-  if (process.env.DISABLE_RATE_LIMIT === 'true') {
+  // Allow disabling rate limit for load testing and development (never in production)
+  if (process.env.NODE_ENV !== 'production' && process.env.DISABLE_RATE_LIMIT === 'true') {
     return handler();
   }
 

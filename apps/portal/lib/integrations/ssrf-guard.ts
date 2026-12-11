@@ -120,7 +120,13 @@ export async function assertSafeResolvedUrl(rawUrl: string): Promise<URL> {
     }
   } catch (err) {
     if (err instanceof APIError) throw err;
-    // Allow DNS lookup errors in offline/mocked environments unless explicit IP violation occurred
+    if (process.env.NODE_ENV === 'production') {
+      throw new APIError('DNS resolution failed for target host', {
+        statusCode: 400,
+        context: { component: 'ssrf_guard', host },
+      });
+    }
+    // Allow DNS lookup errors in offline/mocked non-production environments
   }
   return parsed;
 }

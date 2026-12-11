@@ -50,10 +50,10 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
 
-      - name: Verify RLS Coverage Matrix (90/90 tables)
+      - name: Verify RLS Coverage Matrix
         run: node tools/audits/audit-rls-matrix.cjs
 
-      - name: Contract drift audit (88/88 Zod parity)
+      - name: Contract drift audit (Zod parity)
         run: pnpm audit:contract
 
       - name: Full monorepo Turbo build and quality gates

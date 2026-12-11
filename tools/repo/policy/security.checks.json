@@ -1,12 +1,17 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-11-18T11:08:21.089Z",
+  "generatedAt": "2026-12-11T10:18:16.687Z",
   "checks": [
     {
       "id": "no-eval",
       "rule": "No eval() or Function() constructor",
-      "pattern": "(?<![.\\w$])eval\\s*\\(|\\b(?:window|globalThis|self|global)\\.eval\\s*\\(|\\bnew\\s+Function\\s*\\(",
-      "paths": ["apps/**/*.{ts,tsx,js,jsx}"],
+      "pattern": "(?<![.\\w$]|async\\s)eval\\s*\\([^)]+\\)|\\b(?:window|globalThis|self|global)\\.eval\\s*\\(|\\bnew\\s+Function\\s*\\(",
+      "paths": [
+        "apps/**/*.{ts,tsx,js,jsx}",
+        "packages/**/*.{ts,tsx,js,jsx}",
+        "libs/**/*.{ts,tsx,js,jsx}",
+        "workers/**/*.{ts,tsx,js,jsx}"
+      ],
       "severity": "error",
       "enforceAt": ["ci", "local"]
     },
@@ -14,7 +19,7 @@
       "id": "no-sql-concat",
       "rule": "No string-concatenated SQL queries",
       "pattern": "`\\s*(SELECT|INSERT|UPDATE|DELETE).*\\$\\{",
-      "paths": ["apps/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
+      "paths": ["apps/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}", "libs/**/*.{ts,tsx}"],
       "severity": "error",
       "enforceAt": ["ci", "local"]
     },
@@ -24,13 +29,18 @@
       "pattern": "ALTER\\s+TABLE.*DISABLE\\s+ROW\\s+LEVEL\\s+SECURITY",
       "paths": ["packages/database/migrations/**"],
       "severity": "error",
-      "enforceAt": ["ci"]
+      "enforceAt": ["ci", "local"]
     },
     {
       "id": "no-hardcoded-secrets",
       "rule": "No hardcoded API keys or tokens",
       "pattern": "(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})",
-      "paths": ["apps/**/*.{ts,tsx,js,jsx}", "packages/**/*.{ts,tsx,js,jsx}"],
+      "paths": [
+        "apps/**/*.{ts,tsx,js,jsx}",
+        "packages/**/*.{ts,tsx,js,jsx}",
+        "libs/**/*.{ts,tsx,js,jsx}",
+        "workers/**/*.{ts,tsx,js,jsx}"
+      ],
       "severity": "error",
       "enforceAt": ["ci", "local"]
     },

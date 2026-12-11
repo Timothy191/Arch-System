@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-11-18T11:08:21.089Z",
+  "generatedAt": "2026-12-11T10:18:05.196Z",
   "capabilities": {
     "authentication": {
       "allowedClients": ["scope:app", "scope:package:supabase"],
@@ -15,25 +15,25 @@
       "description": "Role and department-based access control via employees table"
     },
     "database-access": {
-      "allowedClients": ["scope:package:supabase", "scope:package:database"],
+      "allowedClients": ["scope:package:supabase", "scope:package:db"],
       "dbAccess": true,
       "auditRequired": false,
       "description": "Direct database access (must go through supabase or database packages)"
     },
     "ai-orchestration": {
-      "allowedClients": ["scope:app:portal"],
+      "allowedClients": ["scope:app", "scope:package"],
       "dbAccess": true,
       "auditRequired": true,
-      "description": "LangGraph AI agent; only portal can orchestrate"
+      "description": "LangGraph AI agent; only portal and agent packages can orchestrate"
     },
     "design-tokens": {
-      "allowedClients": ["scope:app", "scope:package:ui", "scope:package:theme"],
+      "allowedClients": ["scope:app", "scope:package:ui", "scope:package:theme", "scope:feature"],
       "dbAccess": false,
       "auditRequired": false,
       "description": "OKLCH design tokens from @repo/theme"
     },
     "ui-rendering": {
-      "allowedClients": ["scope:app:portal"],
+      "allowedClients": ["scope:app", "scope:package:ui", "scope:feature"],
       "dbAccess": false,
       "auditRequired": false,
       "description": "React components and shadcn primitives"

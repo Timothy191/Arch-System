@@ -110,7 +110,12 @@ for (const check of checks) {
       if (regex.test(line)) {
         // Exclude lines that are just comments (JS or SQL)
         const trimmed = line.trim();
-        if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('--')) {
+        if (
+          trimmed.startsWith('//') ||
+          trimmed.startsWith('/*') ||
+          trimmed.startsWith('*') ||
+          trimmed.startsWith('--')
+        ) {
           regex.lastIndex = 0;
           continue;
         }
@@ -157,6 +162,29 @@ for (const check of checks) {
         }
       }
       regex.lastIndex = 0; // reset regex state
+    }
+
+    // Whole-file multiline check for high-severity rules so multiline statements cannot bypass
+    if (check.id === 'no-raw-rls-disable' || check.id === 'no-eval') {
+      const strippedContent = content
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*(?:\/\/|--).*$/gm, '');
+      const multilineRegex = new RegExp(check.pattern, 'g');
+      const match = multilineRegex.exec(strippedContent);
+      if (match) {
+        const lineNum = strippedContent.slice(0, match.index).split('\n').length;
+        const lineText = (lines[lineNum - 1] || match[0]).trim();
+        const relativePath = path.relative(REPO_ROOT, file);
+        const symbol = check.severity === 'error' ? '❌' : '⚠️';
+        console.log(`${symbol} [${check.id}] ${check.rule} (multiline)`);
+        console.log(`   File: ${relativePath}:${lineNum}`);
+        console.log(`   Line: ${lineText}\n`);
+        if (check.severity === 'error') {
+          hasErrors = true;
+        } else {
+          warningCount++;
+        }
+      }
     }
   }
 }

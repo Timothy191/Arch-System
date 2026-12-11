@@ -1,10 +1,16 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-01T19:48:10.827Z",
+  "generatedAt": "2026-12-11T10:18:05.196Z",
   "rules": [
     {
       "sourceTag": "scope:app",
       "targetTag": "scope:package:db-internal",
+      "allowed": false,
+      "reason": "apps/* must not import packages/database directly; use packages/supabase client"
+    },
+    {
+      "sourceTag": "scope:app",
+      "targetTag": "scope:package:db",
       "allowed": false,
       "reason": "apps/* must not import packages/database directly; use packages/supabase client"
     },
@@ -33,6 +39,24 @@
       "reason": "Theme must not depend on UI; theme is consumed by UI"
     },
     {
+      "sourceTag": "scope:package:theme",
+      "targetTag": "scope:package:supabase",
+      "allowed": false,
+      "reason": "Theme must not depend on Supabase"
+    },
+    {
+      "sourceTag": "scope:package:theme",
+      "targetTag": "scope:package:db",
+      "allowed": false,
+      "reason": "Theme must not depend on database"
+    },
+    {
+      "sourceTag": "scope:package:theme",
+      "targetTag": "scope:app",
+      "allowed": false,
+      "reason": "Theme must not depend on apps/*"
+    },
+    {
       "sourceTag": "scope:tool",
       "targetTag": "scope:app",
       "allowed": false,
@@ -59,6 +83,12 @@
     {
       "sourceTag": "scope:feature",
       "targetTag": "scope:package:db-internal",
+      "allowed": false,
+      "reason": "libs/features/* must not import packages/database directly; use packages/supabase client"
+    },
+    {
+      "sourceTag": "scope:feature",
+      "targetTag": "scope:package:db",
       "allowed": false,
       "reason": "libs/features/* must not import packages/database directly; use packages/supabase client"
     }

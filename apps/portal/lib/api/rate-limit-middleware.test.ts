@@ -117,6 +117,41 @@ describe('withRateLimit', () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it('does not allow DISABLE_RATE_LIMIT=true to bypass rate limiting in production', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevDisable = process.env.DISABLE_RATE_LIMIT;
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
+    process.env.DISABLE_RATE_LIMIT = 'true';
+
+    try {
+      const customLimit = { windowMs: 60_000, maxRequests: 1 };
+      const req = makeRequest('http://localhost/api/prod-test', {
+        'x-forwarded-for': '10.0.0.99',
+      });
+
+      await withRateLimit(req, handler, { customLimit });
+      handler.mockClear();
+
+      const res = await withRateLimit(
+        makeRequest('http://localhost/api/prod-test', {
+          'x-forwarded-for': '10.0.0.99',
+        }),
+        handler,
+        { customLimit }
+      );
+
+      expect(res.status).toBe(429);
+      expect(handler).not.toHaveBeenCalled();
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+      if (prevDisable === undefined) {
+        delete process.env.DISABLE_RATE_LIMIT;
+      } else {
+        process.env.DISABLE_RATE_LIMIT = prevDisable;
+      }
+    }
+  });
+
   it('does not trust the client-supplied x-user-id header', async () => {
     const customLimit = { windowMs: 60_000, maxRequests: 1 };
 

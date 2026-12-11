@@ -69,6 +69,13 @@ module.exports = {
                 "message": "apps/* must not import packages/database directly; use packages/supabase client"
         },
         {
+                "from": "scope:app",
+                "disallow": [
+                        "scope:package:db"
+                ],
+                "message": "apps/* must not import packages/database directly; use packages/supabase client"
+        },
+        {
                 "from": "scope:package:ui",
                 "disallow": [
                         "scope:package:db"
@@ -95,6 +102,27 @@ module.exports = {
                         "scope:package:ui"
                 ],
                 "message": "Theme must not depend on UI; theme is consumed by UI"
+        },
+        {
+                "from": "scope:package:theme",
+                "disallow": [
+                        "scope:package:supabase"
+                ],
+                "message": "Theme must not depend on Supabase"
+        },
+        {
+                "from": "scope:package:theme",
+                "disallow": [
+                        "scope:package:db"
+                ],
+                "message": "Theme must not depend on database"
+        },
+        {
+                "from": "scope:package:theme",
+                "disallow": [
+                        "scope:app"
+                ],
+                "message": "Theme must not depend on apps/*"
         },
         {
                 "from": "scope:tool",
@@ -128,6 +156,13 @@ module.exports = {
                 "from": "scope:feature",
                 "disallow": [
                         "scope:package:db-internal"
+                ],
+                "message": "libs/features/* must not import packages/database directly; use packages/supabase client"
+        },
+        {
+                "from": "scope:feature",
+                "disallow": [
+                        "scope:package:db"
                 ],
                 "message": "libs/features/* must not import packages/database directly; use packages/supabase client"
         }
