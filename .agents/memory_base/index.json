@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-12-11T07:29:25.861Z",
+  "lastUpdated": "2026-12-11T07:44:16.956Z",
   "totalRetrospectives": 2,
   "entries": [
     {
@@ -9,7 +9,7 @@
       "preventionRule": "Always persist .handoff/handoff.{md,json} at >= 70% fill and route /compact/compact (< 25% fill) through consolidate_state_spine to preserve warm LLM prefix cache."
     },
     {
-      "id": "compaction-704cec70",
+      "id": "compaction-6f1d6ab6",
       "category": "context-compaction",
       "errorSignature": "compaction_decision:consolidate_state_spine",
       "preventionRule": "Always persist .handoff/handoff.{md,json} at >= 70% fill and route /compact/compact (< 25% fill) through consolidate_state_spine to preserve warm LLM prefix cache."
