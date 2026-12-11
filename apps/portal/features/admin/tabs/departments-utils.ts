@@ -152,6 +152,8 @@ const DEPARTMENT_DEFAULT_DESCRIPTIONS: Readonly<Record<string, string>> = {
     'Crushing circuit throughput, feed rates, wash-plant yields, and plant stoppage monitoring.',
   presentation:
     'Executive boardroom briefings, KPI scorecards, and cross-pit operational summaries.',
+  'audit-equipment':
+    'Handheld C66 scanner verification, calibration readiness, and site tools audit logs.',
   production:
     'Primary haulage, overburden stripping, ROM coal extraction, and pit fleet deployment.',
 };

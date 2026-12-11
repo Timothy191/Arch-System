@@ -235,6 +235,15 @@ const DEPARTMENT_MATRIX = [
     e2eSpecs: ['e2e/department-navigation.spec.ts'],
   },
   {
+    slug: 'audit-equipment',
+    displayName: 'Audit Equipment',
+    route: '/audit-equipment',
+    entryFile: 'apps/portal/app/(departments)/audit-equipment/page.tsx',
+    proxyPattern: '/audit-equipment',
+    portalTests: ['app/(departments)/audit-equipment/page.test.tsx'],
+    e2eSpecs: ['e2e/department-navigation.spec.ts'],
+  },
+  {
     slug: 'executive',
     displayName: 'Executive Dashboard',
     route: '/hub/executive',

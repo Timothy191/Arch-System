@@ -64,3 +64,5 @@ resource-utilization contract: CodeGraph for structure, skills and `memory-gatew
 recall, subagents for parallel exploration, and a real browser for UI verification (including
 confirming full-screen `createPortal` stages such as `IntroVideoOverlay` render above root
 layout chrome like `CookieConsent`).
+
+- **Audit Equipment Department (`audit-equipment`)**: Registered `/audit-equipment`, `/audit-equipment/scanner-audit`, `/audit-equipment/tools-audit`, and `POST /api/audit-equipment/scanner-images` in the portal route and RBAC matrix.

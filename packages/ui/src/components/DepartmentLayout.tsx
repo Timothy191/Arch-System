@@ -171,6 +171,68 @@ const ACCESS_LOGS_SUBTAB_ICONS: Record<
 
 const ENGINEERING_SIDEBAR_LOCAL_MP4 = '/images/departments/engineering.mp4';
 
+function EngineeringSidebarGridDefs() {
+  return (
+    <defs>
+      <pattern id="eng-sidebar-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+        <path
+          d="M 24 0 L 0 0 0 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="0.6"
+          className="text-[var(--text-muted)]/35"
+        />
+      </pattern>
+    </defs>
+  );
+}
+
+function EngineeringSidebarFallbackSvg() {
+  return (
+    <svg
+      data-testid="engineering-sidebar-fallback-svg"
+      viewBox="0 0 240 600"
+      className="h-full w-full opacity-35"
+      preserveAspectRatio="xMidYMid slice"
+    >
+      <EngineeringSidebarGridDefs />
+      <rect width="240" height="600" fill="url(#eng-sidebar-grid)" />
+      <g fill="none" className="stroke-[var(--accent-blue)]/40" strokeWidth="1.2">
+        <path d="M 16 40 H 110 L 140 70 H 224" />
+        <path d="M 16 140 H 80 L 110 110 H 224" />
+        <path d="M 16 260 H 150 L 180 290 H 224" />
+        <path d="M 16 360 H 90 L 120 330 H 224" />
+        <path d="M 16 500 H 130 L 160 530 H 224" />
+      </g>
+      <g fill="none" className="stroke-[var(--accent-gold)]/50" strokeWidth="1.4">
+        <circle cx="140" cy="70" r="3" />
+        <circle cx="110" cy="110" r="3" />
+        <circle cx="180" cy="290" r="3" />
+        <circle cx="120" cy="330" r="3" />
+        <circle cx="160" cy="530" r="3" />
+      </g>
+      <g fill="none">
+        <circle
+          cx="60"
+          cy="430"
+          r="64"
+          strokeWidth="1.5"
+          strokeDasharray="10 8"
+          className="stroke-[var(--accent-gold)]/40"
+        />
+        <circle
+          cx="60"
+          cy="430"
+          r="40"
+          strokeWidth="1"
+          strokeDasharray="4 4"
+          className="stroke-[var(--text-muted)]/30"
+        />
+      </g>
+    </svg>
+  );
+}
+
 function EngineeringSidebarBackground() {
   const streamUrl = process.env.NEXT_PUBLIC_ENGINEERING_SIDEBAR_VIDEO_URL?.trim() || null;
   const [activeSrc, setActiveSrc] = useState<string | null>(
@@ -217,66 +279,7 @@ function EngineeringSidebarBackground() {
           <div className="absolute inset-0 bg-gradient-to-b from-white/80 via-slate-100/75 to-white/85" />
         </>
       ) : (
-        <svg
-          data-testid="engineering-sidebar-fallback-svg"
-          viewBox="0 0 240 600"
-          className="h-full w-full opacity-35"
-          preserveAspectRatio="xMidYMid slice"
-        >
-          <defs>
-            <pattern id="eng-sidebar-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-              <path
-                d="M 24 0 L 0 0 0 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="0.6"
-                className="text-[var(--text-muted)]/35"
-              />
-            </pattern>
-          </defs>
-          <rect width="240" height="600" fill="url(#eng-sidebar-grid)" />
-          <g
-            className="origin-[180px_130px] motion-safe:animate-[spin_36s_linear_infinite]"
-            fill="none"
-          >
-            <circle
-              cx="180"
-              cy="130"
-              r="52"
-              strokeWidth="1.5"
-              strokeDasharray="8 6"
-              className="stroke-[var(--accent-gold)]/45"
-            />
-            <circle
-              cx="180"
-              cy="130"
-              r="34"
-              strokeWidth="1"
-              className="stroke-[var(--text-muted)]/35"
-            />
-          </g>
-          <g
-            className="origin-[60px_430px] motion-safe:animate-[spin_48s_linear_infinite_reverse]"
-            fill="none"
-          >
-            <circle
-              cx="60"
-              cy="430"
-              r="64"
-              strokeWidth="1.5"
-              strokeDasharray="10 8"
-              className="stroke-[var(--accent-gold)]/40"
-            />
-            <circle
-              cx="60"
-              cy="430"
-              r="40"
-              strokeWidth="1"
-              strokeDasharray="4 4"
-              className="stroke-[var(--text-muted)]/30"
-            />
-          </g>
-        </svg>
+        <EngineeringSidebarFallbackSvg />
       )}
     </div>
   );
@@ -573,6 +576,9 @@ export function DepartmentLayout({
             const isRouteMatch =
               pathname === href ||
               isReportsRouteMatch ||
+              (department.name === 'audit-equipment' &&
+                tab.name === 'scanner-audit' &&
+                pathname === basePath) ||
               (tab.name === 'dashboard' &&
                 (pathname === basePath ||
                   isShiftOperationsSubtabActive ||

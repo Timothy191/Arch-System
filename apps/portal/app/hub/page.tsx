@@ -35,7 +35,7 @@ import { cacheLife, cacheTag } from '@/lib/server-cache';
 export const metadata: Metadata = {
   title: 'Hub — Arch Systems',
   description:
-    'Central operations portal for Arch Systems industrial complexes. Access administration, access control, production, drilling, plant & processing, plant inventory, engineering, control room, system overview, presentation, office, and database dashboards.',
+    'Central operations portal for Arch Systems industrial complexes. Access administration, access control, production, drilling, plant & processing, plant inventory, engineering, control room, system overview, presentation, audit equipment, office, and database dashboards.',
 };
 
 async function getDashboardCounts(today: string) {
@@ -103,144 +103,152 @@ async function getLiveDepartmentMetrics(today: string): Promise<DepartmentLiveMe
   );
 }
 
-export default async function HubPage() {
-  await connection();
-  const supabase = await createServerSupabaseClient();
-  const user = await getUserSafely(supabase);
+const EXECUTIVE_SYSTEM_MODULES = [
+  'plant-processing',
+  'plant-inventory',
+  'overview',
+  'database',
+  'availability-utilization',
+  'office',
+  'executive',
+  'presentation',
+  'audit-equipment',
+] as const;
 
-  if (!user?.id) {
-    redirect('/login');
+const HUB_MODULE_ORDER = [
+  'admin',
+  'access-control',
+  'cloudflare',
+  'production',
+  'drilling',
+  'plant-processing',
+  'plant-inventory',
+  'engineering',
+  'control-room',
+  'availability-utilization',
+  'overview',
+  'database',
+  'office',
+  'executive',
+  'presentation',
+  'audit-equipment',
+];
+
+function appendExecutiveModules(raw: (typeof DEPARTMENTS)[number][]) {
+  const result = [...raw];
+  for (const name of EXECUTIVE_SYSTEM_MODULES) {
+    const sysDept = DEPARTMENTS.find((d) => d.name === name);
+    if (sysDept && !result.some((d) => d.name === name)) result.push(sysDept);
   }
+  return result;
+}
 
-  const userId = user.id as string;
-  const today = new Date().toISOString().split('T')[0] as string;
-
-  // GAP-3: only fetch the fast, above-the-fold data in the main page so the
-  // shell streams immediately.
-  //
-  // AGENT-TRACE: Using Promise.allSettled so a single DB/network failure
-  // (e.g. local Supabase down, Redis unavailable) never propagates an
-  // unhandled rejection to HubPage and triggers the error boundary.
-  // Each slot has a typed safe default so the page always renders.
-  const [
-    dashboardCountsResult,
-    accessibleDeptIdsResult,
-    liveMetricsResult,
-    userRoleResult,
-    clearanceResult,
-    pluginWidgetsResult,
-  ] = await Promise.allSettled([
-    getDashboardCounts(today),
-    getAccessibleDepartmentNames(userId),
-    getLiveDepartmentMetrics(today),
-    getEmployeeRole(userId),
-    getEmployeeClearance(userId),
-    getPluginWidgets(),
-  ]);
-
-  const { incidentCount, breakdownCount, offlineMachineCount } =
-    dashboardCountsResult.status === 'fulfilled'
-      ? dashboardCountsResult.value
-      : { incidentCount: 0, breakdownCount: 0, offlineMachineCount: 0 };
-
-  const accessibleDeptIds =
-    accessibleDeptIdsResult.status === 'fulfilled' ? accessibleDeptIdsResult.value : [];
-
-  const liveMetrics = liveMetricsResult.status === 'fulfilled' ? liveMetricsResult.value : {};
-
-  const userRole = userRoleResult.status === 'fulfilled' ? userRoleResult.value : null;
-
-  const employeeClearance =
-    clearanceResult.status === 'fulfilled'
-      ? clearanceResult.value
-      : { state: 'clear' as const, details: [] as string[] };
-
-  // Plugin widgets come from the failure-isolated consumers wrapper — a broken
-  // plugin orchestrator degrades to an empty grid, never a broken hub page.
-  const pluginWidgets = pluginWidgetsResult.status === 'fulfilled' ? pluginWidgetsResult.value : [];
-
+function filterByRoleAndExecutive(userRole: string | null, accessibleDeptIds: readonly string[]) {
   const canSeeExecutive = userRole === 'admin' || userRole === 'manager';
+  let raw = canSeeExecutive
+    ? [...DEPARTMENTS]
+    : DEPARTMENTS.filter((d) => accessibleDeptIds.includes(d.name));
 
-  // AGENT-TRACE: Admin/manager users see all departments. Regular users with
-  // zero assigned departments get an explicit empty state instead of silently
-  // seeing every department (authorization safety).
-  const hasAssignedDepts = accessibleDeptIds && accessibleDeptIds.length > 0;
-  let rawDepartments = canSeeExecutive
-    ? DEPARTMENTS
-    : hasAssignedDepts
-      ? DEPARTMENTS.filter((d) => accessibleDeptIds.includes(d.name))
-      : [];
-
-  // AGENT-TRACE: Administration department is strictly restricted to admin users:
-  // - For admin role, guarantee the admin department is included first in Core Operational Modules
-  // - For non-admin roles, ensure admin department is never accessible or visible
-  // - Enforce Hub module ordering: 1. Administration, 2. Access Control, 3. Production, 4. Drilling
   if (userRole === 'admin') {
     const adminDept = DEPARTMENTS.find((d) => d.name === 'admin');
-    if (adminDept && !rawDepartments.some((d) => d.name === 'admin')) {
-      rawDepartments = [adminDept, ...rawDepartments];
-    }
+    if (adminDept && !raw.some((d) => d.name === 'admin')) raw = [adminDept, ...raw];
   } else {
-    rawDepartments = rawDepartments.filter((d) => d.name !== 'admin');
+    raw = raw.filter((d) => d.name !== 'admin');
   }
 
-  // AGENT-TRACE: Unhide Plant & Processing ('plant-processing'), Plant Inventory ('plant-inventory'),
-  // System Overview ('overview'), Database ('database'), and Availability & Utilization ('availability-utilization')
-  // Core Operational Modules for executive/admin roles alongside DB-assigned departments.
-  // Department-restricted operators only see the departments explicitly assigned in accessibleDeptIds.
-  if (canSeeExecutive) {
-    for (const sysModuleName of [
-      'plant-processing',
-      'plant-inventory',
-      'overview',
-      'database',
-      'availability-utilization',
-      'office',
-      'executive',
-      'presentation',
-    ] as const) {
-      const sysDept = DEPARTMENTS.find((d) => d.name === sysModuleName);
-      if (sysDept && !rawDepartments.some((d) => d.name === sysModuleName)) {
-        rawDepartments = [...rawDepartments, sysDept];
-      }
-    }
-  }
+  return canSeeExecutive ? appendExecutiveModules(raw) : raw;
+}
 
-  const HUB_MODULE_ORDER = [
-    'admin',
-    'access-control',
-    'cloudflare',
-    'production',
-    'drilling',
-    'plant-processing',
-    'plant-inventory',
-    'engineering',
-    'control-room',
-    'availability-utilization',
-    'overview',
-    'database',
-    'office',
-    'executive',
-    'presentation',
-  ];
-
-  rawDepartments = [...rawDepartments].sort((a, b) => {
+function resolveHubDepartments(
+  userRole: string | null,
+  accessibleDeptIds: readonly string[],
+  liveMetrics: DepartmentLiveMetricsMap
+) {
+  const raw = filterByRoleAndExecutive(userRole, accessibleDeptIds);
+  raw.sort((a, b) => {
     const idxA = HUB_MODULE_ORDER.indexOf(a.name);
     const idxB = HUB_MODULE_ORDER.indexOf(b.name);
     return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
   });
 
-  const departments = rawDepartments.map((dept) => {
+  return raw.map((dept) => {
     const overlay = liveMetrics[dept.name];
-    if (!overlay) return dept;
-    return {
-      ...dept,
-      stats: overlay.stats || dept.stats,
-      trend: overlay.trend || dept.trend,
-      status: overlay.status || dept.status,
-    };
+    return overlay ? { ...dept, ...overlay } : dept;
   });
+}
 
+function unwrapSettledValue<T>(result: PromiseSettledResult<T>, fallback: T): T {
+  return result.status === 'fulfilled' ? result.value : fallback;
+}
+
+async function fetchHubPageData(userId: string, today: string) {
+  const [countsRes, deptsRes, metricsRes, roleRes, clearanceRes, pluginsRes] =
+    await Promise.allSettled([
+      getDashboardCounts(today),
+      getAccessibleDepartmentNames(userId),
+      getLiveDepartmentMetrics(today),
+      getEmployeeRole(userId),
+      getEmployeeClearance(userId),
+      getPluginWidgets(),
+    ]);
+
+  return {
+    counts: unwrapSettledValue(countsRes, {
+      incidentCount: 0,
+      breakdownCount: 0,
+      offlineMachineCount: 0,
+    }),
+    accessibleDeptIds: unwrapSettledValue(deptsRes, []),
+    liveMetrics: unwrapSettledValue(metricsRes, {}),
+    userRole: unwrapSettledValue(roleRes, null),
+    employeeClearance: unwrapSettledValue(clearanceRes, {
+      state: 'clear' as const,
+      details: [] as string[],
+    }),
+    pluginWidgets: unwrapSettledValue(pluginsRes, []),
+  };
+}
+
+export default async function HubPage() {
+  await connection();
+  const supabase = await createServerSupabaseClient();
+  const user = await getUserSafely(supabase);
+  if (!user?.id) redirect('/login');
+
+  const today = new Date().toISOString().split('T')[0] as string;
+  const { counts, accessibleDeptIds, liveMetrics, userRole, employeeClearance, pluginWidgets } =
+    await fetchHubPageData(user.id as string, today);
+
+  return (
+    <HubPageContent
+      departments={resolveHubDepartments(userRole, accessibleDeptIds, liveMetrics)}
+      accessibleDeptIds={accessibleDeptIds}
+      incidentCount={counts.incidentCount}
+      breakdownCount={counts.breakdownCount}
+      offlineMachineCount={counts.offlineMachineCount}
+      employeeClearance={employeeClearance}
+      pluginWidgets={pluginWidgets}
+    />
+  );
+}
+
+function HubPageContent({
+  departments,
+  accessibleDeptIds,
+  incidentCount,
+  breakdownCount,
+  offlineMachineCount,
+  employeeClearance,
+  pluginWidgets,
+}: {
+  departments: ReturnType<typeof resolveHubDepartments>;
+  accessibleDeptIds: readonly string[];
+  incidentCount: number;
+  breakdownCount: number;
+  offlineMachineCount: number;
+  employeeClearance: Awaited<ReturnType<typeof getEmployeeClearance>>;
+  pluginWidgets: Awaited<ReturnType<typeof getPluginWidgets>>;
+}) {
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-6 py-2">
       <h1 className="sr-only">Arch Systems Operations Hub</h1>

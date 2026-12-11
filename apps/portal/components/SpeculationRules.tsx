@@ -34,6 +34,8 @@ const SPECULATED_ROUTE_PATTERNS = [
   '/office/*',
   '/presentation',
   '/presentation/*',
+  '/audit-equipment',
+  '/audit-equipment/*',
   '/overview',
   '/overview/*',
 ] as const;

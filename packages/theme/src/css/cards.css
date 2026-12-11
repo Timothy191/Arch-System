@@ -96,6 +96,10 @@
   background: linear-gradient(135deg, rgba(212, 175, 55, 0.88), rgba(180, 83, 9, 0.85));
 }
 
+.uiverse-card-banner-audit-equipment {
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.88), rgba(180, 83, 9, 0.85));
+}
+
 .uiverse-card-icon-bubble {
   position: absolute;
   left: 16px;

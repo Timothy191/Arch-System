@@ -18,6 +18,7 @@ import {
   ArrowUpRight,
   BarChart3,
   Briefcase,
+  ClipboardCheck,
   Database,
   Drill,
   Factory,
@@ -145,6 +146,7 @@ const DEPARTMENT_ICON_MAP: Record<string, LucideIcon> = {
   Briefcase,
   BarChart3,
   Presentation,
+  ClipboardCheck,
 };
 
 function ArchBookmarkIcon({ isPinned, className }: { isPinned: boolean; className?: string }) {
@@ -203,6 +205,7 @@ const DEPARTMENT_BANNER_ALIASES: Record<string, string> = {
   executive: 'overview',
   office: 'overview',
   presentation: 'overview',
+  'audit-equipment': 'overview',
   reports: 'control-room',
 };
 

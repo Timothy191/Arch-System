@@ -16,6 +16,7 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { ErrorBoundary } from '~/components/ErrorBoundary';
+import { getAuditEquipmentSnapshot } from '~/features/departments/components/audit-equipment/actions';
 import { getPlantProcessingWorkspaceData } from '~/features/departments/components/plant-processing/actions';
 import { getCachedPresentationSnapshot } from '~/features/departments/components/presentation/presentation-data';
 import { getDepartmentContext } from '~/lib/dept-context';
@@ -69,6 +70,14 @@ const PresentationWorkspaceClient = dynamic(
   () =>
     import('~/features/departments/components/presentation/PresentationWorkspaceClient').then(
       (mod) => mod.PresentationWorkspaceClient
+    ),
+  { loading: () => <WorkspaceSkeleton /> }
+);
+
+const AuditEquipmentWorkspaceClient = dynamic(
+  () =>
+    import('~/features/departments/components/audit-equipment/AuditEquipmentWorkspaceClient').then(
+      (mod) => mod.AuditEquipmentWorkspaceClient
     ),
   { loading: () => <WorkspaceSkeleton /> }
 );
@@ -201,6 +210,15 @@ export default async function DepartmentDashboard({
     return (
       <ErrorBoundary context="Department Dashboard: presentation">
         <PresentationWorkspaceClient mode="deck" snapshot={snapshot} />
+      </ErrorBoundary>
+    );
+  }
+
+  if (deptSlug === 'audit-equipment') {
+    const snapshot = await getAuditEquipmentSnapshot('scanner');
+    return (
+      <ErrorBoundary context="Department Dashboard: audit-equipment">
+        <AuditEquipmentWorkspaceClient mode="scanner-audit" initialSnapshot={snapshot} />
       </ErrorBoundary>
     );
   }

@@ -1341,3 +1341,10 @@
   - Upgraded `tools/scripts/vercel-deploy.sh` and `tools/scripts/vercel-ops.mjs` with post-deploy live verification and automatic `vercel rollback --yes` on `--prod` probe failure.
   - Hardened `tools/scripts/autonomous-ci-gatekeeper.mjs` with `gitTreeHash === HEAD^{tree}` parity verification.
   - Repaired `.github/workflows/migration-dryrun.yml` (`postgres:17`, `pnpm`, Node 24) and `.github/workflows/rollback.yml` (`vercel rollback`).
+
+## [2026-12-11T08:05:00+02:00] Audit Equipment Department (`feat/audit-equipment-department`)
+
+- Added `audit-equipment` department immediately after `presentation` in `DEPARTMENTS`, `HUB_MODULE_ORDER`, `DEPARTMENT_ROUTES`, `DEPARTMENT_ICON_REGISTRY`, `DEPARTMENT_LIST`, `SpeculationRules`, and `overview/lib/data.ts`.
+- Created `packages/database/migrations/246_add_audit_equipment_department.sql` and registered it in `department-database-catalog.ts`.
+- Implemented `/audit-equipment`, `/audit-equipment/scanner-audit` (**Scanner Audit**), and `/audit-equipment/tools-audit` (**Tools Audit**) with live Supabase queries (`equipment`, `access_logs`, `audit_logs`) and `recordEquipmentAudit` Server Action.
+- Added unit tests in `apps/portal/app/(departments)/audit-equipment/page.test.tsx`.
