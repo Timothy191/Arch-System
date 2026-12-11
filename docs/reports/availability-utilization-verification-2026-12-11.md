@@ -1,5 +1,7 @@
 # Availability & Utilization — Post-Merge Verification
 
+> **Remediation status (2026-12-11):** both HIGH findings below were fixed after this snapshot; see [`availability-utilization-remediation-2026-12-11.md`](./availability-utilization-remediation-2026-12-11.md).
+
 - **Date:** 2026-12-11
 - **Repository state verified:** `main` @ `53eb9793cc3d55e329a9efe95ec4fdaa4821dd4e` (identical to `origin/main`)
 - **Department:** `availability-utilization` (`a9156126-cea0-4a4d-8291-6f915498a8c0`)
