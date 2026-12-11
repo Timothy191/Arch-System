@@ -58,6 +58,7 @@ Use the full surface: CodeGraph (`codemap`) for structure, skills via the Skill 
 - **Portal coverage floor:** lines 40, branches 27, functions 28, statements 40 (`apps/portal/jest.config.cjs`).
 - **CodeGraph DB** resolves `CODEGRAPH_DB` → `~/local.db` → `.ci-local/local.db`. Never hand-edit it.
 - **Release gate.** Once `pnpm agent:verify` passes, autonomously merge to `main` (`--ff-only`), push to `origin/main`, and deploy via `pnpm deploy:vercel:prod`.
+- **Paradev workspaces.** Each workspace is a git worktree with `.paradev/` lifecycle scripts; `pnpm dev:quick` (the `.paradev/run.sh` command) is the only dev server to use there — `pnpm dev` starts local Redis/Docker on fixed ports that collide across workspaces. Per-workspace `PORT`/`OVERVIEW_PORT` come from `.paradev/ports.env`, written by `setup.sh`.
 
 ## Where the detail lives
 
