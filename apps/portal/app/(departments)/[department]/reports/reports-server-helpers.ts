@@ -10,6 +10,7 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 import type { ShiftCompleteness } from '@/lib/shift-completeness';
+import { classifyShiftDelayBucket } from '@/lib/shift-sheet-buckets';
 import {
   type BreakdownAllocationCell,
   buildBreakdownAllocationIndex,
@@ -807,6 +808,8 @@ function isNonSiteDelay(catName: string, desc: string): boolean {
 }
 
 function classifyDelayBucket(catName: string, desc: string): DelayBucket {
+  const canonicalBucket = classifyShiftDelayBucket(catName);
+  if (canonicalBucket) return canonicalBucket;
   if (isNaturalDelay(catName, desc)) return 'natural';
   if (isEngineeringDelay(catName, desc)) return 'engineering';
   if (matchesAny(catName, PRODUCTION_CAT_KEYWORDS)) return 'production';

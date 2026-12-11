@@ -483,8 +483,9 @@ describe('ReportsDashboardClient — PDF Report Subtab', () => {
     expect(within(previewContainer).getByText(/Volume:/i).parentElement?.textContent).toContain(
       '2,000 BCM'
     );
-    // Verify the 4 delay buckets (30m prod, 15m eng, 30m natural, 15m non-site)
-    expect(within(previewContainer).getByText(/Prod: 30m/i)).toBeInTheDocument();
+    // Canonical taxonomy: generic Production (30m) joins External (15m) as non-site;
+    // this row also folds natural (30m) into the non-site label = 75m.
+    expect(within(previewContainer).getByText(/Non-Site: 75m/i)).toBeInTheDocument();
     expect(within(previewContainer).getByText(/Eng: 15m/i)).toBeInTheDocument();
   });
 

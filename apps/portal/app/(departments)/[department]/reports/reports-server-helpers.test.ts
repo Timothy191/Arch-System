@@ -476,4 +476,43 @@ describe('reports-server-helpers', () => {
 
     expect(result.machineOperationLogs[0]?.engineeringDelayMinutes).toBe(60);
   });
+
+  it('classifies categories with the same canonical taxonomy as the A&U ledger', () => {
+    const machine = { name: 'EXC-1', machine_type: 'Excavator', bin_factor: null };
+    const result = buildShiftAndMachineReports({
+      operations: [
+        {
+          id: 'op-1',
+          machine_id: 'm-1',
+          shift_date: '2026-12-02',
+          shift_type: 'day',
+          start_smu: 1000,
+          end_smu: 1006,
+          hours_worked: 6,
+          machine,
+          delay_entries: [
+            // A&U maps generic Production to the `other` ledger bucket (nonProduction).
+            { duration_hours: 1.5, deleted_at: null, delay_category: { name: 'Production' } },
+            { duration_hours: 0.5, deleted_at: null, delay_category: { name: 'Safety Talks' } },
+          ],
+        },
+      ],
+      loads: [],
+      delays: [],
+      excavatorAssignments: [],
+      dozerRolls: [],
+      breakdowns: [],
+      dailyLogs: [],
+      isControlRoom: false,
+      deptId: 'dept-prod',
+      machineHoursByLog: new Map(),
+      fuelLogsByLog: new Map(),
+      productionByLog: new Map(),
+    });
+
+    const log = result.machineOperationLogs[0];
+    expect(log?.nonSiteDelayMinutes).toBe(90);
+    expect(log?.productionDelayMinutes).toBe(30);
+    expect(log?.engineeringDelayMinutes).toBe(0);
+  });
 });

@@ -300,6 +300,30 @@ export const OVERVIEW_DELAY_BY_CATEGORY: Record<string, OverviewDelayKey> = {
   'equipment breakdown': 'breakdown',
 };
 
+/**
+ * Canonical semantic group shared by the A&U ledger and the shift report.
+ * The A&U overview mapping is the source of truth; the shift report derives its
+ * bucket from this function so a category cannot classify differently in the
+ * two paths. Returns null for categories outside the overview map so callers
+ * can fall back to description heuristics.
+ */
+export type ShiftDelayBucket = 'production' | 'engineering' | 'natural' | 'nonSite';
+
+const OVERVIEW_GROUP_BY_KEY = new Map<OverviewDelayKey, OverviewDelayGroup>(
+  OVERVIEW_DELAY_COLUMNS.map((col) => [col.key, col.delayGroup])
+);
+
+export function classifyShiftDelayBucket(
+  categoryName: string | null | undefined
+): ShiftDelayBucket | null {
+  const mappedKey = OVERVIEW_DELAY_BY_CATEGORY[(categoryName ?? '').trim().toLowerCase()];
+  if (!mappedKey) return null;
+  const group = OVERVIEW_GROUP_BY_KEY.get(mappedKey);
+  if (group === 'engineering') return 'engineering';
+  if (group === 'production') return 'production';
+  return mappedKey === 'natural' ? 'natural' : 'nonSite';
+}
+
 export interface MachineOverviewComputedMetrics {
   totalSmrWorked: number;
   productionDelayHours: number;
@@ -316,55 +340,62 @@ export interface MachineOverviewComputedMetrics {
   remainingShiftHours: number;
 }
 
+const PRODUCTION_DELAY_KEYS: readonly OverviewDelayKey[] = [
+  'blasting',
+  'lunches',
+  'safetyTalks',
+  'refueling',
+  'noOperator',
+  'standby',
+];
+const NON_PRODUCTION_DELAY_KEYS: readonly OverviewDelayKey[] = ['natural', 'other'];
+const ENGINEERING_DELAY_KEYS: readonly OverviewDelayKey[] = [
+  'gesMaintenance',
+  'tyresTracks',
+  'greasingStartups',
+  'breakdown',
+];
+
+function sumOverviewDelayKeys(
+  delays: OverviewDelayHours,
+  keys: readonly OverviewDelayKey[]
+): number {
+  let sum = 0;
+  for (const key of keys) {
+    sum += Number(delays[key] ?? 0);
+  }
+  return Number(sum.toFixed(2));
+}
+
+function clampWorkedHours(startSmr: number, stopSmr: number, shiftHours: number): number {
+  const safeStart = Number.isFinite(startSmr) ? startSmr : 0;
+  const safeStop = Number.isFinite(stopSmr) ? stopSmr : safeStart;
+  return Math.min(shiftHours, Math.max(0, Number((safeStop - safeStart).toFixed(2))));
+}
+
+function clampPercent(part: number, whole: number): number {
+  if (whole <= 0) return 0;
+  return Math.min(100, Math.max(0, Number(((part / whole) * 100).toFixed(1))));
+}
+
 export function computeMachineOverviewMetrics(
   startSmr: number,
   stopSmr: number,
   delays: OverviewDelayHours,
   shiftHours = MAX_SHIFT_HOURS
 ): MachineOverviewComputedMetrics {
-  const safeStart = Number.isFinite(startSmr) ? startSmr : 0;
-  const safeStop = Number.isFinite(stopSmr) ? stopSmr : safeStart;
-  const totalSmrWorked = Math.min(
-    shiftHours,
-    Math.max(0, Number((safeStop - safeStart).toFixed(2)))
-  );
-
-  const productionDelayHours = Number(
-    (
-      (delays.blasting || 0) +
-      (delays.lunches || 0) +
-      (delays.safetyTalks || 0) +
-      (delays.refueling || 0) +
-      (delays.noOperator || 0) +
-      (delays.standby || 0)
-    ).toFixed(2)
-  );
-
-  const nonProductionDelayHours = Number(((delays.natural || 0) + (delays.other || 0)).toFixed(2));
-
-  const engineeringDelayHours = Number(
-    (
-      (delays.gesMaintenance || 0) +
-      (delays.tyresTracks || 0) +
-      (delays.greasingStartups || 0) +
-      (delays.breakdown || 0)
-    ).toFixed(2)
-  );
+  const totalSmrWorked = clampWorkedHours(startSmr, stopSmr, shiftHours);
+  const productionDelayHours = sumOverviewDelayKeys(delays, PRODUCTION_DELAY_KEYS);
+  const nonProductionDelayHours = sumOverviewDelayKeys(delays, NON_PRODUCTION_DELAY_KEYS);
+  const engineeringDelayHours = sumOverviewDelayKeys(delays, ENGINEERING_DELAY_KEYS);
 
   const downtimeHours = engineeringDelayHours;
   const operationalDelayHours = Number((productionDelayHours + nonProductionDelayHours).toFixed(2));
   const totalDelayHours = Number((downtimeHours + operationalDelayHours).toFixed(2));
   const availableHours = Math.max(0, Number((shiftHours - downtimeHours).toFixed(2)));
 
-  const availabilityPercent =
-    shiftHours > 0
-      ? Math.min(100, Math.max(0, Number(((availableHours / shiftHours) * 100).toFixed(1))))
-      : 0;
-
-  const utilizationPercent =
-    availableHours > 0
-      ? Math.min(100, Math.max(0, Number(((totalSmrWorked / availableHours) * 100).toFixed(1))))
-      : 0;
+  const availabilityPercent = clampPercent(availableHours, shiftHours);
+  const utilizationPercent = availableHours > 0 ? clampPercent(totalSmrWorked, availableHours) : 0;
 
   const maxDelaysAllowedHours = Math.max(0, Number((shiftHours - totalSmrWorked).toFixed(2)));
   const maxProductionAllowedHours = Math.max(0, Number((shiftHours - totalDelayHours).toFixed(2)));
@@ -409,6 +440,58 @@ function areAllStandardAllowancesAtDefault(delays: OverviewDelayHours): boolean 
   return true;
 }
 
+function trimDelayKey(
+  delays: OverviewDelayHours,
+  key: OverviewDelayKey,
+  targetHours: number,
+  excess: number
+): number {
+  const current = Number(delays[key] ?? 0);
+  if (current <= targetHours || excess <= 0) return excess;
+  const cut = Math.min(current - targetHours, excess);
+  delays[key] = Number((current - cut).toFixed(2));
+  return Number((excess - cut).toFixed(2));
+}
+
+function trimProtectedDelayKey(
+  delays: OverviewDelayHours,
+  key: OverviewDelayKey,
+  protectedKey: OverviewDelayKey | undefined,
+  targetHours: number,
+  excess: number
+): number {
+  if (key === protectedKey) return excess;
+  return trimDelayKey(delays, key, targetHours, excess);
+}
+
+function trimEngineeringStandardAllowances(
+  delays: OverviewDelayHours,
+  protectedKey: OverviewDelayKey | undefined,
+  excess: number
+): number {
+  const keys: OverviewDelayKey[] = ['greasingStartups', 'tyresTracks', 'gesMaintenance'];
+  let remaining = excess;
+  for (const key of keys) {
+    if (remaining <= 0) break;
+    remaining = trimProtectedDelayKey(delays, key, protectedKey, 0, remaining);
+  }
+  return remaining;
+}
+
+function trimOtherNonStandardColumns(
+  delays: OverviewDelayHours,
+  protectedKey: OverviewDelayKey | undefined,
+  excess: number
+): number {
+  const columns = [...OVERVIEW_DELAY_COLUMNS].filter((col) => !col.isStandardAllowance).reverse();
+  let remaining = excess;
+  for (const col of columns) {
+    if (remaining <= 0) break;
+    remaining = trimProtectedDelayKey(delays, col.key, protectedKey, 0, remaining);
+  }
+  return remaining;
+}
+
 function trimDelaysToMaxBudget(
   delays: OverviewDelayHours,
   maxTotalDelays: number,
@@ -418,68 +501,14 @@ function trimDelaysToMaxBudget(
   let excess = Number((sumOverviewDelays(nextDelays) - maxTotalDelays).toFixed(2));
   if (excess <= 0) return nextDelays;
 
-  // 1. Refueling Priority Trimming: Trim refueling FIRST (down to 0) before engineering standard allowances
-  if (protectedKey !== 'refueling' && (nextDelays.refueling ?? 0) > 0) {
-    const current = Number(nextDelays.refueling ?? 0);
-    const cut = Math.min(current, excess);
-    nextDelays.refueling = Number((current - cut).toFixed(2));
-    excess = Number((excess - cut).toFixed(2));
-  }
-
-  // 2. Trim engineering standard allowances (tyresTracks, greasingStartups, gesMaintenance) while protecting lunches & safetyTalks
-  const engineeringStandardKeys: OverviewDelayKey[] = [
-    'greasingStartups',
-    'tyresTracks',
-    'gesMaintenance',
-  ];
-  for (const key of engineeringStandardKeys) {
-    if (excess <= 0) break;
-    if (key === protectedKey) continue;
-    const current = Number(nextDelays[key] ?? 0);
-    if (current <= 0) continue;
-    const cut = Math.min(current, excess);
-    nextDelays[key] = Number((current - cut).toFixed(2));
-    excess = Number((excess - cut).toFixed(2));
-  }
-
-  // 3. Trim other non-standard columns in reverse order (excluding protectedKey)
-  if (excess > 0) {
-    const otherColsReversed = [...OVERVIEW_DELAY_COLUMNS]
-      .filter((c) => !c.isStandardAllowance && c.key !== protectedKey)
-      .reverse();
-    for (const col of otherColsReversed) {
-      if (excess <= 0) break;
-      const current = Number(nextDelays[col.key] ?? 0);
-      if (current <= 0) continue;
-      const cut = Math.min(current, excess);
-      nextDelays[col.key] = Number((current - cut).toFixed(2));
-      excess = Number((excess - cut).toFixed(2));
-    }
-  }
-
-  // 4. Trim safety talks down to min 0.5h if excess remains
-  if (excess > 0 && protectedKey !== 'safetyTalks' && (nextDelays.safetyTalks ?? 0) > 0.5) {
-    const current = Number(nextDelays.safetyTalks ?? 0);
-    const trimCapacity = current - 0.5;
-    const cut = Math.min(trimCapacity, excess);
-    nextDelays.safetyTalks = Number((current - cut).toFixed(2));
-    excess = Number((excess - cut).toFixed(2));
-  }
-
-  // 5. Unavoidable trim (e.g. shift worked > 11.5h): safety talks down to 0, then compulsory lunches down to 0
-  if (excess > 0 && protectedKey !== 'safetyTalks' && (nextDelays.safetyTalks ?? 0) > 0) {
-    const current = Number(nextDelays.safetyTalks ?? 0);
-    const cut = Math.min(current, excess);
-    nextDelays.safetyTalks = Number((current - cut).toFixed(2));
-    excess = Number((excess - cut).toFixed(2));
-  }
-
-  if (excess > 0 && protectedKey !== 'lunches' && (nextDelays.lunches ?? 0) > 0) {
-    const current = Number(nextDelays.lunches ?? 0);
-    const cut = Math.min(current, excess);
-    nextDelays.lunches = Number((current - cut).toFixed(2));
-    excess = Number((excess - cut).toFixed(2));
-  }
+  // Refueling is trimmed first, before any engineering standard allowance.
+  excess = trimProtectedDelayKey(nextDelays, 'refueling', protectedKey, 0, excess);
+  excess = trimEngineeringStandardAllowances(nextDelays, protectedKey, excess);
+  excess = trimOtherNonStandardColumns(nextDelays, protectedKey, excess);
+  // Safety talks keep a 0.5h floor until the unavoidable trim below removes them.
+  excess = trimProtectedDelayKey(nextDelays, 'safetyTalks', protectedKey, 0.5, excess);
+  excess = trimProtectedDelayKey(nextDelays, 'safetyTalks', protectedKey, 0, excess);
+  excess = trimProtectedDelayKey(nextDelays, 'lunches', protectedKey, 0, excess);
 
   return nextDelays;
 }
@@ -512,6 +541,123 @@ const DECIMAL_PLACES_TWO = 2;
  * 2. Stop SMR cannot be less than Start SMR (or `minAllowedStartSmr`).
  * 3. Total shift hours (`stopSmr - startSmr`) cannot exceed `maxAllowedShiftHours`.
  */
+interface SmrFieldValidation {
+  error: string | null;
+  inversion: boolean;
+  belowStart: boolean;
+  excessive: boolean;
+}
+
+const CLEAN_SMR_FIELD: SmrFieldValidation = {
+  error: null,
+  inversion: false,
+  belowStart: false,
+  excessive: false,
+};
+
+function smrFailure(
+  error: string,
+  flags: { inversion?: boolean; belowStart?: boolean; excessive?: boolean } = {}
+): SmrFieldValidation {
+  return {
+    error,
+    inversion: flags.inversion ?? false,
+    belowStart: flags.belowStart ?? false,
+    excessive: flags.excessive ?? false,
+  };
+}
+
+function isUsableSmr(value: number | null): value is number {
+  return value !== null && Number.isFinite(value);
+}
+
+function hasPositiveFloor(minAllowedStartSmr: number | null): minAllowedStartSmr is number {
+  return isUsableSmr(minAllowedStartSmr) && minAllowedStartSmr > 0;
+}
+
+function validateStartSmrField(
+  startSmr: number | null,
+  minAllowedStartSmr: number | null
+): SmrFieldValidation {
+  if (!isUsableSmr(startSmr)) return CLEAN_SMR_FIELD;
+  if (startSmr < 0) {
+    return smrFailure('Start SMR cannot be negative.', { inversion: true });
+  }
+  if (hasPositiveFloor(minAllowedStartSmr) && startSmr < minAllowedStartSmr - SMR_EPSILON) {
+    return smrFailure(
+      `Impossible SMR: Start SMR (${startSmr.toFixed(DECIMAL_PLACES_ONE)}h) cannot be less than machine's current SMR (${minAllowedStartSmr.toFixed(DECIMAL_PLACES_ONE)}h). Equipment hour meters cannot run backward.`,
+      { inversion: true }
+    );
+  }
+  return CLEAN_SMR_FIELD;
+}
+
+function resolveEffectiveFloorSmr(
+  startSmr: number | null,
+  minAllowedStartSmr: number | null
+): number {
+  return isUsableSmr(startSmr)
+    ? Math.max(startSmr, minAllowedStartSmr ?? 0)
+    : (minAllowedStartSmr ?? 0);
+}
+
+function findStopFloorViolation(
+  stopSmr: number,
+  startSmr: number | null,
+  minAllowedStartSmr: number | null
+): SmrFieldValidation | null {
+  if (isUsableSmr(startSmr) && stopSmr < startSmr - SMR_EPSILON) {
+    return smrFailure(
+      `Impossible SMR: Stop SMR (${stopSmr.toFixed(DECIMAL_PLACES_ONE)}h) cannot be less than Start SMR (${startSmr.toFixed(DECIMAL_PLACES_ONE)}h). Equipment hour meters cannot run backward.`,
+      { inversion: true, belowStart: true }
+    );
+  }
+  if (hasPositiveFloor(minAllowedStartSmr) && stopSmr < minAllowedStartSmr - SMR_EPSILON) {
+    return smrFailure(
+      `Impossible SMR: Stop SMR (${stopSmr.toFixed(DECIMAL_PLACES_ONE)}h) cannot be less than machine's current SMR (${minAllowedStartSmr.toFixed(DECIMAL_PLACES_ONE)}h). Equipment hour meters cannot run backward.`,
+      { inversion: true, belowStart: true }
+    );
+  }
+  return null;
+}
+
+function findStopCapViolation(
+  stopSmr: number,
+  startSmr: number | null,
+  floorSmr: number,
+  maxAllowedShiftHours: number
+): SmrFieldValidation | null {
+  if (!isUsableSmr(startSmr) || stopSmr - floorSmr <= maxAllowedShiftHours + SMR_EPSILON) {
+    return null;
+  }
+  const maxStopSmr = Number((floorSmr + maxAllowedShiftHours).toFixed(DECIMAL_PLACES_ONE));
+  return smrFailure(
+    `Shift Cap Exceeded: Stop SMR (${stopSmr.toFixed(DECIMAL_PLACES_ONE)}h) exceeds max ${maxAllowedShiftHours.toFixed(DECIMAL_PLACES_ONE)}h shift limit (max Stop SMR: ${maxStopSmr.toFixed(DECIMAL_PLACES_ONE)}h).`,
+    { excessive: true }
+  );
+}
+
+function validateStopSmrField(
+  stopSmr: number | null,
+  startSmr: number | null,
+  minAllowedStartSmr: number | null,
+  maxAllowedShiftHours: number
+): SmrFieldValidation {
+  if (!isUsableSmr(stopSmr)) return CLEAN_SMR_FIELD;
+  if (stopSmr < 0) {
+    return smrFailure('Stop SMR cannot be negative.', { inversion: true, belowStart: true });
+  }
+  const floorViolation = findStopFloorViolation(stopSmr, startSmr, minAllowedStartSmr);
+  if (floorViolation) return floorViolation;
+  const capViolation = findStopCapViolation(
+    stopSmr,
+    startSmr,
+    resolveEffectiveFloorSmr(startSmr, minAllowedStartSmr),
+    maxAllowedShiftHours
+  );
+  return capViolation ?? CLEAN_SMR_FIELD;
+}
+
 export function validateSmrOdometerEntry(
   params: SmrOdometerValidationParams
 ): SmrOdometerValidationResult {
@@ -521,76 +667,18 @@ export function validateSmrOdometerEntry(
     minAllowedStartSmr = null,
     maxAllowedShiftHours = MAX_SHIFT_HOURS,
   } = params;
-
-  let startSmrError: string | null = null;
-  let stopSmrError: string | null = null;
-  let hasInversion = false;
-  let hasStopBelowStart = false;
-  let hasExcessiveShiftHours = false;
-
-  if (startSmr !== null && Number.isFinite(startSmr)) {
-    if (startSmr < 0) {
-      hasInversion = true;
-      startSmrError = 'Start SMR cannot be negative.';
-    } else if (
-      minAllowedStartSmr !== null &&
-      Number.isFinite(minAllowedStartSmr) &&
-      minAllowedStartSmr > 0 &&
-      startSmr < minAllowedStartSmr - SMR_EPSILON
-    ) {
-      hasInversion = true;
-      startSmrError = `Impossible SMR: Start SMR (${startSmr.toFixed(DECIMAL_PLACES_ONE)}h) cannot be less than machine's current SMR (${minAllowedStartSmr.toFixed(DECIMAL_PLACES_ONE)}h). Equipment hour meters cannot run backward.`;
-    }
-  }
-
-  const effectiveFloorSmr =
-    startSmr !== null && Number.isFinite(startSmr)
-      ? Math.max(startSmr, minAllowedStartSmr ?? 0)
-      : (minAllowedStartSmr ?? 0);
-
-  if (stopSmr !== null && Number.isFinite(stopSmr)) {
-    if (stopSmr < 0) {
-      hasInversion = true;
-      hasStopBelowStart = true;
-      stopSmrError = 'Stop SMR cannot be negative.';
-    } else if (startSmr !== null && Number.isFinite(startSmr) && stopSmr < startSmr - SMR_EPSILON) {
-      hasInversion = true;
-      hasStopBelowStart = true;
-      stopSmrError = `Impossible SMR: Stop SMR (${stopSmr.toFixed(DECIMAL_PLACES_ONE)}h) cannot be less than Start SMR (${startSmr.toFixed(DECIMAL_PLACES_ONE)}h). Equipment hour meters cannot run backward.`;
-    } else if (
-      minAllowedStartSmr !== null &&
-      Number.isFinite(minAllowedStartSmr) &&
-      minAllowedStartSmr > 0 &&
-      stopSmr < minAllowedStartSmr - SMR_EPSILON
-    ) {
-      hasInversion = true;
-      hasStopBelowStart = true;
-      stopSmrError = `Impossible SMR: Stop SMR (${stopSmr.toFixed(DECIMAL_PLACES_ONE)}h) cannot be less than machine's current SMR (${minAllowedStartSmr.toFixed(DECIMAL_PLACES_ONE)}h). Equipment hour meters cannot run backward.`;
-    } else if (
-      startSmr !== null &&
-      Number.isFinite(startSmr) &&
-      stopSmr - effectiveFloorSmr > maxAllowedShiftHours + SMR_EPSILON
-    ) {
-      hasExcessiveShiftHours = true;
-      const maxStopSmr = Number(
-        (effectiveFloorSmr + maxAllowedShiftHours).toFixed(DECIMAL_PLACES_ONE)
-      );
-      stopSmrError = `Shift Cap Exceeded: Stop SMR (${stopSmr.toFixed(DECIMAL_PLACES_ONE)}h) exceeds max ${maxAllowedShiftHours.toFixed(DECIMAL_PLACES_ONE)}h shift limit (max Stop SMR: ${maxStopSmr.toFixed(DECIMAL_PLACES_ONE)}h).`;
-    }
-  }
-
-  const error = startSmrError ?? stopSmrError;
-  const violatedField: 'startSmr' | 'stopSmr' | null =
-    error !== null ? (startSmrError ? 'startSmr' : 'stopSmr') : null;
+  const start = validateStartSmrField(startSmr, minAllowedStartSmr);
+  const stop = validateStopSmrField(stopSmr, startSmr, minAllowedStartSmr, maxAllowedShiftHours);
+  const error = start.error ?? stop.error;
   return {
     valid: error === null,
-    hasInversion,
-    hasStopBelowStart,
-    hasExcessiveShiftHours,
-    startSmrError,
-    stopSmrError,
+    hasInversion: start.inversion || stop.inversion,
+    hasStopBelowStart: stop.belowStart,
+    hasExcessiveShiftHours: stop.excessive,
+    startSmrError: start.error,
+    stopSmrError: stop.error,
     error,
-    violatedField,
+    violatedField: error === null ? null : start.error ? 'startSmr' : 'stopSmr',
   };
 }
 

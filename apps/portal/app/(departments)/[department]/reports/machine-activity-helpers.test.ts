@@ -141,9 +141,12 @@ describe('fleet monthly summary breakdown fallback', () => {
     });
 
     expect(withoutTickets[0]?.availabilityPercent).toBe(90);
+    expect(withoutTickets[0]?.breakdownDays).toBe(0);
     expect(withTickets[0]?.delays.breakdown).toBe(12);
     expect(withTickets[0]?.engineeringDelayHours).toBe(48);
     expect(withTickets[0]?.availabilityPercent).toBe(87.1);
+    expect(withTickets[0]?.breakdownDays).toBe(1);
+    expect(withTickets[0]?.hoursSinceLastBreakdown).toBe(0);
 
     const snapshot = buildArchivedMonthSnapshot({
       monthPrefix: '2026-12',

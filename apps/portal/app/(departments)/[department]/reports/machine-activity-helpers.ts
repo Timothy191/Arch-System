@@ -366,6 +366,37 @@ function addDelayHours(
   return nextDelays;
 }
 
+function workedHoursOf(row: MachineDailyOverviewRecord): number {
+  return Math.min(
+    MAX_SHIFT_HOURS,
+    Math.max(0, Number((row.stopSmr - row.startSmr).toFixed(DECIMAL_PLACES_TWO)))
+  );
+}
+
+function countBreakdownDays(dayRows: readonly MachineDailyOverviewRecord[]): number {
+  let count = 0;
+  for (const row of dayRows) {
+    if (row.delays.breakdown > 0 || row.endsOnBreakdown) count += 1;
+  }
+  return count;
+}
+
+function computeHoursSinceLastBreakdown(
+  dayRows: readonly MachineDailyOverviewRecord[],
+  totalSmrWorked: number
+): number {
+  let hours = 0;
+  for (let index = dayRows.length - 1; index >= 0; index -= 1) {
+    const row = dayRows[index];
+    if (!row) continue;
+    if (row.delays.breakdown > 0 || row.endsOnBreakdown) {
+      return Number(hours.toFixed(DECIMAL_PLACES_TWO));
+    }
+    hours += workedHoursOf(row);
+  }
+  return totalSmrWorked;
+}
+
 export function computeSingleMachineMonthlySummary(params: {
   machine: FleetMachineItem;
   monthPrefix: string;
@@ -383,10 +414,7 @@ export function computeSingleMachineMonthlySummary(params: {
   let closingSmr = lastRow ? lastRow.stopSmr : openingSmr;
 
   for (const row of dayRows) {
-    const worked = Math.min(
-      MAX_SHIFT_HOURS,
-      Math.max(0, Number((row.stopSmr - row.startSmr).toFixed(DECIMAL_PLACES_TWO)))
-    );
+    const worked = workedHoursOf(row);
     totalSmrWorked = Number((totalSmrWorked + worked).toFixed(DECIMAL_PLACES_TWO));
     if (row.stopSmr > closingSmr) {
       closingSmr = row.stopSmr;
@@ -426,6 +454,8 @@ export function computeSingleMachineMonthlySummary(params: {
     availableHours: aggMetrics.availableHours,
     availabilityPercent: aggMetrics.availabilityPercent,
     utilizationPercent: aggMetrics.utilizationPercent,
+    breakdownDays: countBreakdownDays(dayRows),
+    hoursSinceLastBreakdown: computeHoursSinceLastBreakdown(dayRows, totalSmrWorked),
   };
 }
 

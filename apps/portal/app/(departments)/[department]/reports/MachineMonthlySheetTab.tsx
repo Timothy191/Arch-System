@@ -231,12 +231,8 @@ export function MachineMonthlySheetTab({
 
   const predictiveMetric = useMemo(() => {
     if (!monthlySummary) return null;
-    return computeMachinePredictiveMetrics({
-      summaryRow: monthlySummary,
-      dayRows,
-      engineeringLogs,
-    });
-  }, [monthlySummary, dayRows, engineeringLogs]);
+    return computeMachinePredictiveMetrics({ summaryRow: monthlySummary });
+  }, [monthlySummary]);
 
   const issueDaysCount = useMemo(() => {
     return dayRows.filter((row) =>

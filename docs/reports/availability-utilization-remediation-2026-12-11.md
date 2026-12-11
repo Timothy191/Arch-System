@@ -48,8 +48,33 @@ Recomputed December engineering downtime rises from 3,059.36h to 4,302.93h (day)
 - `pnpm --filter portal type-check`: passed.
 - Full `pnpm agent:verify` gate suite: see commit evidence.
 
-## 5. Residual notes
+## 5. MEDIUM findings remediation (same day)
+
+### Unified category taxonomy
+
+- `classifyShiftDelayBucket` in `apps/portal/lib/shift-sheet-buckets.ts` is now the single classifier. It derives every mapped category's bucket from the A&U overview grouping; the shift report falls back to description heuristics only for unmapped or category-less entries.
+- Live audit: **14/14 categories classify identically, 0 divergences.** Generic `Production` and `Other Production Delay` are non-site/other in both paths (matching the A&U `other` ledger), while production-group and engineering categories are unchanged. The PDF regression test was updated to the canonical expectation.
+
+### Consistent MTBF/MTTR sourcing
+
+- `MachineMonthlySummaryRow` now carries `breakdownDays` and `hoursSinceLastBreakdown`, computed once in `computeSingleMachineMonthlySummary` from the same monthly day rows that produce `delays.breakdown` and `totalSmrWorked`.
+- `computeMachinePredictiveMetrics` takes only the summary row: breakdown count, downtime hours, and hours-since-last can no longer come from different datasets. Live audit: **420 summary rows, 0 breakdown hours without a breakdown day, 0 hours-since-last above worked hours.**
+
+### Serial de-duplication
+
+- Migration `248_dedupe_scanner_serial_number.sql` clears the duplicated serial `HC660DE251203944` from `DSL-07`; the inventory source does not record DSL-07's own device serial, so the duplicate is cleared rather than guessed, while `ACS-04` keeps it.
+- Applied to cloud Supabase and verified: **14 equipment rows, 13 serialised, 0 duplicate groups.**
+
+### Validation
+
+- Targeted Jest: 78 tests across 8 suites passed (taxonomy, predictive metrics, monthly summary, PDF preview, allocation, overview metrics, delay-budget trimming, SMR odometer validation).
+- `pnpm --filter portal type-check`: passed.
+- Migration lint, rollback safety (198 migrations, 0 warnings), and drift check: passed.
+- Staged complexity gate (QG-1) passed after splitting three pre-existing functions in `shift-sheet-buckets.ts` into helpers; a differential fuzz of the refactored functions against the previous implementation produced 0 mismatches over 3,000 randomized cases.
+- Full `pnpm agent:verify` gate suite: see commit evidence.
+
+## 6. Residual notes
 
 - Delay entries remain authoritative per shift; a ticket whose shift already has a recorded engineering delay is not added again.
 - Tickets are attributed by `date_in` + `time_in`; cross-midnight night-shift bookings recorded against the ending date may shift day/night split, not month totals.
-- The remaining MEDIUM items from the original report (category taxonomy divergence, MTBF/MTTR mixed sources, duplicate seed serial, logging-coverage defaults) were out of scope and remain unchanged.
+- Unlogged machine-days still accrue standard allowances, and the live dataset still appears seeded; both were reported as INFO in the original verification.

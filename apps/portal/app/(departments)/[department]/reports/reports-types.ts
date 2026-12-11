@@ -162,6 +162,8 @@ export interface MachineMonthlySummaryRow {
   availableHours: number;
   availabilityPercent: number;
   utilizationPercent: number;
+  breakdownDays: number;
+  hoursSinceLastBreakdown: number;
 }
 
 export interface ArchivedMachineMonthSnapshot {
