@@ -245,6 +245,7 @@ const clientConfigs = [
 ];
 
 let totalIssues = 0;
+let totalSchemaIssues = 0;
 
 for (const client of clientConfigs) {
   process.stdout.write(`⚙️  Auditing ${client.name}... `);
@@ -273,6 +274,7 @@ for (const client of clientConfigs) {
   // Shape gate: every registered server entry must satisfy its client's MCP
   // config dialect. A single invalid entry (e.g. legacy type:"remote") fails
   // the whole project's config parse in OpenClaude/Claude Code.
+  let schemaIssues = 0;
   {
     const containerKey0 = client.type === 'opencode' ? 'mcp' : 'mcpServers';
     for (const [entryName, entry] of Object.entries(config[containerKey0] || {})) {
@@ -283,6 +285,8 @@ for (const client of clientConfigs) {
       if (errs.length > 0) {
         for (const e of errs) console.log(`\n❌ SCHEMA: ${e}`);
         totalIssues += errs.length;
+        totalSchemaIssues += errs.length;
+        schemaIssues += errs.length;
       }
     }
   }
@@ -308,6 +312,9 @@ for (const client of clientConfigs) {
         if (registryHeaders && !entry.headers) {
           entry.headers = resolvePlaceholders(registryHeaders);
         }
+        // http entries must not carry env (stdio-only); retaining it keeps the
+        // healed entry failing the schema gate this block intends to clear.
+        delete entry.env;
         modified = true;
       }
     }
@@ -362,7 +369,9 @@ for (const client of clientConfigs) {
   }
 
   if (isCheckOnly) {
-    if (missingServers.length > 0) {
+    if (schemaIssues > 0) {
+      console.log(`❌ SCHEMA ERRORS (${schemaIssues})`);
+    } else if (missingServers.length > 0) {
       console.log(`❌ MISSING (${missingServers.join(', ')})`);
     } else {
       console.log('✅ PASS (Fully Registered)');
@@ -378,7 +387,9 @@ for (const client of clientConfigs) {
 console.log('========================================================');
 if (totalIssues > 0 && isCheckOnly) {
   console.log(
-    `❌ [MCP ONBOARDING] Found ${totalIssues} missing registrations. Run 'pnpm mcp:onboard' to register.`
+    `❌ [MCP ONBOARDING] Found ${totalIssues} issues (${totalSchemaIssues} schema violations, ${
+      totalIssues - totalSchemaIssues
+    } missing registrations). Run 'pnpm mcp:onboard' to fix.`
   );
   process.exit(1);
 } else {
