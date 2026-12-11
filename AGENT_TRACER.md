@@ -1348,3 +1348,8 @@
 - Created `packages/database/migrations/246_add_audit_equipment_department.sql` and registered it in `department-database-catalog.ts`.
 - Implemented `/audit-equipment`, `/audit-equipment/scanner-audit` (**Scanner Audit**), and `/audit-equipment/tools-audit` (**Tools Audit**) with live Supabase queries (`equipment`, `access_logs`, `audit_logs`) and `recordEquipmentAudit` Server Action.
 - Added unit tests in `apps/portal/app/(departments)/audit-equipment/page.test.tsx`.
+
+## [2026-12-11T13:00:00+02:00] Paradev Workspace Setup Hardening (`paradev-setup-guide-5890e050`)
+
+- Hardened `.paradev/setup.sh`: resolves mise Node 24/pnpm PATH, copies untracked `.env*` files from `$SUPERSET_ROOT_PATH`, reserves per-workspace `PORT`/`OVERVIEW_PORT` into gitignored `.paradev/ports.env`, and now runs `pnpm env:check` — failing setup loudly when `apps/portal/.env` is missing and no env vars are injected (cloud-injected secrets still pass via `process.env` merge).
+- Documented the Paradev parallel-workspace model in `AGENTS.md` Gotchas and new `documentation/07-agentic-systems/paradev-workspaces.md`: `pnpm dev:quick` only (never `pnpm dev` — local Redis/Docker fixed ports collide across worktrees), per-workspace ports, shared cloud Supabase caveat, and the `wait_for_setup_before_agent` app setting.
