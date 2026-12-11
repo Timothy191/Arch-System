@@ -269,6 +269,19 @@ preflight_swarm() {
     exit 1
   fi
 
+  # The stack runs portal x2 + caddy x2 + redis x1 (manager-pinned). On a
+  # single-node swarm every replica co-locates on the manager: it works, but
+  # provides zero HA — one node loss takes down the whole stack. Warn loudly;
+  # do not block, since single-node installs are valid for dev/staging.
+  local active_nodes
+  active_nodes="$(docker node ls --format '{{.Status}}' 2>/dev/null | grep -c '^Ready' || true)"
+  if [ "${active_nodes:-0}" -lt 2 ]; then
+    warn "Swarm has ${active_nodes:-0} ready node(s); stack replicas will co-locate with no failover"
+    warn "Remediation: join at least one worker via 'docker swarm join --token <worker-token> <manager>:2377' for HA"
+  else
+    info "Swarm cluster has ${active_nodes} ready node(s)"
+  fi
+
   local existing_secrets
   existing_secrets="$(docker secret ls --format '{{.Name}}')"
   local missing_secrets=()
