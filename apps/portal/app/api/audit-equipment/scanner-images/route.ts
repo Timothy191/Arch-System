@@ -39,16 +39,28 @@ function sanitizeFileName(rawName: string): string {
   return (base || 'scanner-audit.jpg').slice(0, 120);
 }
 
-function validateUploadedFile(rawFile: FormDataEntryValue | null): File | NextResponse {
+function isAllowedMimeType(mimeType: string, category: 'scanner' | 'tools'): boolean {
+  if (ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) return true;
+  return category === 'tools' && mimeType === 'application/pdf';
+}
+
+function validateUploadedFile(
+  rawFile: FormDataEntryValue | null,
+  category: 'scanner' | 'tools'
+): File | NextResponse {
   if (!rawFile || typeof rawFile !== 'object' || !('arrayBuffer' in rawFile)) {
-    return errorResponse('No image file was uploaded.', 400);
+    return errorResponse('No file was uploaded.', 400);
   }
   const file = rawFile as File;
-  if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type)) {
-    return errorResponse('Unsupported image format. Use JPEG, PNG, WebP, or HEIC.', 400);
+  if (!isAllowedMimeType(file.type, category)) {
+    const msg =
+      category === 'tools'
+        ? 'Unsupported file format. Use JPEG, PNG, WebP, HEIC, or PDF.'
+        : 'Unsupported image format. Use JPEG, PNG, WebP, or HEIC.';
+    return errorResponse(msg, 400);
   }
   if (file.size <= 0 || file.size > SCANNER_IMAGE_MAX_BYTES) {
-    return errorResponse('Image must be between 1 byte and 5 MB.', 400);
+    return errorResponse('File must be between 1 byte and 5 MB.', 400);
   }
   return file;
 }
@@ -87,10 +99,12 @@ async function authorizeScannerUpload(
 async function uploadAndSignScannerImage(
   supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
   userId: string,
-  file: File
+  file: File,
+  category: 'scanner' | 'tools'
 ): Promise<NextResponse> {
   const sanitizedName = sanitizeFileName(file.name);
-  const storagePath = `audit-equipment/scanners/${userId}/${randomUUID()}-${sanitizedName}`;
+  const folder = category === 'tools' ? 'tools' : 'scanners';
+  const storagePath = `audit-equipment/${folder}/${userId}/${randomUUID()}-${sanitizedName}`;
   const buffer = Buffer.from(await file.arrayBuffer());
 
   const { error: uploadError } = await supabase.storage
@@ -128,10 +142,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (authResult instanceof NextResponse) return authResult;
 
     const formData = await request.formData();
-    const validated = validateUploadedFile(formData.get('file'));
+    const category = formData.get('category') === 'tools' ? 'tools' : 'scanner';
+    const validated = validateUploadedFile(formData.get('file'), category);
     if (validated instanceof NextResponse) return validated;
 
-    return await uploadAndSignScannerImage(supabase, authResult, validated);
+    return await uploadAndSignScannerImage(supabase, authResult, validated, category);
   } catch (err) {
     logger.error(
       { error: err instanceof Error ? err.message : String(err) },

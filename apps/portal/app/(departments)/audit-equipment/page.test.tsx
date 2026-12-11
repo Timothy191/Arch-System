@@ -21,19 +21,24 @@ jest.mock('~/features/departments/components/audit-equipment/actions', () => ({
   recordEquipmentAudit: jest.fn(async (input) => ({
     ok: true,
     record: {
-      id: 'audit-1',
+      id: input.recordId ?? 'audit-1',
+      recordId: input.recordId ?? 'audit-1',
       category: input.category,
       assetCode: input.category === 'scanner' ? input.serialNumber : input.assetCode,
       assetName: input.category === 'scanner' ? 'C66 Handheld Scanner' : input.assetName,
-      serialNumber: input.category === 'scanner' ? input.serialNumber : undefined,
+      serialNumber: input.serialNumber,
       imei1: input.category === 'scanner' ? input.imei1 : undefined,
       imei2: input.category === 'scanner' ? input.imei2 : undefined,
-      dateAudited: input.category === 'scanner' ? input.dateAudited : undefined,
+      dateAudited: input.dateAudited,
+      auditCriteria: input.category === 'tools' ? input.auditCriteria : undefined,
+      assignedAuditor:
+        input.category === 'tools' ? input.assignedAuditor || 'Test Admin' : undefined,
+      dueDate: input.category === 'tools' ? input.dueDate : undefined,
       condition: input.condition,
       location: input.location,
-      calibrationValid: true,
+      calibrationValid: input.calibrationValid ?? true,
       notes: input.notes ?? '',
-      images: input.category === 'scanner' ? input.images : undefined,
+      images: input.images,
       auditedBy: 'Test Admin',
       auditedAt: '2026-12-11T08:00:00.000Z',
     },
@@ -259,13 +264,141 @@ describe('AuditEquipmentWorkspaceClient', () => {
     expect(recordEquipmentAudit).not.toHaveBeenCalled();
   });
 
-  it('renders Tools Audit mode with live tools registry', () => {
+  it('renders Tools Audit mode with workspace table, sorting, filtering, pagination, and row selection', () => {
+    const manyToolsSnapshot: AuditEquipmentSnapshot = {
+      ...MOCK_TOOLS_SNAPSHOT,
+      assets: Array.from({ length: 7 }, (_, i) => ({
+        id: `tool-${i + 1}`,
+        assetCode: `EQ-TOOL-0${i + 1}`,
+        assetType: `Torque Wrench ${i + 1}`,
+        serialNumber: `TW-990${i + 1}`,
+        manufacturer: 'Caterpillar',
+        model: 'S3000',
+        status: 'Active',
+        calibrationExpiry: `2027-06-0${i + 1}`,
+        location: i % 2 === 0 ? 'Workshop Bay 1' : 'Pit North',
+        lastSeenAt: null,
+      })),
+    };
+
+    render(
+      <AuditEquipmentWorkspaceClient mode="tools-audit" initialSnapshot={manyToolsSnapshot} />
+    );
+
+    expect(screen.getByRole('heading', { name: 'Tools Audit' })).toBeInTheDocument();
+    expect(screen.getByTestId('open-tools-audit-btn')).toHaveTextContent('Audit Tool');
+    expect(screen.getByText('Showing 1–5 of 7')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    expect(screen.getByText('Showing 6–7 of 7')).toBeInTheDocument();
+    expect(screen.getByText('EQ-TOOL-06')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Previous/i }));
+    expect(screen.getByText('EQ-TOOL-01')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Select EQ-TOOL-01'));
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Select all rows on page'));
+    expect(screen.getByText('5 selected')).toBeInTheDocument();
+
+    const equipmentHeader = screen.getByRole('columnheader', { name: /Equipment/i });
+    expect(equipmentHeader).toHaveAttribute('aria-sort', 'ascending');
+    fireEvent.click(screen.getByRole('button', { name: /Equipment/i }));
+    expect(equipmentHeader).toHaveAttribute('aria-sort', 'descending');
+
+    fireEvent.change(screen.getByLabelText('Search tools audit records'), {
+      target: { value: 'EQ-TOOL-07' },
+    });
+    expect(screen.getByText('EQ-TOOL-07')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filter tools by audit status'), {
+      target: { value: 'fail' },
+    });
+    expect(screen.getByText('No tools or equipment matched your filter.')).toBeInTheDocument();
+  });
+
+  it('opens ToolsAuditModal at z-[110], validates required fields, and closes on Cancel or Escape', () => {
     render(
       <AuditEquipmentWorkspaceClient mode="tools-audit" initialSnapshot={MOCK_TOOLS_SNAPSHOT} />
     );
 
-    expect(screen.getByRole('heading', { name: 'Tools Audit' })).toBeInTheDocument();
-    expect(screen.getByText('EQ-WRENCH-04')).toBeInTheDocument();
-    expect(screen.getByText('Hydraulic Torque Wrench')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('open-tools-audit-btn'));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    expect(dialog.parentElement).toHaveClass('z-[110]');
+    expect(dialog.parentElement?.parentElement).toBe(document.body);
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Tools Audit/i }));
+    expect(screen.getByText('Tool code is required.')).toBeInTheDocument();
+    expect(screen.getByText('Tool name is required.')).toBeInTheDocument();
+    expect(recordEquipmentAudit).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('open-tools-audit-btn'));
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('submits new Tools Audit with attachment, edits existing row, and handles server errors', async () => {
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        image: {
+          storagePath: 'audit-equipment/tools/u1/cert.pdf',
+          url: 'https://example.com/cert.pdf',
+          fileName: 'cert.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 2048,
+        },
+      }),
+    })) as unknown as typeof fetch;
+
+    render(
+      <AuditEquipmentWorkspaceClient mode="tools-audit" initialSnapshot={MOCK_TOOLS_SNAPSHOT} />
+    );
+
+    fireEvent.click(screen.getByTestId('open-tools-audit-btn'));
+    fireEvent.change(screen.getByLabelText(/Tool \/ Equipment Code/i), {
+      target: { value: 'EQ-WRENCH-04' },
+    });
+    fireEvent.change(screen.getByLabelText(/Tool Name \/ Category/i), {
+      target: { value: 'Hydraulic Torque Wrench' },
+    });
+    fireEvent.change(screen.getByLabelText(/Assigned Auditor/i), {
+      target: { value: 'J. Mokoena' },
+    });
+
+    const fileInput = document.querySelector('#tools-attachments') as HTMLInputElement;
+    const file = new File(['pdf-bytes'], 'cert.pdf', { type: 'application/pdf' });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByText('cert.pdf')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Tools Audit/i }));
+    await waitFor(() =>
+      expect(recordEquipmentAudit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          category: 'tools',
+          assetCode: 'EQ-WRENCH-04',
+          assignedAuditor: 'J. Mokoena',
+        })
+      )
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByText('J. Mokoena')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Edit EQ-WRENCH-04/i }));
+    expect(screen.getByRole('heading', { name: 'Edit Tools Audit' })).toBeInTheDocument();
+
+    (recordEquipmentAudit as jest.Mock).mockResolvedValueOnce({
+      ok: false,
+      error: 'Server failure',
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Update Tools Audit/i }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Server failure'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 });

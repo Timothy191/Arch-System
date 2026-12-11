@@ -11,7 +11,6 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
-import { Divider } from '@repo/ui/Divider';
 import { GlassCard } from '@repo/ui/GlassCard';
 import { cn } from '@repo/ui/lib/utils';
 import {
@@ -25,16 +24,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useState, useTransition } from 'react';
-import { toast } from 'sonner';
-import {
-  type AuditCondition,
-  type AuditEquipmentSnapshot,
-  type EquipmentAuditLogEntry,
-  recordEquipmentAudit,
-} from './actions';
+import { useMemo, useState } from 'react';
+import type { AuditCondition, AuditEquipmentSnapshot, EquipmentAuditLogEntry } from './actions';
 import { ScannerAuditModal } from './ScannerAuditModal';
 import { ScannerInventoryTables } from './ScannerInventoryTables';
+import { ToolsAuditModal } from './ToolsAuditModal';
+import { ToolsAuditTable } from './ToolsAuditTable';
+import { mergeToolsAuditRows, type ToolsAuditRow } from './tools-audit-types';
 
 export type AuditEquipmentMode = 'scanner-audit' | 'tools-audit';
 
@@ -50,9 +46,6 @@ const CONDITION_BADGE_CLASS: Record<AuditCondition, string> = {
   fail: 'border-accent-red/30 bg-accent-red/10 text-accent-red',
 };
 
-const INPUT_CLASS =
-  'w-full rounded-lg border border-black/10 bg-white/90 px-3 py-2 text-sm text-[var(--text-heading)] focus:border-[var(--accent-blue)] focus:outline-none';
-
 export function AuditEquipmentWorkspaceClient({
   mode,
   initialSnapshot,
@@ -60,19 +53,18 @@ export function AuditEquipmentWorkspaceClient({
   const isScannerMode = mode === 'scanner-audit';
 
   const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
+  const [isToolsModalOpen, setIsToolsModalOpen] = useState(false);
+  const [editingToolsRow, setEditingToolsRow] = useState<ToolsAuditRow | null>(null);
   const [auditHistory, setAuditHistory] = useState<readonly EquipmentAuditLogEntry[]>(
     initialSnapshot.auditHistory
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [conditionFilter, setConditionFilter] = useState<'all' | AuditCondition>('all');
 
-  const [assetCode, setAssetCode] = useState('');
-  const [assetName, setAssetName] = useState('');
-  const [location, setLocation] = useState(isScannerMode ? 'Main Security Gate' : 'Workshop Bay 1');
-  const [condition, setCondition] = useState<AuditCondition>('pass');
-  const [calibrationValid, setCalibrationValid] = useState(true);
-  const [notes, setNotes] = useState('');
-  const [isPending, startTransition] = useTransition();
+  const toolsRows = useMemo(
+    () => (isScannerMode ? [] : mergeToolsAuditRows(initialSnapshot.assets, auditHistory)),
+    [isScannerMode, initialSnapshot.assets, auditHistory]
+  );
 
   const summary = useMemo(
     () => ({
@@ -114,31 +106,13 @@ export function AuditEquipmentWorkspaceClient({
     });
   }, [auditHistory, conditionFilter, searchQuery]);
 
-  const handleSubmitAudit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    startTransition(async () => {
-      const result = await recordEquipmentAudit({
-        category: 'tools',
-        assetCode,
-        assetName,
-        condition,
-        location,
-        calibrationValid,
-        notes,
-      });
-
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-
-      setAuditHistory((prev) => [result.record, ...prev]);
-      setAssetCode('');
-      setAssetName('');
-      setNotes('');
-      toast.success(
-        `${isScannerMode ? 'Scanner' : 'Tools'} audit recorded for ${result.record.assetCode}`
-      );
+  const handleToolsSaved = (record: EquipmentAuditLogEntry, isEdit: boolean) => {
+    setAuditHistory((prev) => {
+      if (!isEdit) return [record, ...prev];
+      const targetKey = record.recordId ?? record.id;
+      const exists = prev.some((item) => (item.recordId ?? item.id) === targetKey);
+      if (!exists) return [record, ...prev];
+      return prev.map((item) => ((item.recordId ?? item.id) === targetKey ? record : item));
     });
   };
 
@@ -196,7 +170,7 @@ export function AuditEquipmentWorkspaceClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isScannerMode && (
+            {isScannerMode ? (
               <button
                 type="button"
                 data-testid="open-scanner-audit-btn"
@@ -206,6 +180,20 @@ export function AuditEquipmentWorkspaceClient({
               >
                 <QrCode className="h-3.5 w-3.5" />
                 Audit Scanner
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="open-tools-audit-btn"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setEditingToolsRow(null);
+                  setIsToolsModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-blue)] px-3.5 py-1.5 font-semibold text-white text-xs shadow-xs transition-opacity hover:opacity-90"
+              >
+                <Wrench className="h-3.5 w-3.5" />
+                Audit Tool
               </button>
             )}
             <Link
@@ -278,206 +266,95 @@ export function AuditEquipmentWorkspaceClient({
         </GlassCard>
       </div>
 
-      {!isScannerMode && (
-        <>
-          <Divider variant="fading" label="RECORD TOOLS AUDIT" />
-
-          <GlassCard>
-            <form onSubmit={handleSubmitAudit} className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div>
-                <label
-                  htmlFor="audit-asset-code"
-                  className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
-                >
-                  {isScannerMode ? 'Scanner / Device ID' : 'Tool / Equipment Code'}
-                </label>
+      {isScannerMode ? (
+        <GlassCard>
+          <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <h2 className="font-semibold text-[var(--text-heading)] text-base">
+              Live Scanner Registry
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-secondary)]" />
                 <input
-                  id="audit-asset-code"
-                  type="text"
-                  required
-                  value={assetCode}
-                  onChange={(e) => setAssetCode(e.target.value)}
-                  placeholder={isScannerMode ? 'e.g. C66-GATE-01' : 'e.g. EQ-WRENCH-04'}
-                  className={INPUT_CLASS}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter by code, type, or location..."
+                  className="rounded-lg border border-black/10 bg-white/90 py-1.5 pr-3 pl-8 text-[var(--text-heading)] text-xs focus:outline-none"
                 />
               </div>
-
-              <div>
-                <label
-                  htmlFor="audit-asset-name"
-                  className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
-                >
-                  {isScannerMode ? 'Scanner Model / Label' : 'Tool Name / Category'}
-                </label>
-                <input
-                  id="audit-asset-name"
-                  type="text"
-                  required
-                  value={assetName}
-                  onChange={(e) => setAssetName(e.target.value)}
-                  placeholder={isScannerMode ? 'Chainway C66 UHF/QR' : 'Hydraulic Torque Wrench'}
-                  className={INPUT_CLASS}
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="audit-location"
-                  className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
-                >
-                  Location / Gate
-                </label>
-                <input
-                  id="audit-location"
-                  type="text"
-                  required
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  className={INPUT_CLASS}
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="audit-condition"
-                  className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
-                >
-                  Audit Condition
-                </label>
-                <select
-                  id="audit-condition"
-                  value={condition}
-                  onChange={(e) => setCondition(e.target.value as AuditCondition)}
-                  className={INPUT_CLASS}
-                >
-                  <option value="pass">Pass — Serviceable</option>
-                  <option value="attention">Attention — Needs Calibration / Check</option>
-                  <option value="fail">Fail — Out of Service</option>
-                </select>
-              </div>
-
-              <div className="flex items-end pb-2">
-                <label className="flex cursor-pointer items-center gap-2 text-[var(--text-heading)] text-sm">
-                  <input
-                    type="checkbox"
-                    checked={calibrationValid}
-                    onChange={(e) => setCalibrationValid(e.target.checked)}
-                    className="h-4 w-4 rounded border-black/20"
-                  />
-                  {isScannerMode
-                    ? 'Firmware & RFID/QR read verified'
-                    : 'Calibration & safety tag valid'}
-                </label>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="audit-notes"
-                  className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
-                >
-                  Inspection Notes
-                </label>
-                <input
-                  id="audit-notes"
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Optional findings or serial notes"
-                  className={INPUT_CLASS}
-                />
-              </div>
-
-              <div className="flex justify-end md:col-span-3">
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  className="rounded-lg bg-[var(--accent-blue)] px-4 py-2 font-medium text-sm text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-                >
-                  {isPending ? 'Saving Audit...' : 'Submit Tools Audit'}
-                </button>
-              </div>
-            </form>
-          </GlassCard>
-        </>
-      )}
-
-      <GlassCard>
-        <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <h2 className="font-semibold text-[var(--text-heading)] text-base">
-            {isScannerMode ? 'Live Scanner Registry' : 'Live Tools & Equipment Registry'}
-          </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-secondary)]" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter by code, type, or location..."
-                className="rounded-lg border border-black/10 bg-white/90 py-1.5 pr-3 pl-8 text-[var(--text-heading)] text-xs focus:outline-none"
-              />
+              <select
+                aria-label="Filter audit history by condition"
+                value={conditionFilter}
+                onChange={(e) => setConditionFilter(e.target.value as 'all' | AuditCondition)}
+                className="rounded-lg border border-black/10 bg-white/90 px-2.5 py-1.5 text-[var(--text-heading)] text-xs"
+              >
+                <option value="all">All Conditions</option>
+                <option value="pass">Pass</option>
+                <option value="attention">Attention</option>
+                <option value="fail">Fail</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 bg-white/90 px-3 py-1.5 font-medium text-[var(--text-heading)] text-xs hover:bg-white"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export CSV
+              </button>
             </div>
-            <select
-              aria-label="Filter audit history by condition"
-              value={conditionFilter}
-              onChange={(e) => setConditionFilter(e.target.value as 'all' | AuditCondition)}
-              className="rounded-lg border border-black/10 bg-white/90 px-2.5 py-1.5 text-[var(--text-heading)] text-xs"
-            >
-              <option value="all">All Conditions</option>
-              <option value="pass">Pass</option>
-              <option value="attention">Attention</option>
-              <option value="fail">Fail</option>
-            </select>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 bg-white/90 px-3 py-1.5 font-medium text-[var(--text-heading)] text-xs hover:bg-white"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export CSV
-            </button>
           </div>
-        </div>
 
-        {filteredAssets.length === 0 ? (
-          <p className="py-6 text-center text-[var(--text-secondary)] text-sm">
-            No {isScannerMode ? 'scanner devices' : 'tools or equipment'} matched your filter.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-black/10 border-b text-[var(--text-secondary)]">
-                  <th className="py-2 pr-4 font-semibold">Code</th>
-                  <th className="py-2 pr-4 font-semibold">Type</th>
-                  <th className="py-2 pr-4 font-semibold">Status</th>
-                  <th className="py-2 pr-4 font-semibold">Location</th>
-                  <th className="py-2 font-semibold">Calibration / Telemetry</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredAssets.map((asset) => (
-                  <tr key={asset.id} className="border-black/5 border-b">
-                    <td className="py-2 pr-4 font-mono font-semibold text-[var(--text-heading)]">
-                      {asset.assetCode}
-                    </td>
-                    <td className="py-2 pr-4 text-[var(--text-secondary)]">{asset.assetType}</td>
-                    <td className="py-2 pr-4 text-[var(--text-heading)]">{asset.status}</td>
-                    <td className="py-2 pr-4 text-[var(--text-secondary)]">
-                      {asset.location ?? 'Unassigned'}
-                    </td>
-                    <td className="py-2 text-[var(--text-secondary)]">
-                      {typeof asset.grantedCount === 'number'
-                        ? `${asset.grantedCount} granted / ${asset.deniedCount ?? 0} denied`
-                        : (asset.calibrationExpiry ?? 'No expiry set')}
-                    </td>
+          {filteredAssets.length === 0 ? (
+            <p className="py-6 text-center text-[var(--text-secondary)] text-sm">
+              No scanner devices matched your filter.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-black/10 border-b text-[var(--text-secondary)]">
+                    <th className="py-2 pr-4 font-semibold">Code</th>
+                    <th className="py-2 pr-4 font-semibold">Type</th>
+                    <th className="py-2 pr-4 font-semibold">Status</th>
+                    <th className="py-2 pr-4 font-semibold">Location</th>
+                    <th className="py-2 font-semibold">Calibration / Telemetry</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </GlassCard>
+                </thead>
+                <tbody>
+                  {filteredAssets.map((asset) => (
+                    <tr key={asset.id} className="border-black/5 border-b">
+                      <td className="py-2 pr-4 font-mono font-semibold text-[var(--text-heading)]">
+                        {asset.assetCode}
+                      </td>
+                      <td className="py-2 pr-4 text-[var(--text-secondary)]">{asset.assetType}</td>
+                      <td className="py-2 pr-4 text-[var(--text-heading)]">{asset.status}</td>
+                      <td className="py-2 pr-4 text-[var(--text-secondary)]">
+                        {asset.location ?? 'Unassigned'}
+                      </td>
+                      <td className="py-2 text-[var(--text-secondary)]">
+                        {typeof asset.grantedCount === 'number'
+                          ? `${asset.grantedCount} granted / ${asset.deniedCount ?? 0} denied`
+                          : (asset.calibrationExpiry ?? 'No expiry set')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </GlassCard>
+      ) : (
+        <ToolsAuditTable
+          rows={toolsRows}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onSelectRowForAudit={(row) => {
+            setEditingToolsRow(row);
+            setIsToolsModalOpen(true);
+          }}
+        />
+      )}
 
       {isScannerMode && initialSnapshot.scannerInventory.length > 0 && (
         <ScannerInventoryTables
@@ -532,12 +409,24 @@ export function AuditEquipmentWorkspaceClient({
         )}
       </GlassCard>
 
-      {isScannerMode && (
+      {isScannerMode ? (
         <ScannerAuditModal
           isOpen={isScannerModalOpen}
           siteOptions={initialSnapshot.siteOptions}
           onClose={() => setIsScannerModalOpen(false)}
           onSaved={(record) => setAuditHistory((prev) => [record, ...prev])}
+        />
+      ) : (
+        <ToolsAuditModal
+          isOpen={isToolsModalOpen}
+          initialRow={editingToolsRow}
+          assets={initialSnapshot.assets}
+          siteOptions={initialSnapshot.siteOptions}
+          onClose={() => {
+            setIsToolsModalOpen(false);
+            setEditingToolsRow(null);
+          }}
+          onSaved={handleToolsSaved}
         />
       )}
     </div>

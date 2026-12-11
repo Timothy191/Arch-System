@@ -47,6 +47,7 @@ export interface AuditEquipmentAsset {
 
 export interface EquipmentAuditLogEntry {
   readonly id: string;
+  readonly recordId?: string;
   readonly category: AuditCategory;
   readonly assetCode: string;
   readonly assetName: string;
@@ -54,6 +55,9 @@ export interface EquipmentAuditLogEntry {
   readonly imei1?: string;
   readonly imei2?: string;
   readonly dateAudited?: string;
+  readonly auditCriteria?: string;
+  readonly assignedAuditor?: string;
+  readonly dueDate?: string;
   readonly condition: AuditCondition;
   readonly location: string;
   readonly calibrationValid: boolean;
@@ -149,12 +153,34 @@ const scannerAuditInputSchema = z.object({
 
 const toolsAuditInputSchema = z.object({
   category: z.literal('tools'),
-  assetCode: z.string().trim().min(1, 'Asset code is required').max(64),
-  assetName: z.string().trim().min(1, 'Asset name is required').max(120),
+  recordId: z.string().uuid().optional(),
+  assetCode: z
+    .string()
+    .trim()
+    .regex(
+      ALPHANUMERIC_SERIAL_REGEX,
+      'Tool code must be 3–64 alphanumeric characters (hyphens allowed).'
+    ),
+  assetName: z.string().trim().min(1, 'Tool name is required.').max(120),
+  serialNumber: z.string().trim().max(64).optional().default(''),
+  auditCriteria: z.string().trim().min(1, 'Audit criteria is required.').max(160),
   condition: z.enum(['pass', 'attention', 'damaged', 'fail']),
-  location: z.string().trim().min(1, 'Location is required').max(120),
+  location: z.string().trim().min(1, 'Location/Site is required.').max(120),
+  dateAudited: z
+    .string()
+    .trim()
+    .regex(DATE_ISO_REGEX, 'Date audited must be YYYY-MM-DD.')
+    .optional(),
+  dueDate: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || DATE_ISO_REGEX.test(v), 'Due date must be YYYY-MM-DD.')
+    .optional()
+    .default(''),
+  assignedAuditor: z.string().trim().max(120).optional().default(''),
   calibrationValid: z.boolean(),
   notes: z.string().trim().max(500).default(''),
+  images: z.array(auditImageAttachmentSchema).max(10).optional().default([]),
 });
 
 const recordEquipmentAuditSchema = z.discriminatedUnion('category', [
@@ -223,6 +249,10 @@ function parseAuditImages(raw: unknown): AuditImageAttachment[] {
   });
 }
 
+function parseOptionalString(val: unknown): string | undefined {
+  return typeof val === 'string' && val.trim().length > 0 ? val : undefined;
+}
+
 function parseAuditLogRow(
   row: AuditLogRow,
   fallbackCategory: AuditCategory
@@ -230,23 +260,24 @@ function parseAuditLogRow(
   const data = row.new_data ?? {};
   const rawCategory = String(data.category ?? fallbackCategory);
   const category: AuditCategory = rawCategory === 'tools' ? 'tools' : 'scanner';
-  const serialNumber = typeof data.serialNumber === 'string' ? data.serialNumber : undefined;
-  const imei1 = typeof data.imei1 === 'string' ? data.imei1 : undefined;
-  const imei2 = typeof data.imei2 === 'string' ? data.imei2 : undefined;
-  const dateAudited = typeof data.dateAudited === 'string' ? data.dateAudited : undefined;
+  const serialNumber = parseOptionalString(data.serialNumber);
   const images = parseAuditImages(data.images);
 
   return {
     id: row.id,
+    recordId: row.record_id ?? undefined,
     category,
     assetCode: String(data.assetCode ?? serialNumber ?? row.record_id ?? 'UNSPECIFIED'),
     assetName: String(
       data.assetName ?? (category === 'scanner' ? 'C66 Handheld Scanner' : 'Equipment Asset')
     ),
     serialNumber,
-    imei1,
-    imei2,
-    dateAudited,
+    imei1: parseOptionalString(data.imei1),
+    imei2: parseOptionalString(data.imei2),
+    dateAudited: parseOptionalString(data.dateAudited),
+    auditCriteria: parseOptionalString(data.auditCriteria),
+    assignedAuditor: parseOptionalString(data.assignedAuditor),
+    dueDate: parseOptionalString(data.dueDate),
     condition: parseAuditCondition(data.condition),
     location: String(data.location ?? 'Site Gate'),
     calibrationValid: Boolean(data.calibrationValid ?? true),
@@ -255,6 +286,20 @@ function parseAuditLogRow(
     auditedBy: String(data.auditedBy ?? 'Portal Operator'),
     auditedAt: String(data.auditedAt ?? row.created_at ?? new Date().toISOString()),
   };
+}
+
+function deduplicateAuditHistory(
+  entries: readonly EquipmentAuditLogEntry[]
+): EquipmentAuditLogEntry[] {
+  const seen = new Set<string>();
+  const result: EquipmentAuditLogEntry[] = [];
+  for (const entry of entries) {
+    const key = entry.recordId ?? entry.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(entry);
+  }
+  return result;
 }
 
 function buildEquipmentAssets(
@@ -428,8 +473,8 @@ export async function getAuditEquipmentSnapshot(
         ? parseScannerRegistryRows(unwrapSettledRows<AuditLogRow>(registrySettled))
         : [];
 
-    auditHistory = unwrapSettledRows<AuditLogRow>(auditLogsSettled).map((row) =>
-      parseAuditLogRow(row, category)
+    auditHistory = deduplicateAuditHistory(
+      unwrapSettledRows<AuditLogRow>(auditLogsSettled).map((row) => parseAuditLogRow(row, category))
     );
   } catch {
     // Degrade gracefully when database is unreachable during static/offline checks
@@ -496,7 +541,10 @@ export async function recordEquipmentAudit(
   const payload = parsed.data;
   const auditedAt = new Date().toISOString();
   const auditedBy = user.email || 'Authenticated Operator';
-  const recordId = crypto.randomUUID();
+  const isToolsUpdate = payload.category === 'tools' && Boolean(payload.recordId);
+  const recordId =
+    payload.category === 'tools' && payload.recordId ? payload.recordId : crypto.randomUUID();
+  const action = isToolsUpdate ? 'update' : 'insert';
   const tableName = AUDIT_TABLE_BY_CATEGORY[payload.category];
 
   const newData =
@@ -511,6 +559,7 @@ export async function recordEquipmentAudit(
         }
       : {
           ...payload,
+          assignedAuditor: payload.assignedAuditor.trim() || auditedBy,
           auditedBy,
           auditedAt,
         };
@@ -519,7 +568,7 @@ export async function recordEquipmentAudit(
     .from('audit_logs')
     .insert({
       table_name: tableName,
-      action: 'insert',
+      action,
       record_id: recordId,
       user_id: user.id,
       new_data: newData,
