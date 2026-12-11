@@ -70,3 +70,7 @@ Prometheus, and Ollama. It validates the n8n unauthenticated API boundary and
 never prints secret values. A passing result proves service reachability, not
 that a particular n8n workflow is imported, active, or authorized to call an
 external provider.
+
+## BullMQ Workflow Queue Worker
+
+See [`documentation/07-agentic-systems/bullmq-workflow-worker.md`](../documentation/07-agentic-systems/bullmq-workflow-worker.md) for the consumer runbook, environment contract, and job-status semantics.
