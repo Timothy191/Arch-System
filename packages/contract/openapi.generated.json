@@ -1131,6 +1131,78 @@
         }
       }
     },
+    "/api/observability/client-metrics": {
+      "post": {
+        "summary": "Ingest browser telemetry",
+        "description": "Receives batched client-side metrics (trackClientMetric) and Web Vitals from browsers, records them into Prometheus, and always returns 204 on accepted payloads. Unauthenticated by design (login page emits metrics pre-auth); guarded by IP rate limiting and strict payload caps.",
+        "tags": [
+          "Observability"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "metrics": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "duration": {
+                          "type": "number"
+                        },
+                        "value": {
+                          "type": "number"
+                        },
+                        "timestamp": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  },
+                  "vitals": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        },
+                        "rating": {
+                          "type": "string"
+                        },
+                        "timestamp": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Metrics accepted"
+          },
+          "400": {
+            "description": "Malformed JSON body"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    },
     "/api/metrics": {
       "get": {
         "summary": "Prometheus Metrics",

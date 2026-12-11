@@ -245,6 +245,20 @@ const nodeV8HeapUsedGauge = new promClient.Gauge({
   help: 'Node.js V8 used heap size in bytes',
 });
 
+// AGENT-TRACE: Browser-reported client telemetry (trackClientMetric + Web Vitals)
+const clientOperationDuration = new promClient.Histogram({
+  name: 'portal_client_operation_duration_seconds',
+  help: 'Duration of client-side operations and web vitals reported by browsers',
+  labelNames: ['name'],
+  buckets: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+});
+
+const clientMetricsReceivedTotal = new promClient.Counter({
+  name: 'portal_client_metrics_received_total',
+  help: 'Total client telemetry observations received by the ingest endpoint',
+  labelNames: ['name'],
+});
+
 register.registerMetric(xFetchTriggersTotal);
 register.registerMetric(xFetchLatency);
 register.registerMetric(redisCacheHitsTotal);
@@ -254,28 +268,53 @@ register.registerMetric(redisCacheLatencyGauge);
 register.registerMetric(nodeEventLoopUtilizationGauge);
 register.registerMetric(nodeEventLoopDelayGauge);
 register.registerMetric(nodeV8HeapUsedGauge);
+register.registerMetric(clientOperationDuration);
+register.registerMetric(clientMetricsReceivedTotal);
+
+/**
+ * Record one browser-reported client metric. `name` must already be sanitized
+ * to a low-cardinality Prometheus label value.
+ */
+export function recordClientOperationMetric(name: string, durationMs: number): void {
+  const seconds = durationMs / 1000;
+  if (!Number.isFinite(seconds) || seconds < 0) return;
+  clientOperationDuration.observe({ name }, seconds);
+  clientMetricsReceivedTotal.inc({ name });
+}
+
+type CacheStatsSnapshot = Awaited<ReturnType<typeof getCacheStats>>;
+
+function applyRuntimeSnapshotGauges(snapshot: RealLayerRuntimeSnapshot): void {
+  nodeEventLoopUtilizationGauge.set(snapshot.eventLoopUtilization);
+  nodeEventLoopDelayGauge.set({ quantile: 'p50' }, snapshot.eventLoopDelayP50Ms);
+  nodeEventLoopDelayGauge.set({ quantile: 'p95' }, snapshot.eventLoopDelayP95Ms);
+  nodeEventLoopDelayGauge.set({ quantile: 'p99' }, snapshot.eventLoopDelayP99Ms);
+  nodeV8HeapUsedGauge.set(snapshot.v8HeapUsedBytes);
+}
+
+function applyCacheCounters(stats: CacheStatsSnapshot): void {
+  xFetchTriggersTotal.reset();
+  xFetchTriggersTotal.inc(stats.xFetchTriggers || 0);
+  redisCacheHitsTotal.reset();
+  redisCacheHitsTotal.inc({ tier: 'l1' }, stats.l1Hits || 0);
+  redisCacheHitsTotal.inc({ tier: 'l2' }, stats.l2Hits || 0);
+  redisCacheMissesTotal.reset();
+  redisCacheMissesTotal.inc(stats.misses || 0);
+  redisCacheErrorsTotal.reset();
+  redisCacheErrorsTotal.inc(stats.redisErrors || 0);
+}
+
+function applyCacheLatency(stats: CacheStatsSnapshot): void {
+  redisCacheLatencyGauge.set({ quantile: 'avg' }, stats.avgLatencyMs || 0);
+  redisCacheLatencyGauge.set({ quantile: 'p95' }, stats.p95LatencyMs || 0);
+}
 
 export async function getMetrics(): Promise<string> {
   try {
-    const runtimeSnapshot = collectRealLayerRuntimeSnapshot();
-    nodeEventLoopUtilizationGauge.set(runtimeSnapshot.eventLoopUtilization);
-    nodeEventLoopDelayGauge.set({ quantile: 'p50' }, runtimeSnapshot.eventLoopDelayP50Ms);
-    nodeEventLoopDelayGauge.set({ quantile: 'p95' }, runtimeSnapshot.eventLoopDelayP95Ms);
-    nodeEventLoopDelayGauge.set({ quantile: 'p99' }, runtimeSnapshot.eventLoopDelayP99Ms);
-    nodeV8HeapUsedGauge.set(runtimeSnapshot.v8HeapUsedBytes);
-
+    applyRuntimeSnapshotGauges(collectRealLayerRuntimeSnapshot());
     const stats = await getCacheStats();
-    xFetchTriggersTotal.reset();
-    xFetchTriggersTotal.inc(stats.xFetchTriggers || 0);
-    redisCacheHitsTotal.reset();
-    redisCacheHitsTotal.inc({ tier: 'l1' }, stats.l1Hits || 0);
-    redisCacheHitsTotal.inc({ tier: 'l2' }, stats.l2Hits || 0);
-    redisCacheMissesTotal.reset();
-    redisCacheMissesTotal.inc(stats.misses || 0);
-    redisCacheErrorsTotal.reset();
-    redisCacheErrorsTotal.inc(stats.redisErrors || 0);
-    redisCacheLatencyGauge.set({ quantile: 'avg' }, stats.avgLatencyMs || 0);
-    redisCacheLatencyGauge.set({ quantile: 'p95' }, stats.p95LatencyMs || 0);
+    applyCacheCounters(stats);
+    applyCacheLatency(stats);
   } catch {
     // Ignore error
   }

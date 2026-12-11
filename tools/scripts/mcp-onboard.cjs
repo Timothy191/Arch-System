@@ -46,6 +46,66 @@ function resolvePlaceholders(value) {
   return value;
 }
 
+/**
+ * MCP server-config shape gate mirroring the OpenClaude/Claude Code
+ * McpJsonConfigSchema union (stdio | sse | sse-ide | ws-ide | http | ws | sdk |
+ * claudeai-proxy). The legacy `remote` type matches no union member and fails
+ * project-config parsing; `env` is only valid on stdio entries. Tolerates
+ * sibling dialects in the same files: remote entries keyed by `url` OR
+ * `serverUrl` (Cline), and `type` omitted on remote entries (Cursor).
+ * Returns a list of human-readable violations (empty = valid).
+ */
+function validateMcpServerEntry(name, entry) {
+  const violations = [];
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    return [`${name}: entry must be an object`];
+  }
+  const type = entry.type;
+  if (type === 'remote' || type === 'local') {
+    violations.push(
+      `${name}: type "${type}" is not a valid MCP config type (expected stdio|http|ws|sse; remote servers use "http" + "url" + "headers")`
+    );
+    return violations;
+  }
+  const url = entry.url ?? entry.serverUrl;
+  if (typeof url === 'string' && url.length > 0) {
+    if (entry.env !== undefined) {
+      violations.push(`${name}: remote entry must not carry "env" (use "headers" for auth)`);
+    }
+    return violations;
+  }
+  if (type === 'http' || type === 'ws' || type === 'sse') {
+    violations.push(`${name}: ${type} entry requires a "url"`);
+    return violations;
+  }
+  if (typeof entry.command !== 'string' || entry.command.length === 0) {
+    violations.push(`${name}: stdio entry requires a non-empty string "command"`);
+  }
+  return violations;
+}
+
+/**
+ * OpenCode dialect gate: its own config uses type "local" (command array) /
+ * "remote" (url), which are invalid in the Claude/OpenClaude union but valid
+ * there. Entries without a recognized type are tolerated (junk keys).
+ */
+function validateOpenCodeEntry(name, entry) {
+  const violations = [];
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    return [`${name}: entry must be an object`];
+  }
+  if (entry.type === 'local') {
+    if (!Array.isArray(entry.command) || entry.command.length === 0) {
+      violations.push(`${name}: opencode local entry requires a non-empty "command" array`);
+    }
+  } else if (entry.type === 'remote') {
+    if (typeof entry.url !== 'string' || entry.url.length === 0) {
+      violations.push(`${name}: opencode remote entry requires a "url"`);
+    }
+  }
+  return violations;
+}
+
 function healStaleForkArgs(entry) {
   if (!entry || typeof entry !== 'object') return false;
   let changed = false;
@@ -67,6 +127,38 @@ function healStaleForkArgs(entry) {
       if (next !== c) changed = true;
       return next;
     });
+  }
+  return changed;
+}
+
+/**
+ * Codemap's --root must point at this repo. Stale roots (deleted paradev
+ * worktrees, renamed forks) silently index the wrong tree. Rewrite any
+ * absolute --root that is not REPO_ROOT or inside it. Relative roots (".")
+ * are left alone — the client resolves them against its own cwd.
+ */
+function healCodemapRoot(entry) {
+  if (!entry || typeof entry !== 'object') return false;
+  let changed = false;
+  // stdio dialects: args array. OpenCode folds the binary into args[0] as a
+  // command array — handled by scanning command when args is absent.
+  const lists = [];
+  if (Array.isArray(entry.args)) lists.push(entry.args);
+  if (Array.isArray(entry.command)) lists.push(entry.command);
+  for (const list of lists) {
+    for (let i = 0; i < list.length; i++) {
+      const root = list[i + 1];
+      if (
+        list[i] === '--root' &&
+        typeof root === 'string' &&
+        root.startsWith('/') &&
+        root !== REPO_ROOT &&
+        !root.startsWith(`${REPO_ROOT}/`)
+      ) {
+        list[i + 1] = REPO_ROOT;
+        changed = true;
+      }
+    }
   }
   return changed;
 }
@@ -178,9 +270,48 @@ for (const client of clientConfigs) {
 
   let modified = false;
 
+  // Shape gate: every registered server entry must satisfy its client's MCP
+  // config dialect. A single invalid entry (e.g. legacy type:"remote") fails
+  // the whole project's config parse in OpenClaude/Claude Code.
+  {
+    const containerKey0 = client.type === 'opencode' ? 'mcp' : 'mcpServers';
+    for (const [entryName, entry] of Object.entries(config[containerKey0] || {})) {
+      const errs =
+        client.type === 'opencode'
+          ? validateOpenCodeEntry(entryName, entry)
+          : validateMcpServerEntry(entryName, entry);
+      if (errs.length > 0) {
+        for (const e of errs) console.log(`\n❌ SCHEMA: ${e}`);
+        totalIssues += errs.length;
+      }
+    }
+  }
+
   // Determine server container field (opencode uses config.mcp, others use config.mcpServers)
   const containerKey = client.type === 'opencode' ? 'mcp' : 'mcpServers';
   config[containerKey] = config[containerKey] || {};
+
+  // Self-heal legacy `type: "remote"` entries (invalid in the Claude/OpenClaude
+  // union) into canonical http entries, inheriting auth headers from the
+  // registry when the server is registered there. OpenCode's "remote" is its
+  // own valid dialect, so it is left untouched.
+  if (!isCheckOnly && client.type !== 'opencode') {
+    for (const [entryName, entry] of Object.entries(config[containerKey])) {
+      if (
+        entry &&
+        typeof entry === 'object' &&
+        entry.type === 'remote' &&
+        typeof entry.url === 'string'
+      ) {
+        entry.type = 'http';
+        const registryHeaders = servers[entryName]?.headers;
+        if (registryHeaders && !entry.headers) {
+          entry.headers = resolvePlaceholders(registryHeaders);
+        }
+        modified = true;
+      }
+    }
+  }
 
   const missingServers = [];
 
@@ -192,6 +323,9 @@ for (const client of clientConfigs) {
   for (const toolName of coreStdio) {
     if (config[containerKey][toolName] && !isCheckOnly) {
       if (healStaleForkArgs(config[containerKey][toolName])) {
+        modified = true;
+      }
+      if (toolName === 'codemap' && healCodemapRoot(config[containerKey][toolName])) {
         modified = true;
       }
     }

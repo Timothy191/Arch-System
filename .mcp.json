@@ -22,17 +22,18 @@
     },
     "supabase": {
       "description": "Supabase Official Remote MCP Server: Database migrations, RLS, schema introspection, and Edge Functions",
-      "type": "remote",
-      "url": "https://mcp.supabase.com/mcp?project_ref=mrwhtxbhrzyttlsyuofc&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching"
+      "type": "http",
+      "url": "https://mcp.supabase.com/mcp?project_ref=mrwhtxbhrzyttlsyuofc&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching",
+      "headers": {
+        "Authorization": "Bearer ${SUPABASE_MCP_TOKEN}"
+      }
     },
     "upstash": {
       "description": "Upstash Remote MCP Server: Serverless Redis, QStash, Vector, Search, Box, and Blob",
-      "type": "remote",
+      "type": "http",
       "url": "https://mcp.upstash.com/mcp",
-      "env": {
-        "UPSTASH_REDIS_REST_URL": "${UPSTASH_REDIS_REST_URL}",
-        "UPSTASH_REDIS_REST_TOKEN": "${UPSTASH_REDIS_REST_TOKEN}",
-        "UPSTASH_BOX_API_KEY": "${UPSTASH_BOX_API_KEY}"
+      "headers": {
+        "Authorization": "Bearer ${UPSTASH_REDIS_REST_TOKEN}"
       }
     },
     "redis": {
@@ -64,23 +65,26 @@
     },
     "vibemon": {
       "description": "VibeMon Remote MCP Server: Multi-agent session pulse, team TODOs, work links, and Work State v1 handoffs",
-      "type": "remote",
+      "type": "http",
       "url": "https://vibemon.dev/api/mcp",
-      "env": {
-        "VIBEMON_API_KEY": "${VIBEMON_API_KEY}"
+      "headers": {
+        "Authorization": "Bearer ${VIBEMON_API_KEY}"
       }
     },
     "vercel": {
       "description": "Vercel Official Remote MCP Server: Deployment logs, build diagnostics, preview URLs, and project status for arch-system",
-      "type": "remote",
-      "url": "https://mcp.vercel.com"
+      "type": "http",
+      "url": "https://mcp.vercel.com",
+      "headers": {
+        "Authorization": "Bearer ${VERCEL_TOKEN}"
+      }
     },
     "sentry": {
       "description": "Sentry Official Remote MCP Server: Production/preview stack traces, issue grouping, and release regression triage",
-      "type": "remote",
+      "type": "http",
       "url": "https://mcp.sentry.dev/mcp",
-      "env": {
-        "SENTRY_AUTH_TOKEN": "${SENTRY_AUTH_TOKEN}"
+      "headers": {
+        "Authorization": "Bearer ${SENTRY_AUTH_TOKEN}"
       }
     },
     "postgres-readonly": {
@@ -92,8 +96,8 @@
     "prometheus": {
       "description": "Prometheus MCP Server: Query Golden Signals, prom-client metrics, latency histograms, and cache hit ratios",
       "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "prometheus-mcp-server"],
+      "command": "/home/tim/.local/bin/prometheus-mcp",
+      "args": [],
       "env": {
         "PROMETHEUS_URL": "${PROMETHEUS_URL:-http://127.0.0.1:9090}"
       }
@@ -101,8 +105,21 @@
     "grafana": {
       "description": "Grafana MCP Server: Dashboard inspection, alert rules, and Prometheus/OTel metric exploration",
       "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "@grafana/mcp-grafana"],
+      "command": "podman",
+      "args": [
+        "run",
+        "--rm",
+        "-i",
+        "--network",
+        "host",
+        "-e",
+        "GRAFANA_URL",
+        "-e",
+        "GRAFANA_API_KEY",
+        "docker.io/mcp/grafana",
+        "--transport",
+        "stdio"
+      ],
       "env": {
         "GRAFANA_URL": "${GRAFANA_URL:-http://127.0.0.1:3005}",
         "GRAFANA_API_KEY": "${GRAFANA_API_KEY}"

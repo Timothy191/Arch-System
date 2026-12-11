@@ -57,6 +57,7 @@ const PUBLIC_OR_EXEMPT_API_ROUTES = new Set([
   'app/api/log/route.ts',
   'app/api/metrics/prometheus/route.ts',
   'app/api/metrics/route.ts',
+  'app/api/observability/client-metrics/route.ts',
   'app/api/queues/process-order/route.ts',
   'app/api/upload/route.ts',
   'app/api/version/route.ts',

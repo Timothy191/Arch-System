@@ -6,11 +6,9 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./useMainThreadYield": "./src/useMainThreadYield.ts",
     "./useThrottledDebounce": "./src/useThrottledDebounce.ts"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.104.0",
     "idb-keyval": "^6.3.0",
     "react": "catalog:react19",
     "sonner": "catalog:",

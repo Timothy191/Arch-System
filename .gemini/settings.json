@@ -45,7 +45,7 @@
     "frontend-checklist": {
       "url": "https://mcp.frontendchecklist.io",
       "description": "Front-End Checklist: 385 quality-gated frontend best practice rules for automated code review",
-      "type": "remote"
+      "type": "http"
     },
     "supabase": {
       "url": "https://mcp.supabase.com/mcp?project_ref=mrwhtxbhrzyttlsyuofc&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching",
