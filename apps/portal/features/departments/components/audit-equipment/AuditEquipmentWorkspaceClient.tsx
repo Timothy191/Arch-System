@@ -34,6 +34,7 @@ import {
   recordEquipmentAudit,
 } from './actions';
 import { ScannerAuditModal } from './ScannerAuditModal';
+import { ScannerInventoryTables } from './ScannerInventoryTables';
 
 export type AuditEquipmentMode = 'scanner-audit' | 'tools-audit';
 
@@ -75,7 +76,10 @@ export function AuditEquipmentWorkspaceClient({
 
   const summary = useMemo(
     () => ({
-      totalAssets: initialSnapshot.assets.length,
+      totalAssets:
+        initialSnapshot.scannerInventory.length > 0
+          ? initialSnapshot.scannerInventory.length
+          : initialSnapshot.assets.length,
       passedAudits: auditHistory.filter((entry) => entry.condition === 'pass').length,
       attentionAudits: auditHistory.filter(
         (entry) => entry.condition === 'attention' || entry.condition === 'damaged'
@@ -474,6 +478,13 @@ export function AuditEquipmentWorkspaceClient({
           </div>
         )}
       </GlassCard>
+
+      {isScannerMode && initialSnapshot.scannerInventory.length > 0 && (
+        <ScannerInventoryTables
+          entries={initialSnapshot.scannerInventory}
+          searchQuery={searchQuery}
+        />
+      )}
 
       <GlassCard>
         <h2 className="mb-3 font-semibold text-[var(--text-heading)] text-base">

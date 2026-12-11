@@ -10,7 +10,7 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 'use server';
-/* cspell:ignore imei */
+/* cspell:ignore imei velily */
 
 import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createReadReplicaClient } from '@repo/supabase/read-replica';
@@ -63,10 +63,24 @@ export interface EquipmentAuditLogEntry {
   readonly auditedAt: string;
 }
 
+export interface ScannerInventoryEntry {
+  readonly id: string;
+  readonly equipCode: string;
+  readonly group: 'velily-security' | 'diesel-cards';
+  readonly rowNo: number;
+  readonly ipAddress: string;
+  readonly wifiMacAddress: string;
+  readonly serialNumber: string;
+  readonly location: string;
+  readonly status: string;
+  readonly additionalNumber: string;
+}
+
 export interface AuditEquipmentSnapshot {
   readonly category: AuditCategory;
   readonly syncedAt: string;
   readonly siteOptions: readonly string[];
+  readonly scannerInventory: readonly ScannerInventoryEntry[];
   readonly assets: readonly AuditEquipmentAsset[];
   readonly auditHistory: readonly EquipmentAuditLogEntry[];
   readonly summary: {
@@ -314,6 +328,32 @@ function unwrapSettledRows<T>(
   return (settled.value.data ?? []) as T[];
 }
 
+function parseScannerRegistryRows(rows: readonly AuditLogRow[]): ScannerInventoryEntry[] {
+  const seen = new Set<string>();
+  const parsed: ScannerInventoryEntry[] = [];
+  for (const row of rows) {
+    const d = row.new_data ?? {};
+    const equipCode = String(d.equipCode ?? '');
+    if (!equipCode || seen.has(equipCode)) continue;
+    seen.add(equipCode);
+    parsed.push({
+      id: row.id,
+      equipCode,
+      group: d.group === 'diesel-cards' ? 'diesel-cards' : 'velily-security',
+      rowNo: Number(d.rowNo ?? 0),
+      ipAddress: String(d.ipAddress ?? 'Not specified'),
+      wifiMacAddress: String(d.wifiMacAddress ?? 'Not specified'),
+      serialNumber: String(d.serialNumber ?? equipCode),
+      location: String(d.location ?? 'Not specified'),
+      status: String(d.status ?? 'Not specified'),
+      additionalNumber: String(d.additionalNumber ?? '—'),
+    });
+  }
+  return parsed.sort((a, b) =>
+    a.group === b.group ? a.rowNo - b.rowNo : a.group.localeCompare(b.group)
+  );
+}
+
 async function queryAuditEquipmentTables(
   db: Awaited<ReturnType<typeof createReadReplicaClient>>,
   category: AuditCategory,
@@ -341,6 +381,13 @@ async function queryAuditEquipmentTables(
       .order('created_at', { ascending: false })
       .limit(50),
     db.from('sites').select('name, site_code').order('name', { ascending: true }).limit(50),
+    category === 'scanner'
+      ? db
+          .from('audit_logs')
+          .select('id, record_id, new_data, created_at')
+          .eq('table_name', 'audit_equipment_scanner_registry')
+          .limit(100)
+      : Promise.resolve({ data: [] as AuditLogRow[], error: null }),
   ]);
 }
 
@@ -350,12 +397,13 @@ export async function getAuditEquipmentSnapshot(
   const syncedAt = new Date().toISOString();
   const auditTable = AUDIT_TABLE_BY_CATEGORY[category];
   let assets: AuditEquipmentAsset[] = [];
+  let scannerInventory: ScannerInventoryEntry[] = [];
   let auditHistory: EquipmentAuditLogEntry[] = [];
   const siteOptionsSet = new Set<string>(DEFAULT_SITE_OPTIONS);
 
   try {
     const db = await createReadReplicaClient([]);
-    const [equipmentSettled, accessLogsSettled, auditLogsSettled, sitesSettled] =
+    const [equipmentSettled, accessLogsSettled, auditLogsSettled, sitesSettled, registrySettled] =
       await queryAuditEquipmentTables(db, category, auditTable);
 
     for (const site of unwrapSettledRows<SiteRow>(sitesSettled)) {
@@ -375,6 +423,11 @@ export async function getAuditEquipmentSnapshot(
           ]
         : equipmentAssets;
 
+    scannerInventory =
+      category === 'scanner'
+        ? parseScannerRegistryRows(unwrapSettledRows<AuditLogRow>(registrySettled))
+        : [];
+
     auditHistory = unwrapSettledRows<AuditLogRow>(auditLogsSettled).map((row) =>
       parseAuditLogRow(row, category)
     );
@@ -386,10 +439,11 @@ export async function getAuditEquipmentSnapshot(
     category,
     syncedAt,
     siteOptions: Array.from(siteOptionsSet),
+    scannerInventory,
     assets,
     auditHistory,
     summary: {
-      totalAssets: assets.length,
+      totalAssets: scannerInventory.length > 0 ? scannerInventory.length : assets.length,
       passedAudits: auditHistory.filter((entry) => entry.condition === 'pass').length,
       attentionAudits: auditHistory.filter(
         (entry) => entry.condition === 'attention' || entry.condition === 'damaged'
@@ -465,7 +519,7 @@ export async function recordEquipmentAudit(
     .from('audit_logs')
     .insert({
       table_name: tableName,
-      action: 'INSERT',
+      action: 'insert',
       record_id: recordId,
       user_id: user.id,
       new_data: newData,

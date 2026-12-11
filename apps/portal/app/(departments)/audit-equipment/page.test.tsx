@@ -9,7 +9,7 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
-/* cspell:ignore imei */
+/* cspell:ignore imei velily maingate */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AuditEquipmentWorkspaceClient } from '~/features/departments/components/audit-equipment/AuditEquipmentWorkspaceClient';
 import {
@@ -44,6 +44,32 @@ const MOCK_SCANNER_SNAPSHOT: AuditEquipmentSnapshot = {
   category: 'scanner',
   syncedAt: '2026-12-11T08:00:00.000Z',
   siteOptions: ['Main Security Gate', 'Control Room', 'Pit North'],
+  scannerInventory: [
+    {
+      id: 'reg-1',
+      equipCode: 'ACS-01',
+      group: 'velily-security',
+      rowNo: 1,
+      ipAddress: 'fe80::6153:c71a:14:60a0 / 192.168.53',
+      wifiMacAddress: '6c:15:24:89:66:a2',
+      serialNumber: 'HC660DE250500543',
+      location: 'EXIT MAINGATE',
+      status: 'CONNECTED',
+      additionalNumber: '—',
+    },
+    {
+      id: 'reg-2',
+      equipCode: 'DSL-09',
+      group: 'diesel-cards',
+      rowNo: 9,
+      ipAddress: 'Not specified',
+      wifiMacAddress: 'Not specified',
+      serialNumber: 'HC660DE250500577',
+      location: 'MOTHERBOARD CRUSHED',
+      status: 'SCANNER BROKEN',
+      additionalNumber: '—',
+    },
+  ],
   assets: [
     {
       id: 'scanner-1',
@@ -73,6 +99,7 @@ const MOCK_TOOLS_SNAPSHOT: AuditEquipmentSnapshot = {
   category: 'tools',
   syncedAt: '2026-12-11T08:00:00.000Z',
   siteOptions: ['Workshop Bay 1'],
+  scannerInventory: [],
   assets: [
     {
       id: 'tool-1',
@@ -107,6 +134,14 @@ describe('AuditEquipmentWorkspaceClient', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Scanner Audit' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: '1. Access Control Scanners – Velily Security' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: '2. Diesel Scanners – Scanning Cards' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('HC660DE250500543')).toBeInTheDocument();
+    expect(screen.getByText('SCANNER BROKEN')).toBeInTheDocument();
     const auditBtn = screen.getByTestId('open-scanner-audit-btn');
     expect(auditBtn).toHaveTextContent('Audit Scanner');
 
