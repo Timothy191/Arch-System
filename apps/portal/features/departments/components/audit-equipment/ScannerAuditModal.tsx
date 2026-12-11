@@ -14,6 +14,7 @@
 import { cn } from '@repo/ui/lib/utils';
 import { Camera, Loader2, QrCode, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import {
   type AuditCondition,
@@ -225,9 +226,9 @@ export function ScannerAuditModal({
     });
   };
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleCancel();
       }}
@@ -539,4 +540,6 @@ export function ScannerAuditModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : null;
 }

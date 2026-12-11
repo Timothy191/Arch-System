@@ -146,7 +146,10 @@ describe('AuditEquipmentWorkspaceClient', () => {
     expect(auditBtn).toHaveTextContent('Audit Scanner');
 
     fireEvent.click(auditBtn);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    expect(dialog.parentElement).toHaveClass('z-[110]');
+    expect(dialog.parentElement?.parentElement).toBe(document.body);
     expect(screen.getByLabelText(/S\/N number/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/IMEI1/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/IMEI2/i)).toBeInTheDocument();
@@ -196,7 +199,7 @@ describe('AuditEquipmentWorkspaceClient', () => {
     }));
     global.fetch = mockFetch as unknown as typeof fetch;
 
-    const { container } = render(
+    render(
       <AuditEquipmentWorkspaceClient mode="scanner-audit" initialSnapshot={MOCK_SCANNER_SNAPSHOT} />
     );
 
@@ -211,7 +214,7 @@ describe('AuditEquipmentWorkspaceClient', () => {
       target: { value: 'Main Security Gate' },
     });
 
-    const fileInput = container.querySelector('#scanner-images') as HTMLInputElement;
+    const fileInput = document.querySelector('#scanner-images') as HTMLInputElement;
     const file = new File(['img-bytes'], 'scanner.jpg', { type: 'image/jpeg' });
     fireEvent.change(fileInput, { target: { files: [file] } });
 
