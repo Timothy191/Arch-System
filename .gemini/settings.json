@@ -50,7 +50,7 @@
     "supabase": {
       "url": "https://mcp.supabase.com/mcp?project_ref=mrwhtxbhrzyttlsyuofc&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching",
       "description": "Supabase Official Remote MCP Server: Database migrations, RLS, schema introspection, and Edge Functions",
-      "type": "remote",
+      "type": "http",
       "headers": {
         "Authorization": "Bearer ${SUPABASE_MCP_TOKEN}"
       }
@@ -58,7 +58,7 @@
     "vibemon": {
       "url": "https://vibemon.dev/api/mcp",
       "description": "VibeMon Remote MCP Server: Multi-agent session pulse, team TODOs, work links, and Work State v1 handoffs",
-      "type": "remote",
+      "type": "http",
       "headers": {
         "Authorization": "Bearer ${VIBEMON_API_KEY}"
       }
@@ -66,7 +66,7 @@
     "vercel": {
       "url": "https://mcp.vercel.com",
       "description": "Vercel Official Remote MCP Server: Deployment logs, build diagnostics, preview URLs, and project status",
-      "type": "remote",
+      "type": "http",
       "headers": {
         "Authorization": "Bearer ${VERCEL_TOKEN}"
       }
@@ -74,7 +74,7 @@
     "sentry": {
       "url": "https://mcp.sentry.dev/mcp",
       "description": "Sentry Official Remote MCP Server: Production/preview stack traces, issue grouping, and release regression triage",
-      "type": "remote",
+      "type": "http",
       "headers": {
         "Authorization": "Bearer ${SENTRY_AUTH_TOKEN}"
       }

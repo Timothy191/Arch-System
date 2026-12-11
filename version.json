@@ -1,9 +1,9 @@
 {
   "version": "1.6.2",
-  "gitCommit": "2e7a80d0",
-  "gitCommitFull": "2e7a80d0232f5baef39c13dee821eb298578da76",
-  "gitBranch": "chore/agent-finish-20261211042721",
-  "buildTimestamp": "2026-12-11T04:29:26.996Z",
+  "gitCommit": "caa3a8bb",
+  "gitCommitFull": "caa3a8bbcd2c90981639b7765853269ed2ffd5d7",
+  "gitBranch": "main",
+  "buildTimestamp": "2026-12-11T05:26:01.936Z",
   "releaseName": "Arch OS v1.6.2 // Industrial Command",
   "systemCodename": "Industrial Telemetry Bus"
 }
