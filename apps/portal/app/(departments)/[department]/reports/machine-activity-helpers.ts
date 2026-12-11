@@ -17,7 +17,9 @@ import {
   OVERVIEW_DELAY_BY_CATEGORY,
   OVERVIEW_DELAY_KEYS,
   type OverviewDelayHours,
+  type OverviewDelayKey,
 } from '@/lib/shift-sheet-buckets';
+import { type BreakdownHoursAllocation, createBreakdownHoursLookup } from './breakdown-allocation';
 import type { RawMachineOperationRow } from './reports-server-queries';
 import type {
   ArchivedMachineMonthSnapshot,
@@ -127,6 +129,38 @@ export function buildMonthCalendarDays(monthPrefix: string): MonthCalendarDay[] 
   });
 }
 
+type DelayEntry = NonNullable<RawMachineOperationRow['delay_entries']>[number];
+
+function firstRelated<T>(value: T | T[] | null | undefined): T | undefined {
+  return Array.isArray(value) ? value[0] : (value ?? undefined);
+}
+
+function pickText(fallback: string, ...values: Array<string | null | undefined>): string {
+  for (const value of values) {
+    if (value) return value;
+  }
+  return fallback;
+}
+
+function resolveDelayEntryBucket(entry: DelayEntry): OverviewDelayKey | undefined {
+  const categoryName = firstRelated(entry.delay_category)?.name ?? '';
+  return OVERVIEW_DELAY_BY_CATEGORY[categoryName.trim().toLowerCase()];
+}
+
+function resolveDelayEntryHours(entry: DelayEntry): number {
+  if (entry.is_manual_override && entry.manual_duration_hours != null) {
+    return Number(entry.manual_duration_hours);
+  }
+  return Number(entry.duration_hours ?? 0);
+}
+
+function applyDelayEntry(delays: OverviewDelayHours, entry: DelayEntry): void {
+  const bucket = resolveDelayEntryBucket(entry);
+  const hours = resolveDelayEntryHours(entry);
+  if (!bucket || !Number.isFinite(hours) || hours <= 0) return;
+  delays[bucket] = Number((delays[bucket] + hours).toFixed(DECIMAL_PLACES_TWO));
+}
+
 function parseOperationDelaysAndComment(opRow: RawMachineOperationRow): {
   delays: OverviewDelayHours;
   comment: string;
@@ -135,31 +169,90 @@ function parseOperationDelaysAndComment(opRow: RawMachineOperationRow): {
   let comment = '';
   for (const entry of opRow.delay_entries ?? []) {
     if (entry.deleted_at) continue;
-    const rawCat = Array.isArray(entry.delay_category)
-      ? entry.delay_category[0]?.name
-      : entry.delay_category?.name;
-    const catKey = (rawCat ?? '').trim().toLowerCase();
-    const mappedBucket = OVERVIEW_DELAY_BY_CATEGORY[catKey];
-    const effectiveHours =
-      entry.is_manual_override && entry.manual_duration_hours != null
-        ? Number(entry.manual_duration_hours)
-        : Number(entry.duration_hours ?? 0);
-    if (mappedBucket && Number.isFinite(effectiveHours) && effectiveHours > 0) {
-      delays[mappedBucket] = Number(
-        (delays[mappedBucket] + effectiveHours).toFixed(DECIMAL_PLACES_TWO)
-      );
-    }
-    if (!comment && entry.description && entry.description.trim().length > 0) {
-      comment = entry.description.trim();
+    applyDelayEntry(delays, entry);
+    const description = entry.description?.trim() ?? '';
+    if (!comment && description.length > 0) {
+      comment = description;
     }
   }
   return { delays, comment };
 }
 
+function resolveStartSmr(
+  opRow: RawMachineOperationRow,
+  fleetMach: FleetMachineItem | undefined
+): number {
+  return Number(opRow.start_smu ?? fleetMach?.baselineSmr ?? DEFAULT_BASELINE_SMR);
+}
+
+function resolveStopSmr(opRow: RawMachineOperationRow, startSmr: number): number {
+  const endSmr = opRow.end_smu;
+  return endSmr != null && Number(endSmr) >= startSmr ? Number(endSmr) : startSmr;
+}
+
+function applyBreakdownTicketFallback(params: {
+  delays: OverviewDelayHours;
+  machineId: string;
+  shiftDate: string;
+  shiftType: 'day' | 'night';
+  lookup: (machineId: string, date: string, shift: 'day' | 'night') => number;
+}): void {
+  if (params.delays.breakdown !== 0) return;
+  const ticketHours = params.lookup(params.machineId, params.shiftDate, params.shiftType);
+  if (ticketHours > 0) {
+    params.delays.breakdown = Number(ticketHours.toFixed(DECIMAL_PLACES_TWO));
+  }
+}
+
+function buildDailyOverviewRecord(params: {
+  opRow: RawMachineOperationRow;
+  shiftType: 'day' | 'night';
+  fleetMach: FleetMachineItem | undefined;
+  breakdownHoursLookup: (machineId: string, date: string, shift: 'day' | 'night') => number;
+}): MachineDailyOverviewRecord {
+  const { opRow, shiftType, fleetMach, breakdownHoursLookup } = params;
+  const machRel = firstRelated(opRow.machine);
+  const opRel = firstRelated(opRow.operator);
+  const siteRel = firstRelated(opRow.site);
+  const { delays, comment } = parseOperationDelaysAndComment(opRow);
+  applyBreakdownTicketFallback({
+    delays,
+    machineId: opRow.machine_id,
+    shiftDate: opRow.shift_date,
+    shiftType,
+    lookup: breakdownHoursLookup,
+  });
+  const startSmr = resolveStartSmr(opRow, fleetMach);
+  const stopSmr = resolveStopSmr(opRow, startSmr);
+  const dayNum = Number.parseInt(opRow.shift_date.slice(-DECIMAL_PLACES_TWO), 10) || 1;
+
+  return {
+    machineId: opRow.machine_id,
+    machineName: pickText('Machine', fleetMach?.name, machRel?.name),
+    machineType: pickText('Equipment', fleetMach?.machineType, machRel?.machine_type),
+    serialNumber: fleetMach?.serialNumber ?? machRel?.serial_number ?? null,
+    siteId: fleetMach?.siteId ?? null,
+    siteName: pickText('Brakfontein Pit', siteRel?.name, fleetMach?.siteName),
+    date: opRow.shift_date,
+    dayOfMonth: dayNum,
+    shiftType,
+    startSmr,
+    stopSmr,
+    operatorId: null,
+    operatorName: opRel?.full_name ?? opRow.operator_name ?? null,
+    delays,
+    comment: comment || DEFAULT_MONTHLY_ALLOWANCE_COMMENT,
+    endsOnBreakdown: delays.breakdown > 0,
+    hasExistingOperation: true,
+  };
+}
+
 export function mapOperationsToMachineDailyRecords(params: {
   operations: RawMachineOperationRow[];
   fleetMachines: FleetMachineItem[];
+  breakdownAllocations?: readonly BreakdownHoursAllocation[];
 }): MachineDailyOverviewRecord[] {
+  const breakdownHoursLookup = createBreakdownHoursLookup(params.breakdownAllocations);
   const machineById = new Map<string, FleetMachineItem>();
   for (const mach of params.fleetMachines) {
     machineById.set(mach.id, mach);
@@ -171,36 +264,15 @@ export function mapOperationsToMachineDailyRecords(params: {
     const shiftType: 'day' | 'night' = opRow.shift_type === 'night' ? 'night' : 'day';
     const recordKey = `${opRow.machine_id}|${opRow.shift_date}|${shiftType}`;
     if (recordsByKey.has(recordKey)) continue;
-
-    const machRel = Array.isArray(opRow.machine) ? opRow.machine[0] : opRow.machine;
-    const opRel = Array.isArray(opRow.operator) ? opRow.operator[0] : opRow.operator;
-    const siteRel = Array.isArray(opRow.site) ? opRow.site[0] : opRow.site;
-    const fleetMach = machineById.get(opRow.machine_id);
-    const { delays, comment } = parseOperationDelaysAndComment(opRow);
-    const startSmr = Number(opRow.start_smu ?? fleetMach?.baselineSmr ?? DEFAULT_BASELINE_SMR);
-    const stopSmr =
-      opRow.end_smu != null && Number(opRow.end_smu) >= startSmr ? Number(opRow.end_smu) : startSmr;
-    const dayNum = Number.parseInt(opRow.shift_date.slice(-DECIMAL_PLACES_TWO), 10) || 1;
-
-    recordsByKey.set(recordKey, {
-      machineId: opRow.machine_id,
-      machineName: fleetMach?.name ?? machRel?.name ?? 'Machine',
-      machineType: fleetMach?.machineType ?? machRel?.machine_type ?? 'Equipment',
-      serialNumber: fleetMach?.serialNumber ?? machRel?.serial_number ?? null,
-      siteId: fleetMach?.siteId ?? null,
-      siteName: siteRel?.name ?? fleetMach?.siteName ?? 'Brakfontein Pit',
-      date: opRow.shift_date,
-      dayOfMonth: dayNum,
-      shiftType,
-      startSmr,
-      stopSmr,
-      operatorId: null,
-      operatorName: opRel?.full_name ?? opRow.operator_name ?? null,
-      delays,
-      comment: comment || DEFAULT_MONTHLY_ALLOWANCE_COMMENT,
-      endsOnBreakdown: delays.breakdown > 0,
-      hasExistingOperation: true,
-    });
+    recordsByKey.set(
+      recordKey,
+      buildDailyOverviewRecord({
+        opRow,
+        shiftType,
+        fleetMach: machineById.get(opRow.machine_id),
+        breakdownHoursLookup,
+      })
+    );
   }
 
   return Array.from(recordsByKey.values());
@@ -211,8 +283,10 @@ export function buildMachineMonth30DayRows(params: {
   monthPrefix: string;
   shiftType: 'day' | 'night';
   records: readonly MachineDailyOverviewRecord[];
+  breakdownAllocations?: readonly BreakdownHoursAllocation[];
 }): MachineDailyOverviewRecord[] {
   const { machine, monthPrefix, shiftType, records } = params;
+  const breakdownHoursLookup = createBreakdownHoursLookup(params.breakdownAllocations);
   const calendarDays = buildMonthCalendarDays(monthPrefix);
   const existingByDate = new Map<string, MachineDailyOverviewRecord>();
 
@@ -248,6 +322,12 @@ export function buildMachineMonth30DayRows(params: {
       };
     }
 
+    const ticketHours = breakdownHoursLookup(machine.id, dayEntry.date, shiftType);
+    const delays = ticketHours > 0 ? createZeroOverviewDelays() : createStandardOverviewDelays();
+    if (ticketHours > 0) {
+      delays.breakdown = ticketHours;
+    }
+
     return {
       machineId: machine.id,
       machineName: machine.name,
@@ -262,9 +342,12 @@ export function buildMachineMonth30DayRows(params: {
       stopSmr: runningSmr,
       operatorId: null,
       operatorName: null,
-      delays: createStandardOverviewDelays(),
-      comment: DEFAULT_MONTHLY_ALLOWANCE_COMMENT,
-      endsOnBreakdown: false,
+      delays,
+      comment:
+        ticketHours > 0
+          ? `Breakdown ticket logged (${ticketHours.toFixed(DECIMAL_PLACES_ONE)}h)`
+          : DEFAULT_MONTHLY_ALLOWANCE_COMMENT,
+      endsOnBreakdown: ticketHours > 0,
       hasExistingOperation: false,
     };
   });
@@ -351,6 +434,7 @@ export function computeFleetMonthlySummaryRows(params: {
   monthPrefix: string;
   shiftType: 'day' | 'night';
   records: readonly MachineDailyOverviewRecord[];
+  breakdownAllocations?: readonly BreakdownHoursAllocation[];
 }): MachineMonthlySummaryRow[] {
   const { fleetMachines, monthPrefix, shiftType, records } = params;
 
@@ -374,6 +458,7 @@ export function computeFleetMonthlySummaryRows(params: {
       monthPrefix,
       shiftType,
       records: machineRecords,
+      breakdownAllocations: params.breakdownAllocations,
     });
     return computeSingleMachineMonthlySummary({
       machine,
@@ -389,6 +474,7 @@ export function buildArchivedMonthSnapshot(params: {
   shiftType: 'day' | 'night';
   records: readonly MachineDailyOverviewRecord[];
   isSealed: boolean;
+  breakdownAllocations?: readonly BreakdownHoursAllocation[];
 }): ArchivedMachineMonthSnapshot {
   const { monthPrefix, fleetMachines, shiftType, records, isSealed } = params;
   const summaries = computeFleetMonthlySummaryRows({
@@ -396,6 +482,7 @@ export function buildArchivedMonthSnapshot(params: {
     monthPrefix,
     shiftType,
     records,
+    breakdownAllocations: params.breakdownAllocations,
   });
 
   const monthRecords = records.filter((rec) => rec.date.startsWith(monthPrefix));
@@ -427,31 +514,44 @@ export function buildArchivedMonthSnapshot(params: {
   };
 }
 
+function parseStoredSnapshots(rawJson: string | null): ArchivedMachineMonthSnapshot[] | null {
+  if (!rawJson) return null;
+  try {
+    const parsed = JSON.parse(rawJson);
+    return Array.isArray(parsed) ? (parsed as ArchivedMachineMonthSnapshot[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function mergeSnapshotsByMonth(
+  initialSnapshots: readonly ArchivedMachineMonthSnapshot[],
+  storedSnapshots: readonly ArchivedMachineMonthSnapshot[]
+): ArchivedMachineMonthSnapshot[] {
+  const mergedByMonth = new Map<string, ArchivedMachineMonthSnapshot>();
+  for (const snap of initialSnapshots) {
+    mergedByMonth.set(snap.month, snap);
+  }
+  for (const storedSnap of storedSnapshots) {
+    if (storedSnap && typeof storedSnap.month === 'string') {
+      mergedByMonth.set(storedSnap.month, storedSnap);
+    }
+  }
+  return Array.from(mergedByMonth.values()).sort((a, b) => b.month.localeCompare(a.month));
+}
+
 export function loadStoredMachineMonthArchives(
   initialSnapshots: readonly ArchivedMachineMonthSnapshot[]
 ): ArchivedMachineMonthSnapshot[] {
   if (typeof window === 'undefined') {
     return [...initialSnapshots];
   }
-  try {
-    const rawJson = window.localStorage.getItem(MACHINE_ACTIVITY_ARCHIVE_STORAGE_KEY);
-    if (!rawJson) return [...initialSnapshots];
-    const parsed = JSON.parse(rawJson) as ArchivedMachineMonthSnapshot[];
-    if (!Array.isArray(parsed)) return [...initialSnapshots];
-
-    const mergedByMonth = new Map<string, ArchivedMachineMonthSnapshot>();
-    for (const snap of initialSnapshots) {
-      mergedByMonth.set(snap.month, snap);
-    }
-    for (const storedSnap of parsed) {
-      if (storedSnap && typeof storedSnap.month === 'string') {
-        mergedByMonth.set(storedSnap.month, storedSnap);
-      }
-    }
-    return Array.from(mergedByMonth.values()).sort((a, b) => b.month.localeCompare(a.month));
-  } catch {
-    return [...initialSnapshots];
-  }
+  const storedSnapshots = parseStoredSnapshots(
+    window.localStorage.getItem(MACHINE_ACTIVITY_ARCHIVE_STORAGE_KEY)
+  );
+  return storedSnapshots
+    ? mergeSnapshotsByMonth(initialSnapshots, storedSnapshots)
+    : [...initialSnapshots];
 }
 
 export function saveStoredMachineMonthArchives(
@@ -465,19 +565,76 @@ export function saveStoredMachineMonthArchives(
   }
 }
 
+export type FallbackOperationLog = {
+  machineName: string;
+  machineType: string;
+  siteName: string;
+  startSmu: number | null;
+  endSmu: number | null;
+  date: string;
+  shift: 'day' | 'night';
+  operatorName: string;
+  delayMinutes: number;
+};
+
+function fallbackMachineSlugId(machineName: string): string {
+  return `mach-${machineName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+}
+
+function ensureFallbackMachine(
+  byName: Map<string, FleetMachineItem>,
+  logEntry: FallbackOperationLog
+): string {
+  const slugId = fallbackMachineSlugId(logEntry.machineName);
+  if (!byName.has(slugId)) {
+    byName.set(slugId, {
+      id: slugId,
+      name: logEntry.machineName,
+      machineType: logEntry.machineType || 'Equipment',
+      serialNumber: null,
+      siteId: null,
+      siteName: logEntry.siteName || 'Brakfontein Pit',
+      baselineSmr: logEntry.startSmu ?? DEFAULT_BASELINE_SMR,
+    });
+  }
+  return slugId;
+}
+
+function buildFallbackRecord(
+  logEntry: FallbackOperationLog,
+  machineId: string
+): MachineDailyOverviewRecord {
+  const delays = createStandardOverviewDelays();
+  if (logEntry.delayMinutes > 0) {
+    delays.other = Number((logEntry.delayMinutes / MINUTES_PER_HOUR).toFixed(DECIMAL_PLACES_TWO));
+  }
+  const startSmr = logEntry.startSmu ?? DEFAULT_BASELINE_SMR;
+  const stopSmr = logEntry.endSmu ?? startSmr;
+  const dayNum = Number.parseInt(logEntry.date.slice(-DECIMAL_PLACES_TWO), 10) || 1;
+  return {
+    machineId,
+    machineName: logEntry.machineName,
+    machineType: logEntry.machineType || 'Equipment',
+    serialNumber: null,
+    siteId: null,
+    siteName: logEntry.siteName || 'Brakfontein Pit',
+    date: logEntry.date,
+    dayOfMonth: dayNum,
+    shiftType: logEntry.shift,
+    startSmr,
+    stopSmr,
+    operatorId: null,
+    operatorName: logEntry.operatorName || null,
+    delays,
+    comment: DEFAULT_MONTHLY_ALLOWANCE_COMMENT,
+    endsOnBreakdown: false,
+    hasExistingOperation: true,
+  };
+}
+
 export function deriveFallbackFleetMachinesFromLogs(params: {
   fleetMachines: readonly FleetMachineItem[];
-  machineOperationLogs: ReadonlyArray<{
-    machineName: string;
-    machineType: string;
-    siteName: string;
-    startSmu: number | null;
-    endSmu: number | null;
-    date: string;
-    shift: 'day' | 'night';
-    operatorName: string;
-    delayMinutes: number;
-  }>;
+  machineOperationLogs: ReadonlyArray<FallbackOperationLog>;
 }): {
   machines: FleetMachineItem[];
   records: MachineDailyOverviewRecord[];
@@ -492,44 +649,8 @@ export function deriveFallbackFleetMachinesFromLogs(params: {
   const synthesizedRecords: MachineDailyOverviewRecord[] = [];
 
   for (const logEntry of params.machineOperationLogs) {
-    const slugId = `mach-${logEntry.machineName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-    if (!byName.has(slugId)) {
-      byName.set(slugId, {
-        id: slugId,
-        name: logEntry.machineName,
-        machineType: logEntry.machineType || 'Equipment',
-        serialNumber: null,
-        siteId: null,
-        siteName: logEntry.siteName || 'Brakfontein Pit',
-        baselineSmr: logEntry.startSmu ?? DEFAULT_BASELINE_SMR,
-      });
-    }
-    const delays = createStandardOverviewDelays();
-    if (logEntry.delayMinutes > 0) {
-      delays.other = Number((logEntry.delayMinutes / MINUTES_PER_HOUR).toFixed(DECIMAL_PLACES_TWO));
-    }
-    const startSmr = logEntry.startSmu ?? DEFAULT_BASELINE_SMR;
-    const stopSmr = logEntry.endSmu ?? startSmr;
-    const dayNum = Number.parseInt(logEntry.date.slice(-DECIMAL_PLACES_TWO), 10) || 1;
-    synthesizedRecords.push({
-      machineId: slugId,
-      machineName: logEntry.machineName,
-      machineType: logEntry.machineType || 'Equipment',
-      serialNumber: null,
-      siteId: null,
-      siteName: logEntry.siteName || 'Brakfontein Pit',
-      date: logEntry.date,
-      dayOfMonth: dayNum,
-      shiftType: logEntry.shift,
-      startSmr,
-      stopSmr,
-      operatorId: null,
-      operatorName: logEntry.operatorName || null,
-      delays,
-      comment: DEFAULT_MONTHLY_ALLOWANCE_COMMENT,
-      endsOnBreakdown: false,
-      hasExistingOperation: true,
-    });
+    const machineId = ensureFallbackMachine(byName, logEntry);
+    synthesizedRecords.push(buildFallbackRecord(logEntry, machineId));
   }
 
   return {

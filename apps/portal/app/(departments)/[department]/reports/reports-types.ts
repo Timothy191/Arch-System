@@ -10,6 +10,7 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 import type { OverviewDelayHours } from '@/lib/shift-sheet-buckets';
+import type { BreakdownHoursAllocation } from './breakdown-allocation';
 
 export interface MachineOperationLogItem {
   id: string;
@@ -206,6 +207,7 @@ export interface ReportsDashboardClientProps {
   fleetMachines?: FleetMachineItem[];
   fleetOperators?: FleetOperatorItem[];
   machineDailyRecords?: MachineDailyOverviewRecord[];
+  breakdownAllocations?: BreakdownHoursAllocation[];
 }
 
 export interface ReportsKpiStats {

@@ -10,6 +10,11 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 import type { ShiftCompleteness } from '@/lib/shift-completeness';
+import {
+  type BreakdownAllocationCell,
+  buildBreakdownAllocationIndex,
+  consumeBreakdownMinutes,
+} from './breakdown-allocation';
 import type {
   RawBreakdownRow,
   RawDailyLogRow,
@@ -102,7 +107,7 @@ interface ShiftReportContext {
   loadBcmMap: Map<string, number>;
   assignmentBcmMap: Map<string, number>;
   dozerRollMap: Map<string, DozerRollAccum>;
-  breakdownMinutesByMachineDate: Map<string, number>;
+  breakdownAllocationIndex: Map<string, BreakdownAllocationCell[]>;
 }
 
 interface EngineeringAndExportPayloadsParams {
@@ -414,7 +419,10 @@ function buildShiftReportPhase1(params: ShiftAndMachineReportsParams): ShiftRepo
   });
   collectAssignmentBcm(params.excavatorAssignments, hourlyLoadShiftKeys, rowMap, assignmentBcmMap);
   collectDozerRolls(params.dozerRolls, rowMap, dozerRollMap);
-  const breakdownMinutesByMachineDate = collectBreakdownMinutes(params.breakdowns);
+  const breakdownAllocationIndex = buildBreakdownAllocationIndex(params.breakdowns, (bd) => [
+    bd.machine_name,
+    bd.fleet_id,
+  ]);
 
   return {
     operations: params.operations,
@@ -432,7 +440,7 @@ function buildShiftReportPhase1(params: ShiftAndMachineReportsParams): ShiftRepo
     loadBcmMap,
     assignmentBcmMap,
     dozerRollMap,
-    breakdownMinutesByMachineDate,
+    breakdownAllocationIndex,
   };
 }
 
@@ -761,23 +769,6 @@ function processSingleDozerRoll(
   });
 }
 
-function collectBreakdownMinutes(breakdowns: RawBreakdownRow[]): Map<string, number> {
-  const map = new Map<string, number>();
-  for (const bd of breakdowns) {
-    const mins = numOr(bd.duration_minutes);
-    if (mins <= 0) continue;
-    if (bd.machine_name) {
-      const k = `${bd.machine_name.toLowerCase()}|${bd.date_in}`;
-      map.set(k, (map.get(k) ?? 0) + mins);
-    }
-    if (bd.fleet_id) {
-      const k = `${bd.fleet_id.toLowerCase()}|${bd.date_in}`;
-      map.set(k, (map.get(k) ?? 0) + mins);
-    }
-  }
-  return map;
-}
-
 function buildShiftReportPhase2(ctx: ShiftReportContext): ShiftAndMachineReportsResult {
   const machineOperationLogs: MachineOperationLogItem[] = [];
   const seenMachineShiftKeys = new Set<string>();
@@ -835,24 +826,12 @@ function getDelayEntryMinutes(
   return mins > 0 ? mins : 0;
 }
 
-function lookupBreakdownFallback(
-  machineNameStr: string,
-  serialNumber: string | null | undefined,
-  shiftDate: string,
-  breakdownMinutesByMachineDate: Map<string, number>
-): number {
-  const byName = breakdownMinutesByMachineDate.get(`${machineNameStr.toLowerCase()}|${shiftDate}`);
-  if (byName && byName > 0) return byName;
-  if (!serialNumber) return 0;
-  const bySerial = breakdownMinutesByMachineDate.get(`${serialNumber.toLowerCase()}|${shiftDate}`);
-  return bySerial && bySerial > 0 ? bySerial : 0;
-}
-
 function computeOperationDelays(
   op: RawMachineOperationRow,
   machineNameStr: string,
   serialNumber: string | null | undefined,
-  breakdownMinutesByMachineDate: Map<string, number>
+  shift: 'day' | 'night',
+  breakdownAllocationIndex: Map<string, BreakdownAllocationCell[]>
 ): OperationDelayTotals {
   const totals: Record<DelayBucket, number> = {
     production: 0,
@@ -868,11 +847,11 @@ function computeOperationDelays(
     totals[classifyDelayBucket(catName, desc)] += mins;
   }
   if (totals.engineering === 0) {
-    totals.engineering += lookupBreakdownFallback(
-      machineNameStr,
-      serialNumber,
+    totals.engineering += consumeBreakdownMinutes(
+      breakdownAllocationIndex,
+      [machineNameStr, serialNumber],
       op.shift_date,
-      breakdownMinutesByMachineDate
+      shift
     );
   }
   const delayMin = totals.production + totals.engineering + totals.natural + totals.nonSite;
@@ -1034,7 +1013,8 @@ function processOperationRow(
     op,
     meta.machineNameStr,
     meta.serialNumber,
-    ctx.breakdownMinutesByMachineDate
+    meta.shift,
+    ctx.breakdownAllocationIndex
   );
   const row = getOrCreateShiftRow(ctx.rowMap, meta.siteName, op.shift_date, meta.shift);
   row.hours += hours;

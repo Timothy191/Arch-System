@@ -17,6 +17,7 @@ import { getProductionPerformanceData } from '~/features/departments/components/
 import { ProductionReportsWorkspace } from '~/features/departments/components/production/ProductionReportsWorkspace';
 import type { ProductionReportTab } from '~/features/departments/components/production/production-types';
 import { getDepartmentContext } from '~/lib/dept-context';
+import { buildBreakdownHoursAllocations } from './breakdown-allocation';
 import { mapOperationsToMachineDailyRecords } from './machine-activity-helpers';
 import { ReportsDashboardClient } from './ReportsDashboardClient';
 import {
@@ -159,9 +160,15 @@ export default async function ReportsPage({
       employeeCode: op.employee_code || '',
     }));
 
+  const breakdownAllocations = buildBreakdownHoursAllocations({
+    breakdowns,
+    machines: fleetMachines,
+  });
+
   const machineDailyRecords = mapOperationsToMachineDailyRecords({
     operations,
     fleetMachines,
+    breakdownAllocations,
   });
 
   const { shiftRows, machineOperationLogs } = buildShiftAndMachineReports({
@@ -222,6 +229,7 @@ export default async function ReportsPage({
       fleetMachines={fleetMachines}
       fleetOperators={fleetOperators}
       machineDailyRecords={machineDailyRecords}
+      breakdownAllocations={breakdownAllocations}
     />
   );
 }

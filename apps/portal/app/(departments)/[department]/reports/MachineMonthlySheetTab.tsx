@@ -36,6 +36,7 @@ import {
   validateOverviewRowDelaysAndComment,
   validateSmrOdometerEntry,
 } from '@/lib/shift-sheet-buckets';
+import type { BreakdownHoursAllocation } from './breakdown-allocation';
 import { Machine30DaySheetRow } from './Machine30DaySheetRow';
 import {
   buildMachineMonth30DayRows,
@@ -99,6 +100,15 @@ export interface MachineMonthlySheetTabProps {
   isMonthSealed: boolean;
   onArchiveAndSealMonth: () => void;
   onOpenMonthlySummary: () => void;
+  breakdownAllocations?: readonly BreakdownHoursAllocation[];
+}
+
+function isReportableDelayValue(
+  col: (typeof OVERVIEW_DELAY_COLUMNS)[number],
+  loggedValue: number
+): boolean {
+  if (!col.isStandardAllowance) return loggedValue > 0;
+  return Math.abs(loggedValue - col.standardDefault) > ALLOWANCE_TOLERANCE_HOURS;
 }
 
 function doesRowHaveUnderlyingIssue(
@@ -108,19 +118,9 @@ function doesRowHaveUnderlyingIssue(
   if (dayIssues.length > 0 || dayRow.delays.breakdown > 0 || dayRow.endsOnBreakdown) {
     return true;
   }
-  for (const col of OVERVIEW_DELAY_COLUMNS) {
-    const loggedVal = dayRow.delays[col.key] ?? 0;
-    if (!col.isStandardAllowance && loggedVal > 0) {
-      return true;
-    }
-    if (
-      col.isStandardAllowance &&
-      Math.abs(loggedVal - col.standardDefault) > ALLOWANCE_TOLERANCE_HOURS
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return OVERVIEW_DELAY_COLUMNS.some((col) =>
+    isReportableDelayValue(col, dayRow.delays[col.key] ?? 0)
+  );
 }
 
 export function MachineMonthlySheetTab({
@@ -139,6 +139,7 @@ export function MachineMonthlySheetTab({
   isMonthSealed,
   onArchiveAndSealMonth,
   onOpenMonthlySummary,
+  breakdownAllocations,
 }: MachineMonthlySheetTabProps) {
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [machineSearch, setMachineSearch] = useState<string>('');
@@ -187,8 +188,9 @@ export function MachineMonthlySheetTab({
       monthPrefix: selectedMonth,
       shiftType,
       records,
+      breakdownAllocations,
     });
-  }, [activeMachine, selectedMonth, shiftType, records]);
+  }, [activeMachine, selectedMonth, shiftType, records, breakdownAllocations]);
 
   const machineIssuesByDate = useMemo(() => {
     const byDate = new Map<string, EngineeringLogItem[]>();

@@ -16,6 +16,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, useTransition }
 import { toast } from 'sonner';
 import { ExportButton } from '@/features/analytics/components/ExportButton';
 import { saveMonthlyMachineSnapshotAction } from './actions';
+import type { BreakdownHoursAllocation } from './breakdown-allocation';
 import { CopyReportButton } from './CopyReportButton';
 import {
   buildArchivedMonthSnapshot,
@@ -93,6 +94,7 @@ const EMPTY_QUERY_WARNINGS: string[] = [];
 const EMPTY_FLEET_MACHINES: FleetMachineItem[] = [];
 const EMPTY_FLEET_OPERATORS: FleetOperatorItem[] = [];
 const EMPTY_MACHINE_DAILY_RECORDS: MachineDailyOverviewRecord[] = [];
+const EMPTY_BREAKDOWN_ALLOCATIONS: BreakdownHoursAllocation[] = [];
 
 export function ReportsDashboardClient({
   departmentId,
@@ -116,6 +118,7 @@ export function ReportsDashboardClient({
   fleetMachines = EMPTY_FLEET_MACHINES,
   fleetOperators = EMPTY_FLEET_OPERATORS,
   machineDailyRecords = EMPTY_MACHINE_DAILY_RECORDS,
+  breakdownAllocations = EMPTY_BREAKDOWN_ALLOCATIONS,
 }: ReportsDashboardClientProps) {
   const [activeTab, setActiveTab] = useState<ReportSubtab>(initialTab);
   const [shiftView, setShiftView] = useState<'overview' | 'activity'>('overview');
@@ -174,6 +177,7 @@ export function ReportsDashboardClient({
           shiftType: machineShiftType,
           records: liveMachineRecords,
           isSealed: monthStr < currentMonthPrefix,
+          breakdownAllocations,
         })
       );
   }, [
@@ -183,6 +187,7 @@ export function ReportsDashboardClient({
     effectiveMachines,
     machineShiftType,
     liveMachineRecords,
+    breakdownAllocations,
   ]);
 
   const [archivedSnapshots, setArchivedSnapshots] =
@@ -245,6 +250,7 @@ export function ReportsDashboardClient({
       shiftType: machineShiftType,
       records: liveMachineRecords,
       isSealed: true,
+      breakdownAllocations,
     });
     const nextSnapshots = [
       sealedSnapshot,
@@ -289,8 +295,16 @@ export function ReportsDashboardClient({
       monthPrefix: selectedMonth,
       shiftType: machineShiftType,
       records: liveMachineRecords,
+      breakdownAllocations,
     });
-  }, [isMonthRelatedTab, effectiveMachines, selectedMonth, machineShiftType, liveMachineRecords]);
+  }, [
+    isMonthRelatedTab,
+    effectiveMachines,
+    selectedMonth,
+    machineShiftType,
+    liveMachineRecords,
+    breakdownAllocations,
+  ]);
 
   const handleSelectTab = (nextTab: ReportSubtab) => {
     startTabTransition(() => {
@@ -477,6 +491,7 @@ export function ReportsDashboardClient({
           onArchiveAndSealMonth={handleArchiveAndSealMonth}
           onOpenMonthlySummary={() => handleSelectTab('monthly-summary')}
           engineeringLogs={engineeringLogs}
+          breakdownAllocations={breakdownAllocations}
         />
       )}
 

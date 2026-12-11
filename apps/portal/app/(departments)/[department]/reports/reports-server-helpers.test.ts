@@ -342,4 +342,138 @@ describe('reports-server-helpers', () => {
     expect(result.shiftRows[0]?.loads).toBe(20);
     expect(result.shiftRows[0]?.dozerRolloverBcm).toBe(1500);
   });
+
+  it('applies each breakdown ticket once to the shift containing time_in', () => {
+    const machine = {
+      name: 'ADT-79',
+      machine_type: 'ADT',
+      bin_factor: null,
+      serial_number: 'SN-79',
+      sites: { name: 'Brakfontein Pit' },
+    };
+    const result = buildShiftAndMachineReports({
+      operations: [
+        {
+          id: 'op-day',
+          machine_id: 'm-1',
+          shift_date: '2026-12-02',
+          shift_type: 'day',
+          start_smu: 1000,
+          end_smu: 1006,
+          hours_worked: 6,
+          machine,
+          delay_entries: [],
+        },
+        {
+          id: 'op-night',
+          machine_id: 'm-1',
+          shift_date: '2026-12-02',
+          shift_type: 'night',
+          start_smu: 1006,
+          end_smu: 1012,
+          hours_worked: 6,
+          machine,
+          delay_entries: [],
+        },
+      ],
+      loads: [],
+      delays: [],
+      excavatorAssignments: [],
+      dozerRolls: [],
+      breakdowns: [
+        {
+          id: 'bd-day',
+          fleet_id: 'ADT-79',
+          machine_name: 'ADT-79',
+          machine_type: 'ADT',
+          reason: 'Hydraulic leak',
+          repair_notes: null,
+          date_in: '2026-12-02',
+          time_in: '09:00',
+          date_out: null,
+          duration_minutes: 720,
+          status: 'active',
+        },
+        {
+          id: 'bd-night',
+          fleet_id: 'ADT-79',
+          machine_name: 'ADT-79',
+          machine_type: 'ADT',
+          reason: 'Sensor fault',
+          repair_notes: null,
+          date_in: '2026-12-02',
+          time_in: '20:00',
+          date_out: null,
+          duration_minutes: 480,
+          status: 'active',
+        },
+      ],
+      dailyLogs: [],
+      isControlRoom: false,
+      deptId: 'dept-prod',
+      machineHoursByLog: new Map(),
+      fuelLogsByLog: new Map(),
+      productionByLog: new Map(),
+    });
+
+    const day = result.machineOperationLogs.find((log) => log.shift === 'day');
+    const night = result.machineOperationLogs.find((log) => log.shift === 'night');
+    expect(day?.engineeringDelayMinutes).toBe(720);
+    expect(night?.engineeringDelayMinutes).toBe(480);
+    expect((day?.engineeringDelayMinutes ?? 0) + (night?.engineeringDelayMinutes ?? 0)).toBe(1200);
+  });
+
+  it('prefers recorded engineering delays over the ticket fallback', () => {
+    const machine = {
+      name: 'ADT-79',
+      machine_type: 'ADT',
+      bin_factor: null,
+      serial_number: 'SN-79',
+      sites: { name: 'Brakfontein Pit' },
+    };
+    const result = buildShiftAndMachineReports({
+      operations: [
+        {
+          id: 'op-day',
+          machine_id: 'm-1',
+          shift_date: '2026-12-02',
+          shift_type: 'day',
+          start_smu: 1000,
+          end_smu: 1006,
+          hours_worked: 6,
+          machine,
+          delay_entries: [
+            { duration_hours: 1, deleted_at: null, delay_category: { name: 'Maintenance' } },
+          ],
+        },
+      ],
+      loads: [],
+      delays: [],
+      excavatorAssignments: [],
+      dozerRolls: [],
+      breakdowns: [
+        {
+          id: 'bd-day',
+          fleet_id: 'ADT-79',
+          machine_name: 'ADT-79',
+          machine_type: 'ADT',
+          reason: 'Hydraulic leak',
+          repair_notes: null,
+          date_in: '2026-12-02',
+          time_in: '09:00',
+          date_out: null,
+          duration_minutes: 720,
+          status: 'active',
+        },
+      ],
+      dailyLogs: [],
+      isControlRoom: false,
+      deptId: 'dept-prod',
+      machineHoursByLog: new Map(),
+      fuelLogsByLog: new Map(),
+      productionByLog: new Map(),
+    });
+
+    expect(result.machineOperationLogs[0]?.engineeringDelayMinutes).toBe(60);
+  });
 });
