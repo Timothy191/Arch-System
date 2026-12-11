@@ -444,3 +444,5 @@ export function groupSitesForFilter(
     ),
   })).filter((group) => group.sites.length > 0);
 }
+
+export const MIN_SMR_DELTA_HOURS = 1;
