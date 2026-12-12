@@ -30,14 +30,14 @@ import { toast } from 'sonner';
 import { createDailyLog } from '@/app/(departments)/[department]/daily-log/actions';
 import type { ProductionMonthReportData } from './actions';
 import { getProductionDepartmentData, upsertMonthlyProductionTarget } from './actions';
+import { ProductionMonthDropdown } from './ProductionMonthDropdown';
+import { ProductionMonthlyTrendChart } from './ProductionMonthlyTrendChart';
 
 interface ProductionCommandCenterClientProps {
   initialData: ProductionMonthReportData;
   deptId: string;
 }
 
-const SOURCE_TILE_CLASS =
-  'rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3';
 const ACTION_PILL_LINK_CLASS =
   'rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1.5 font-medium text-[var(--text-heading)] text-xs transition-all hover:border-[var(--accent-blue)]';
 const TH_RIGHT_CLASS = 'px-3 py-2.5 text-right';
@@ -245,19 +245,12 @@ export function ProductionCommandCenterClient({
               </Button>
             )}
 
-            <select
-              aria-label="Select production report month"
-              value={selectedMonth}
-              onChange={(e) => handleMonthChange(e.target.value)}
+            <ProductionMonthDropdown
+              options={report.availableMonths}
+              selectedMonth={selectedMonth}
+              onSelectMonth={handleMonthChange}
               disabled={isPending}
-              className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-1.5 font-medium text-[var(--text-heading)] text-xs"
-            >
-              {report.availableMonths.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+            />
 
             <Button
               type="button"
@@ -718,48 +711,7 @@ export function ProductionCommandCenterClient({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
-            <div className={SOURCE_TILE_CLASS}>
-              <p className="font-mono text-[10px] text-[var(--text-muted)] uppercase">
-                1. Haul Truck Pit BCM
-              </p>
-              <p className="mt-0.5 font-bold font-mono text-[var(--text-heading)] text-sm">
-                {totals.haulTruckBcm.toLocaleString('en-US')} BCM
-              </p>
-              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                {totals.haulTruckLoads.toLocaleString('en-US')} loads moved
-              </p>
-            </div>
-            <div className={SOURCE_TILE_CLASS}>
-              <p className="font-mono text-[10px] text-[var(--text-muted)] uppercase">
-                2. Excavator Pit BCM
-              </p>
-              <p className="mt-0.5 font-bold font-mono text-[var(--text-heading)] text-sm">
-                {totals.excavatorBcm.toLocaleString('en-US')} BCM
-              </p>
-              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">Direct bench excavation</p>
-            </div>
-            <div className={SOURCE_TILE_CLASS}>
-              <p className="font-mono text-[10px] text-[var(--text-muted)] uppercase">
-                3. Dozer Rollover Pit BCM
-              </p>
-              <p className="mt-0.5 font-bold font-mono text-[var(--text-heading)] text-sm">
-                {totals.dozerPushBcm.toLocaleString('en-US')} BCM
-              </p>
-              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                Overburden push rollover
-              </p>
-            </div>
-            <div className={SOURCE_TILE_CLASS}>
-              <p className="font-mono text-[10px] text-[var(--text-muted)] uppercase">
-                4. Fleet SMR Ops
-              </p>
-              <p className="mt-0.5 font-bold font-mono text-[var(--text-heading)] text-sm">
-                {totals.fleetOperatingHours.toLocaleString('en-US')} hrs
-              </p>
-              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">Verified machine hours</p>
-            </div>
-          </div>
+          <ProductionMonthlyTrendChart report={report} />
 
           <div className="flex flex-wrap items-center gap-2 border-[var(--border-subtle)] border-t pt-3">
             <Link
