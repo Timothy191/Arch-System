@@ -4,6 +4,12 @@ This file provides guidance to the AI agent when working with code in this repos
 
 Arch-System (Plantcor / Arch OS) is a production industrial mining portal: multi-department dashboards, live SCADA telemetry, shift closeout, and audit-logged RBAC. Next.js 16 App Router + React 19 monorepo, Turborepo, cloud Supabase (Postgres 17), Redis (local TCP in dev, Upstash REST in production), deployed to the Vercel project `arch-system`.
 
+## Structure
+
+- `apps/portal`: Next.js 16 App Router; `proxy.ts` delegates to `server/proxy.ts` (replaces `middleware.ts`); path aliases `@/*` and `~/*` resolve to `apps/portal/*`.
+- `libs/`: feature slices `libs/features/{auth,departments,hub}` and shared code `libs/shared/{data-access,hooks,utils}`.
+- `packages/`: `contract`, `database`, `supabase`, `theme`, `ui`, `redis`, `rate-limiter`, `logger`, `errors`, `eval`, `agents`, `code-intelligence`, `intelligence`, `utils`, `typescript-config`.
+
 ## Toolchain
 
 - Node 24 and pnpm 9.15.9 only (`mise.toml`, `.node-version`, `packageManager`, `engine-strict=true`). Run every command from this repo root.
@@ -14,20 +20,23 @@ Arch-System (Plantcor / Arch OS) is a production industrial mining portal: multi
 
 `type-check`, `lint`, `test`, and `build` work as expected. These do not:
 
-| Command                                          | Purpose                                                                                                                                              |
-| :----------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm agent:start` / `pnpm agent:finish`         | Branch off `main` and open the `[ ]` checklist, then verify + commit + `--ff-only` merge. See `.agents/rules/universal-agent-workflow.md`.           |
-| `pnpm agent:verify` (`:fast`)                    | Fail-fast gate suite (27 in the last recorded run; the count is dynamic). Writes `.ci-local/agent-verify-evidence.json`; `--fast` skips gates 16–23. |
-| `pnpm policy:check`                              | Machine-enforced dependency boundaries plus the security registry. Run `pnpm policy:gen` after editing `tools/repo/policy/`.                         |
-| `pnpm audit:drift`                               | Zod contract ↔ database parity.                                                                                                                      |
-| `pnpm audit:compliance`                          | Static invariant sweep (tokens, RSC, caching, RLS, hooks, agents).                                                                                   |
-| `pnpm ci:reindex && pnpm ci:snapshot`            | Rebuild the CodeGraph index, then snapshot it. This order, before `pnpm audit:code-intelligence`.                                                    |
-| `pnpm test:coverage:changed`                     | ≥70% lines and statements on changed portal runtime files versus `origin/main`.                                                                      |
-| `pnpm lint:migrations` / `pnpm db:migrate:check` | Squawk + RLS lint; migration drift and rollback checks.                                                                                              |
-| `pnpm test:redis:integration`                    | Live TCP suites; run `pnpm redis:up` first.                                                                                                          |
-| `pnpm token:budget-check`                        | Instruction-file byte ceiling (40 KB across AGENTS/GEMINI/CLAUDE and peers).                                                                         |
-| `pnpm mcp:verify`                                | Validates `.mcp.json`.                                                                                                                               |
-| `pnpm env:check`                                 | Validates `apps/portal/.env` against `libs/shared/utils/src/env.ts`.                                                                                 |
+| Command                                          | Purpose                                                                                                                                    |
+| :----------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm agent:start` / `pnpm agent:finish`         | Branch off `main` and open the `[ ]` checklist, then verify + commit + `--ff-only` merge. See `.agents/rules/universal-agent-workflow.md`. |
+| `pnpm agent:verify` (`:fast`)                    | Fail-fast gate suite (numbered through 29; count is dynamic). Writes `.ci-local/agent-verify-evidence.json`; `--fast` skips gates 16–23.   |
+| `pnpm --filter @repo/theme codegen`              | Regenerates `packages/theme/src/tokens/{generated,generated-sd}.ts` and `src/css/variables-generated.css`.                                 |
+| `pnpm --filter @repo/database db:types`          | Alias for `@repo/supabase supabase:gen-types`; regenerates `packages/supabase/src/database.types.ts`.                                      |
+| `pnpm turbo run build --filter=@repo/contract`   | Rebuilds `./dist/` types after editing `@repo/contract` schemas.                                                                           |
+| `pnpm policy:check`                              | Machine-enforced dependency boundaries plus the security registry. Run `pnpm policy:gen` after editing `tools/repo/policy/`.               |
+| `pnpm audit:drift`                               | Zod contract ↔ database parity.                                                                                                            |
+| `pnpm audit:compliance`                          | Static invariant sweep (tokens, RSC, caching, RLS, hooks, agents).                                                                         |
+| `pnpm ci:reindex && pnpm ci:snapshot`            | Rebuild the CodeGraph index, then snapshot it. This order, before `pnpm audit:code-intelligence`.                                          |
+| `pnpm test:coverage:changed`                     | ≥70% lines and statements on changed portal runtime files versus `origin/main`.                                                            |
+| `pnpm lint:migrations` / `pnpm db:migrate:check` | Squawk + RLS lint; migration drift and rollback checks.                                                                                    |
+| `pnpm test:redis:integration`                    | Live TCP suites; run `pnpm redis:up` first.                                                                                                |
+| `pnpm token:budget-check`                        | Instruction-file byte ceiling (40 KB across AGENTS/GEMINI/CLAUDE and peers).                                                               |
+| `pnpm mcp:verify`                                | Validates `.mcp.json`.                                                                                                                     |
+| `pnpm env:check`                                 | Validates `apps/portal/.env` against `libs/shared/utils/src/env.ts`.                                                                       |
 
 Single portal test: `pnpm --filter portal test -- --testPathPatterns="name"`. Jest 30 takes the plural `--testPathPatterns`; the singular form silently matches nothing.
 
@@ -58,7 +67,11 @@ Use the full surface: CodeGraph (`codemap`) for structure, skills via the Skill 
 - **Portal coverage floor:** lines 40, branches 27, functions 28, statements 40 (`apps/portal/jest.config.cjs`).
 - **CodeGraph DB** resolves `CODEGRAPH_DB` → `~/local.db` → `.ci-local/local.db`. Never hand-edit it.
 - **Release gate.** Once `pnpm agent:verify` passes, autonomously merge to `main` (`--ff-only`), push to `origin/main`, and deploy via `pnpm deploy:vercel:prod`.
+- **Directive symlinks.** `CLAUDE.md` and `.cursorrules` are symlinks to `GEMINI.md` — keep them symlinked (Gate 29 enforces `CLAUDE.md -> GEMINI.md`).
+- **Agent-content change sync.** Editing any agent-content file (`AGENTS.md`, `GEMINI.md`, `.agents/*`, `.qoder/*`, `.cursor/rules/*`, `AGENT_TRACER.md`) triggers Gate 29 (`docs.change-sync`): include a companion update under `docs/agents/agentic-engineer/` or `documentation/07-agentic-systems/` (or run `pnpm agent:engineer:docs --write`).
+- **Single tracer.** `AGENT_TRACER.md` is a single consolidated root file — never create per-package `*/AGENT_TRACER.md` files (`pnpm audit:agents:check`).
+- **Pre-commit hook.** `.husky/pre-commit` runs `node tools/scripts/quality-gate-pre-commit.cjs` (QG-1), not just `lint-staged`.
 
 ## Where the detail lives
 
-This file stays short on purpose. Before working in a domain, read the matching file in `.agents/rules/` (53 rules: `execution-guardrails.md`, `mandatory-ai-engineering-governance.md`, `api-guidelines.md`, `database-migrations.md`, `redis-capabilities.md`, `nextjs-16-caching.md`, `tailwind-utility-composition.md`, `testing-rules.md`, `universal-agent-workflow.md`). The canonical Server Action order (authenticate → authorize → validate → rate-limit → execute → audit → invalidate → return) is in `api-guidelines.md`. Scoped Cursor rules live in `.cursor/rules/`; repeatable workflows in `.qoder/skills/`.
+This file stays short on purpose. Before working in a domain, read the matching file in `.agents/rules/` (e.g., `execution-guardrails.md`, `mandatory-ai-engineering-governance.md`, `api-guidelines.md`, `database-migrations.md`, `redis-capabilities.md`, `nextjs-16-caching.md`, `tailwind-utility-composition.md`, `testing-rules.md`, `universal-agent-workflow.md`). The canonical Server Action order (authenticate → authorize → validate → rate-limit → execute → audit → invalidate → return) is in `api-guidelines.md`. Scoped Cursor rules live in `.cursor/rules/`; repeatable workflows in `.qoder/skills/`.

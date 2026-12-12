@@ -23,11 +23,11 @@
 ## Key Commands (run inside `Arch-System/`)
 
 ```bash
-export PATH="/home/tim/.local/share/mise/installs/node/24.15.0/bin:/home/tim/.local/share/mise/installs/node/26.8.1/bin:$PATH:/home/tim/.cargo/bin"
+export PATH="/home/tim/.local/share/mise/installs/node/24.15.0/bin:$PATH:/home/tim/.cargo/bin"
 pnpm agent:verify       # Mandatory 28-gate verification suite (fails fast)
 pnpm type-check         # turbo type-check --concurrency=2
-pnpm lint               # turbo run lint (Biome per package)
-pnpm test               # turbo run test
+pnpm lint               # turbo run //#lint:ci (root Biome CI)
+pnpm test               # turbo run test --concurrency=4
 pnpm audit:compliance   # static invariant sweep
 pnpm token:budget-check # 40KB root instruction file ceiling
 ```
@@ -42,5 +42,5 @@ For end-to-end software engineering tasks, route through `swe-agent`:
 4. **Traceability**: Every code mutation correlates with a task ID on `.agents/a2a/bus/event-log.jsonl`
 5. **Pre-flight**: `.cline/hooks/swe-pre-flight-check.sh` runs automatically on relevant edits
 
-**Agent directive**: `.agents/agents/spec-driven-implementer.md`  
+**Agent directive**: `.agents/agents/spec-driven-implementer/agent.md`  
 **Registry card**: `.agents/a2a/registry/spec-driven-implementer.json`

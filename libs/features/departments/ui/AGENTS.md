@@ -26,7 +26,7 @@ Domain feature package housing departmental UI presentational components, intera
   - Exclusively use OKLCH design tokens (`accent-blue`, `accent-green`, `accent-amber`, `bg-arch-surface-*`). Do not introduce arbitrary Tailwind color utilities (e.g. `bg-emerald-500`, `bg-slate-100`).
   - Use `font-medium` for text emphasis (never `font-bold` or `font-semibold` in hub/department interfaces).
 - **Public API**:
-  - All public components and utilities must be exported strictly through `src/index.ts`.
+  - All public components and utilities must be exported strictly through `src/index.ts` (and `src/server.ts` for `./server` exports).
 
 ## Verification Before Claiming Done
 
