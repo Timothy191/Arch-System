@@ -1,6 +1,6 @@
 # Copilot Instructions for Arch-System
 
-Concise, repository-specific guidance for Copilot-style assistants and automated agents working in this Turborepo + pnpm monorepo. `CLAUDE.md` (technical reference) and `AGENTS.md` (domain and architecture narrative) are the authoritative sources; this file is a thin index into them.
+Concise, repository-specific guidance for Copilot-style assistants and automated agents working in this Turborepo + pnpm monorepo. `AGENTS.md` is the canonical source of truth (`GEMINI.md`, symlinked by `CLAUDE.md` and `.cursorrules`, is a short pointer to it); this file is a thin index into them.
 
 ---
 
@@ -26,9 +26,9 @@ All tasks run through Turborepo (`turbo run`). pnpm `9.15.9` is pinned via the `
 | Full local quality gate                  | `pnpm quality`                                                                             |
 | Format code                              | `pnpm format`                                                                              |
 
-`pnpm quality` runs: `turbo run lint type-check test lint:tokens lint:css`, then `lint:styles`, `lint:css-perf`, `lint:spelling`, `deps:lint` (syncpack), `knip`, `policy:check`, `audit:compliance`, `html:check`, `verify:gates`. Run it before proposing a merge.
+`pnpm quality` runs: `turbo run //#lint:ci type-check test lint:tokens lint:css`, then `lint:styles`, `lint:css-perf`, `lint:spelling`, `md:lint`, `format:prettier:check`, `deps:lint`, `knip`, `policy:check`, `audit:compliance`, `html:check`, `verify:gates`. Run it before proposing a merge.
 
-Coverage thresholds (portal Jest, global): lines 40%, branches 30%, functions 30%, statements 40%.
+Coverage thresholds (portal Jest, global): lines 40%, branches 27%, functions 28%, statements 40%.
 
 ---
 
@@ -37,17 +37,17 @@ Coverage thresholds (portal Jest, global): lines 40%, branches 30%, functions 30
 - **Monorepo**: pnpm workspaces + Turborepo 2.x (`turbo run` is the entry point; `turbo.json` orchestrates the pipeline).
 - **Single app**: `apps/portal` — Next.js 16 (App Router), React 19. Server Actions and API routes co-located with features. `/overview` (React Flow visualization) is a portal route.
 - **Feature slices**: `libs/features/<name>/{ui,data-access}` (auth, departments, hub) and `libs/shared/{data-access,hooks,utils}`, consumed via `@repo/<feature>/ui`-style aliases.
-- **Packages**: `contract` (canonical Zod schemas), `database` (migrations — source of truth), `supabase` (clients + Kysely + generated types), `theme`, `ui`, `redis`, `rate-limiter` (DI-based, does not depend on `@repo/redis`), `logger`, `errors`, `eval`, `agents`, `utils`, `typescript-config`.
-- **Middleware**: `apps/portal/proxy.ts` (Next.js 16's renamed `middleware.ts`) handles session refresh, department slug → UUID resolution (Redis cached), and route gating.
+- **Packages**: `contract` (canonical Zod schemas), `database` (migrations — source of truth), `supabase` (clients + Kysely + generated types), `theme`, `ui`, `redis`, `rate-limiter` (DI-based, does not depend on `@repo/redis`), `logger`, `errors`, `eval`, `agents`, `code-intelligence`, `intelligence`, `utils`, `typescript-config`.
+- **Middleware**: `apps/portal/proxy.ts` (Next.js 16's renamed `middleware.ts`, delegating to `apps/portal/server/proxy.ts`) handles session refresh, department slug → UUID resolution (Redis cached), and route gating.
 - **Database**: Supabase/Postgres. The `employees` table is the source of truth for authorization (role + department). RLS must be enabled on every new table.
 - **Policy SSoT**: `tools/repo/policy-compiler.cjs` generates `tools/repo/policy/*.json` and `eslint-boundaries.generated.cjs`. Edit the compiler, run `pnpm policy:gen`; CI's `pnpm policy:check` fails on drift.
 
 ### Codegen pipelines (never edit generated output)
 
-| Source                          | Command                                           | Generated output                                              |
-| ------------------------------- | ------------------------------------------------- | ------------------------------------------------------------- |
-| `packages/theme/tokens.json`    | `pnpm --filter @repo/theme codegen`               | `packages/theme/src/tokens/generated.ts`, `src/css/index.css` |
-| `packages/database/migrations/` | `pnpm --filter @repo/supabase supabase:gen-types` | `packages/supabase/src/database.types.ts`                     |
+| Source                          | Command                                           | Generated output                                                                                          |
+| ------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `packages/theme/tokens.json`    | `pnpm --filter @repo/theme codegen`               | `packages/theme/src/tokens/generated.ts`, `src/tokens/generated-sd.ts`, `src/css/variables-generated.css` |
+| `packages/database/migrations/` | `pnpm --filter @repo/supabase supabase:gen-types` | `packages/supabase/src/database.types.ts`                                                                 |
 
 Commit both source and generated files in the same atomic change.
 
@@ -121,8 +121,8 @@ Commit both source and generated files in the same atomic change.
 ### Git
 
 - One commit per task; no amend/force-push without permission; never `--no-verify`.
-- Husky runs lint-staged on commit and lint + type-check on push.
-- Follow `.agents/rules/universal-agent-workflow.md`: assess -> break into `- [ ]` checkboxes (`1` task = `1` checkbox) -> branch (`pnpm agent:start`) -> finish all primary, related, and recommended items -> verify -> `pnpm agent:finish -- --message "<type>(<scope>): <summary>" --merge` (keep `git status` clean; require explicit approval before pushing to `origin/main`).
+- Husky runs `quality-gate-pre-commit.cjs` (QG-1) on commit and `turbo:affected:type-check`, `biome-parse-guard.cjs`, `agent-verify.sh` (cached <15m per tree), and `quality-gate-pre-push.cjs` on push.
+- Follow `.agents/rules/universal-agent-workflow.md`: assess -> break into `- [ ]` checkboxes (`1` task = `1` checkbox) -> branch (`pnpm agent:start`) -> finish all primary, related, and recommended items -> verify -> `pnpm agent:finish -- --message "<type>(<scope>): <summary>" --merge` (once `pnpm agent:verify` passes and `--ff-only` merge succeeds, autonomously push to `origin/main` and deploy via `pnpm deploy:vercel:prod`).
 
 ---
 
@@ -137,4 +137,4 @@ Commit both source and generated files in the same atomic change.
 
 ---
 
-(Prepared from `README.md`, `CONTRIBUTING.md`, `CLAUDE.md`, `AGENTS.md`, `package.json`, and `pnpm-workspace.yaml`. Last verified 2026-09-28.)
+(Prepared from `README.md`, `CONTRIBUTING.md`, `CLAUDE.md`, `AGENTS.md`, `package.json`, and `pnpm-workspace.yaml`. Last verified 2026-12-12.)
