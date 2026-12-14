@@ -63,8 +63,13 @@ export function ExcavatorLoadsTable({
   onRemoveTruck,
 }: ExcavatorLoadsTableProps) {
   const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [truckSearch, setTruckSearch] = useState('');
   const assignedIds = new Set(table.rows.map((r) => r.machineId));
   const unassignedDumpers = availableDumpers.filter((d) => !assignedIds.has(d.id));
+  const normalizedSearch = truckSearch.trim().toLowerCase();
+  const filteredUnassignedDumpers = normalizedSearch
+    ? unassignedDumpers.filter((d) => d.name.toLowerCase().includes(normalizedSearch))
+    : unassignedDumpers;
   const prevTruckNames = previousCircuitTrucks.map((t) => t.name).join(', ');
   const isInteractive = Boolean(onUpdateTruckLoads);
 
@@ -236,22 +241,40 @@ export function ExcavatorLoadsTable({
       {isPickerOpen && onAssignMachine && unassignedDumpers.length > 0 && (
         <div
           data-testid={`assign-machine-picker-${excavatorName}`}
-          className="flex flex-wrap items-center gap-1 border-accent-gold/30 border-t bg-[var(--bg-secondary)]/50 px-2 py-1.5"
+          className="space-y-1.5 border-accent-gold/30 border-t bg-[var(--bg-secondary)]/50 px-2 py-1.5"
         >
-          <span className="font-semibold text-[10px] text-[var(--text-secondary)]">Add truck:</span>
-          {unassignedDumpers.slice(0, 8).map((dumper) => (
-            <button
-              key={dumper.id}
-              type="button"
-              onClick={() => {
-                onAssignMachine(dumper.id);
-                setIsPickerOpen(false);
-              }}
-              className="cursor-pointer rounded-full border border-accent-gold/50 bg-white px-2 py-0.5 font-semibold text-[10px] text-[var(--text-heading)] transition hover:border-accent-gold hover:bg-accent-gold/15"
-            >
-              + {dumper.name}
-            </button>
-          ))}
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 font-semibold text-[10px] text-[var(--text-secondary)]">
+              Add truck:
+            </span>
+            <input
+              type="search"
+              value={truckSearch}
+              onChange={(e) => setTruckSearch(e.target.value)}
+              placeholder="Search truck (e.g. DT-34, RDT-17)..."
+              aria-label={`Search trucks for ${excavatorName}`}
+              className="w-full rounded border border-accent-gold/40 bg-white px-2 py-0.5 text-[11px] text-[var(--text-heading)] outline-none focus:border-accent-gold"
+            />
+          </div>
+          <div className="flex max-h-36 flex-wrap items-center gap-1 overflow-y-auto">
+            {filteredUnassignedDumpers.map((dumper) => (
+              <button
+                key={dumper.id}
+                type="button"
+                onClick={() => {
+                  onAssignMachine(dumper.id);
+                  setTruckSearch('');
+                  setIsPickerOpen(false);
+                }}
+                className="cursor-pointer rounded-full border border-accent-gold/50 bg-white px-2 py-0.5 font-semibold text-[10px] text-[var(--text-heading)] transition hover:border-accent-gold hover:bg-accent-gold/15"
+              >
+                + {dumper.name}
+              </button>
+            ))}
+            {filteredUnassignedDumpers.length === 0 && (
+              <span className="text-[10px] text-[var(--text-muted)]">No matching trucks</span>
+            )}
+          </div>
         </div>
       )}
     </div>
