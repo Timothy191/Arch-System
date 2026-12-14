@@ -26,7 +26,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '../..');
 
-const PREBUILD_STAMP_PATHS = new Set(['version.json', 'apps/portal/lib/version.generated.ts']);
+const PREBUILD_STAMP_PATHS = new Set([
+  'version.json',
+  'apps/portal/lib/version.generated.ts',
+  '.agents/memory_base/index.json',
+]);
 
 function resolveGitSha(cwd) {
   try {
