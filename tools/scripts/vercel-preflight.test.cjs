@@ -81,7 +81,10 @@ describe('vercel-preflight hardened checks', () => {
       NEXT_PUBLIC_SUPABASE_URL: 'http://evil.example.com',
       DATABASE_POOLER_URL: 'postgresql://user:supersecret@db.host:5432/postgres',
     });
-    assert.equal(badChecks.every((c) => !c.ok), true);
+    assert.equal(
+      badChecks.every((c) => !c.ok),
+      true
+    );
     for (const check of badChecks) {
       assert.equal(check.message.includes('supersecret'), false);
       assert.equal(check.message.includes('evil.example.com'), false);
@@ -89,9 +92,13 @@ describe('vercel-preflight hardened checks', () => {
 
     const goodChecks = validateEnvValues({
       NEXT_PUBLIC_SUPABASE_URL: 'https://proj123.supabase.co',
-      DATABASE_POOLER_URL: 'postgresql://user:supersecret@aws-0-eu.pooler.supabase.com:6543/postgres',
+      DATABASE_POOLER_URL:
+        'postgresql://user:supersecret@aws-0-eu.pooler.supabase.com:6543/postgres',
     });
-    assert.equal(goodChecks.every((c) => c.ok), true);
+    assert.equal(
+      goodChecks.every((c) => c.ok),
+      true
+    );
     for (const check of goodChecks) {
       assert.equal(check.message.includes('supersecret'), false);
     }
@@ -132,7 +139,10 @@ describe('vercel-preflight hardened checks', () => {
     try {
       const missingChecks = checkRequiredFiles(dir);
       assert.equal(missingChecks.length, REQUIRED_REPO_FILES.length);
-      assert.equal(missingChecks.every((c) => !c.ok), true);
+      assert.equal(
+        missingChecks.every((c) => !c.ok),
+        true
+      );
 
       for (const rel of REQUIRED_REPO_FILES) {
         const full = path.join(dir, rel);
@@ -140,7 +150,10 @@ describe('vercel-preflight hardened checks', () => {
         fs.writeFileSync(full, 'ok');
       }
       const okChecks = checkRequiredFiles(dir);
-      assert.equal(okChecks.every((c) => c.ok), true);
+      assert.equal(
+        okChecks.every((c) => c.ok),
+        true
+      );
 
       const sameScope = compareEnvScopeMaps(
         {

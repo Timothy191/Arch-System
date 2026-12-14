@@ -308,8 +308,7 @@ const localMergedEnv = loadMergedLocalEnv([
 const valueCheckSource = {
   NEXT_PUBLIC_SUPABASE_URL:
     localMergedEnv.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-  DATABASE_POOLER_URL:
-    localMergedEnv.DATABASE_POOLER_URL || process.env.DATABASE_POOLER_URL || '',
+  DATABASE_POOLER_URL: localMergedEnv.DATABASE_POOLER_URL || process.env.DATABASE_POOLER_URL || '',
 };
 for (const envValCheck of validateEnvValues(valueCheckSource)) {
   if (envValCheck.ok) {
@@ -614,9 +613,7 @@ async function run() {
   if (errors > 0) {
     console.log(
       c.red(
-        c.bold(
-          `❌ Preflight FAILED: ${passes} passed, ${errors} failed, ${warnings} warning(s).`
-        )
+        c.bold(`❌ Preflight FAILED: ${passes} passed, ${errors} failed, ${warnings} warning(s).`)
       )
     );
     console.log(c.red('   Resolve all blocking errors before deploying to Vercel.'));
