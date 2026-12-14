@@ -38,8 +38,12 @@ function resolveGitSha(cwd) {
     if (!/^[0-9a-f]{40}$/i.test(sha)) {
       throw new Error(`Invalid git HEAD SHA: "${sha}"`);
     }
-    return sha;
+    return { gitSha: sha, hasGitRepo: true };
   } catch (err) {
+    const vercelSha = process.env.VERCEL_GIT_COMMIT_SHA?.trim();
+    if (process.env.VERCEL === '1' && vercelSha && /^[0-9a-f]{40}$/i.test(vercelSha)) {
+      return { gitSha: vercelSha, hasGitRepo: false };
+    }
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(`Unable to determine git HEAD SHA (not a valid git checkout): ${detail}`);
   }
@@ -93,8 +97,8 @@ export function writeBuildMeta(options = {}) {
   const nextDir = options.nextDir || path.join(portalDir, '.next');
   const outputPath = path.join(nextDir, 'build-meta.json');
 
-  const gitSha = resolveGitSha(repoRoot);
-  const dirtyTree = detectDirtyTree(repoRoot, gitSha);
+  const { gitSha, hasGitRepo } = resolveGitSha(repoRoot);
+  const dirtyTree = hasGitRepo ? detectDirtyTree(repoRoot, gitSha) : false;
   const nextVersion = resolveInstalledNextVersion(portalDir);
   const meta = {
     gitSha,
