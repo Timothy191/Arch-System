@@ -608,4 +608,36 @@ describe('production/actions.ts', () => {
     expect(report.selectedMonth).toBe(report.availableMonths[0]?.value);
     expect(report.referenceDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
+
+  it('aligns getProductionPerformanceData monthly targets with production_monthly_targets and zeroes past-month required run-rates', async () => {
+    (createServerSupabaseClient as jest.Mock).mockResolvedValue({
+      from: jest.fn((table: string) => {
+        if (table === 'production_monthly_targets') {
+          return makeSupabaseQuery({
+            data: {
+              target_month: '2025-01',
+              coal_target_tonnes: 142000,
+              waste_target_tonnes: 390000,
+              bcm_target: 185000,
+              notes: 'January aligned target',
+              updated_at: '2025-01-15T00:00:00Z',
+            },
+            error: null,
+          });
+        }
+        return makeSupabaseQuery({ data: [], error: null });
+      }),
+    });
+
+    const deptReport = await getProductionDepartmentData('2025-01', 'uuid-prod');
+    expect(deptReport.totals.requiredDailyCoalRate).toBe(0);
+    expect(deptReport.totals.requiredDailyWasteRate).toBe(0);
+
+    const perf = await getProductionPerformanceData('2025-01', 'uuid-prod');
+    expect(perf.monthlyRows[0]?.coalTarget).toBe(142000);
+    expect(perf.monthlyRows[0]?.wasteTarget).toBe(390000);
+    expect(perf.monthlyRows[0]?.pitBcmTarget).toBe(185000);
+    expect(perf.targets.monthly.pitBcmTarget).toBe(185000);
+    expect(perf.foremanSummary.pitBcmTarget).toBe(185000);
+  });
 });

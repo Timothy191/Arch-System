@@ -201,6 +201,8 @@ describe('ProductionCommandCenterClient', () => {
       expect(
         screen.getByText('February 2026 — Automated Daily Production & Stripping Ledger')
       ).toBeInTheDocument();
+      expect(screen.getAllByText(/Month closed · Shortfall:/i)).toHaveLength(2);
+      expect(screen.queryByText(/Req\. Run-Rate:/i)).not.toBeInTheDocument();
       expect(trigger).not.toBeDisabled();
     });
 

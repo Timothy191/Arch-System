@@ -9,8 +9,18 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
+import { timingSafeEqual } from 'node:crypto';
+import { logger } from '@repo/logger/server';
 import { type NextRequest, NextResponse } from 'next/server';
 import { getMetrics } from '@/lib/observability/metrics';
+
+function tokensMatchConstantTime(provided: string | null, expected: string): boolean {
+  if (!provided) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
 
 /**
  * @swagger
@@ -51,7 +61,7 @@ export async function GET(req: NextRequest) {
       const queryToken = req.nextUrl.searchParams.get('token');
       const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : queryToken;
 
-      if (token !== scrapeToken) {
+      if (!tokensMatchConstantTime(token, scrapeToken)) {
         return new NextResponse('Unauthorized', {
           status: 401,
           headers: {
@@ -68,7 +78,8 @@ export async function GET(req: NextRequest) {
         'Content-Type': 'text/plain',
       },
     });
-  } catch (_error) {
+  } catch (err) {
+    logger.error({ err }, 'Error generating Prometheus metrics');
     return new NextResponse('Error generating metrics', {
       status: 500,
       headers: {

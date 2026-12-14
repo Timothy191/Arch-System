@@ -52,6 +52,15 @@ describe('ProductionTargetsPanel', () => {
     expect(screen.getByLabelText('Shift Targets Pit BCM (BCM)')).toHaveValue(2900);
     expect(screen.getByLabelText('Shift Targets Rollover Target (BCM)')).toHaveValue(650);
     expect(screen.getByLabelText('Monthly Targets ROM Coal (t)')).toHaveValue(135000);
+
+    // Heading and horizon badge share the same inline flex container without an intervening divider
+    const heading = screen.getByRole('heading', { name: /Production Targets Workspace/i });
+    const badge = screen.getByText('Shift · Daily · Weekly · Monthly');
+    const titleGroup = heading.parentElement;
+    expect(titleGroup).not.toBeNull();
+    expect(titleGroup).toContainElement(badge);
+    expect(titleGroup?.querySelector('hr')).toBeNull();
+    expect(screen.getByRole('separator')).toBeInTheDocument();
   });
 
   it('auto-scales Daily (2x), Weekly (14x), and Monthly (60x) targets from Shift', () => {

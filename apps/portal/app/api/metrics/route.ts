@@ -17,6 +17,8 @@
  *     description: Exposes business telemetry and error metrics for Prometheus scraping.
  */
 
+import { timingSafeEqual } from 'node:crypto';
+import { logger } from '@repo/logger/server';
 import { getCacheStats } from '@repo/redis';
 import { registry } from '@repo/utils/observability/metrics';
 import { NextResponse } from 'next/server';
@@ -34,6 +36,14 @@ function labelValue(value: string | number): string {
 const HTTP_UNAUTHORIZED = 401;
 const BEARER_PREFIX_LEN = 7;
 
+function tokensMatchConstantTime(provided: string | null, expected: string): boolean {
+  if (!provided) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
 export async function GET(req?: Request) {
   const scrapeToken = process.env.METRICS_SCRAPE_TOKEN;
   if (scrapeToken) {
@@ -43,7 +53,7 @@ export async function GET(req?: Request) {
       ? authHeader.substring(BEARER_PREFIX_LEN)
       : queryToken;
 
-    if (token !== scrapeToken) {
+    if (!tokensMatchConstantTime(token, scrapeToken)) {
       return new NextResponse('Unauthorized', {
         status: HTTP_UNAUTHORIZED,
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
@@ -51,6 +61,52 @@ export async function GET(req?: Request) {
     }
   }
 
+  try {
+    return await buildMetricsResponse();
+  } catch (err) {
+    logger.error({ err }, 'Failed to build metrics response');
+    return new NextResponse('Error generating metrics', {
+      status: 500,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
+}
+
+function formatJobAndDbMetrics(
+  jobMetrics: Map<string, { count: number; errors: number; totalDurationMs: number }>,
+  dbMetrics: Map<string, { count: number; errors: number; totalDurationMs: number }>
+): string {
+  let out = `# HELP portal_inngest_job_executions_total Total number of Inngest job executions.\n# TYPE portal_inngest_job_executions_total counter\n`;
+  for (const [jobId, entry] of jobMetrics.entries()) {
+    out += `portal_inngest_job_executions_total{job_id=${labelValue(jobId)}} ${entry.count}\n`;
+  }
+  out += `\n# HELP portal_inngest_job_errors_total Total number of Inngest job execution errors.\n# TYPE portal_inngest_job_errors_total counter\n`;
+  for (const [jobId, entry] of jobMetrics.entries()) {
+    out += `portal_inngest_job_errors_total{job_id=${labelValue(jobId)}} ${entry.errors}\n`;
+  }
+  out += `\n# HELP portal_inngest_job_duration_ms_total Cumulative duration of Inngest job executions in milliseconds.\n# TYPE portal_inngest_job_duration_ms_total counter\n`;
+  for (const [jobId, entry] of jobMetrics.entries()) {
+    out += `portal_inngest_job_duration_ms_total{job_id=${labelValue(jobId)}} ${Math.round(entry.totalDurationMs * 100) / 100}\n`;
+  }
+  out += `\n# HELP portal_db_query_executions_total Total number of database query executions.\n# TYPE portal_db_query_executions_total counter\n`;
+  for (const [key, entry] of dbMetrics.entries()) {
+    const [tableName = '', operation = 'unknown'] = key.split(':');
+    out += `portal_db_query_executions_total{table=${labelValue(tableName)},operation=${labelValue(operation)}} ${entry.count}\n`;
+  }
+  out += `\n# HELP portal_db_query_errors_total Total number of database query errors.\n# TYPE portal_db_query_errors_total counter\n`;
+  for (const [key, entry] of dbMetrics.entries()) {
+    const [tableName = '', operation = 'unknown'] = key.split(':');
+    out += `portal_db_query_errors_total{table=${labelValue(tableName)},operation=${labelValue(operation)}} ${entry.errors}\n`;
+  }
+  out += `\n# HELP portal_db_query_duration_ms_total Cumulative duration of database queries in milliseconds.\n# TYPE portal_db_query_duration_ms_total counter\n`;
+  for (const [key, entry] of dbMetrics.entries()) {
+    const [tableName = '', operation = 'unknown'] = key.split(':');
+    out += `portal_db_query_duration_ms_total{table=${labelValue(tableName)},operation=${labelValue(operation)}} ${Math.round(entry.totalDurationMs * 100) / 100}\n`;
+  }
+  return `${out}\n`;
+}
+
+async function buildMetricsResponse() {
   const [cacheStats, observability] = await Promise.all([
     getCacheStats().catch(() => ({
       hits: 0,
@@ -92,57 +148,7 @@ portal_cache_xfetch_triggers_total ${cacheStats.xFetchTriggers ?? 0}
 
 `;
   // 2. Inngest Job Metrics
-  body += `# HELP portal_inngest_job_executions_total Total number of Inngest job executions.
-# TYPE portal_inngest_job_executions_total counter
-`;
-  for (const [jobId, entry] of jobMetrics.entries()) {
-    body += `portal_inngest_job_executions_total{job_id=${labelValue(jobId)}} ${entry.count}\n`;
-  }
-  body += `\n`;
-
-  body += `# HELP portal_inngest_job_errors_total Total number of Inngest job execution errors.
-# TYPE portal_inngest_job_errors_total counter
-`;
-  for (const [jobId, entry] of jobMetrics.entries()) {
-    body += `portal_inngest_job_errors_total{job_id=${labelValue(jobId)}} ${entry.errors}\n`;
-  }
-  body += `\n`;
-
-  body += `# HELP portal_inngest_job_duration_ms_total Cumulative duration of Inngest job executions in milliseconds.
-# TYPE portal_inngest_job_duration_ms_total counter
-`;
-  for (const [jobId, entry] of jobMetrics.entries()) {
-    body += `portal_inngest_job_duration_ms_total{job_id=${labelValue(jobId)}} ${Math.round(entry.totalDurationMs * 100) / 100}\n`;
-  }
-  body += `\n`;
-
-  // 3. Database Query Metrics
-  body += `# HELP portal_db_query_executions_total Total number of database query executions.
-# TYPE portal_db_query_executions_total counter
-`;
-  for (const [key, entry] of dbMetrics.entries()) {
-    const [tableName = '', operation = 'unknown'] = key.split(':');
-    body += `portal_db_query_executions_total{table=${labelValue(tableName)},operation=${labelValue(operation)}} ${entry.count}\n`;
-  }
-  body += `\n`;
-
-  body += `# HELP portal_db_query_errors_total Total number of database query errors.
-# TYPE portal_db_query_errors_total counter
-`;
-  for (const [key, entry] of dbMetrics.entries()) {
-    const [tableName = '', operation = 'unknown'] = key.split(':');
-    body += `portal_db_query_errors_total{table=${labelValue(tableName)},operation=${labelValue(operation)}} ${entry.errors}\n`;
-  }
-  body += `\n`;
-
-  body += `# HELP portal_db_query_duration_ms_total Cumulative duration of database queries in milliseconds.
-# TYPE portal_db_query_duration_ms_total counter
-`;
-  for (const [key, entry] of dbMetrics.entries()) {
-    const [tableName = '', operation = 'unknown'] = key.split(':');
-    body += `portal_db_query_duration_ms_total{table=${labelValue(tableName)},operation=${labelValue(operation)}} ${Math.round(entry.totalDurationMs * 100) / 100}\n`;
-  }
-  body += `\n`;
+  body += formatJobAndDbMetrics(jobMetrics, dbMetrics);
 
   // 4. Prometheus Registry Metrics (@repo/utils + Control Room & Node 24 Runtime)
   const startedAt = Date.now();

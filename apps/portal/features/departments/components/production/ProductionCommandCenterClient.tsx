@@ -229,6 +229,9 @@ export function ProductionCommandCenterClient({
 
   const { totals, target } = report;
   const passedMonthOption = report.availableMonths[1];
+  const isPastMonthReport =
+    report.availableMonths.find((m) => m.value === report.selectedMonth)?.isPastMonth ??
+    (report.referenceDate ? report.selectedMonth < report.referenceDate.slice(0, 7) : false);
 
   const monthlyShiftTotals = useMemo(() => {
     let dayShiftCoal = 0;
@@ -646,7 +649,11 @@ export function ProductionCommandCenterClient({
             />
           </div>
           <p className="font-mono text-[11px] text-[var(--text-secondary)]">
-            Req. Run-Rate: {totals.requiredDailyCoalRate.toLocaleString('en-US')} t/day
+            {isPastMonthReport
+              ? totals.remainingCoalTonnes > 0
+                ? `Month closed · Shortfall: ${totals.remainingCoalTonnes.toLocaleString('en-US')} t`
+                : 'Month closed · Target achieved'
+              : `Req. Run-Rate: ${totals.requiredDailyCoalRate.toLocaleString('en-US')} t/day`}
           </p>
         </GlassCard>
 
@@ -685,7 +692,11 @@ export function ProductionCommandCenterClient({
             />
           </div>
           <p className="font-mono text-[11px] text-[var(--text-secondary)]">
-            Req. Run-Rate: {totals.requiredDailyWasteRate.toLocaleString('en-US')} t/day
+            {isPastMonthReport
+              ? totals.remainingWasteTonnes > 0
+                ? `Month closed · Shortfall: ${totals.remainingWasteTonnes.toLocaleString('en-US')} t`
+                : 'Month closed · Target achieved'
+              : `Req. Run-Rate: ${totals.requiredDailyWasteRate.toLocaleString('en-US')} t/day`}
           </p>
         </GlassCard>
 
