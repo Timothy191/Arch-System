@@ -48,7 +48,6 @@ export default async function RollOverPage({
     supabase
       .from('dozer_rolls')
       .select('*, machine:machines(name, site_id, sites(name)), operator:operators(full_name)')
-      .eq('department_id', deptId)
       .eq('roll_date', today),
     dozerIds.length > 0
       ? supabase
@@ -56,7 +55,6 @@ export default async function RollOverPage({
           .select(
             'id, machine_id, shift_type, hours_worked, start_smu, end_smu, machine:machines(name, site_id, sites(name)), operator:operators(full_name), site:sites(name)'
           )
-          .eq('department_id', deptId)
           .eq('shift_date', today)
           .in('machine_id', dozerIds)
       : Promise.resolve({ data: [] }),

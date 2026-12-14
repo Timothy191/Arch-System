@@ -18,6 +18,55 @@ import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useSta
 import { toast } from 'sonner';
 import { isAdtOrDumpTruck } from '@/lib/control-room/machine-utils';
 import { logError } from '@/lib/errors/error-logger';
+
+function applySplitLoadToState(
+  prev: HourlyLoad[],
+  splitMachineId: string,
+  selectedShift: HourlyShift,
+  prevEndHour: number,
+  newLoad: HourlyLoad
+): HourlyLoad[] {
+  return [
+    ...prev.map((l) =>
+      l.machine_id === splitMachineId && l.shift_type === selectedShift && !l.is_locked
+        ? { ...l, is_locked: true, end_hour: prevEndHour }
+        : l
+    ),
+    newLoad,
+  ];
+}
+
+function matchesMachineQuery(
+  row: { machineName?: unknown; machineType?: unknown },
+  query: string
+): boolean {
+  if (!query) return true;
+  const name = String(row.machineName || '').toLowerCase();
+  const type = String(row.machineType || '').toLowerCase();
+  return name.includes(query) || type.includes(query);
+}
+
+function matchesExcavatorFilter(excavatorId: string, excavatorFilter: string): boolean {
+  if (!excavatorFilter) return true;
+  return excavatorFilter === '__unassigned__' ? !excavatorId : excavatorId === excavatorFilter;
+}
+
+function matchesSiteFilter(
+  row: { machineId: string; excavatorId: string },
+  selectedSiteId: string,
+  machineSiteById: Record<string, string>,
+  excavatorSites: Record<string, string>
+): boolean {
+  if (selectedSiteId === 'all') return true;
+  const effectiveSiteId =
+    machineSiteById[row.machineId] ||
+    (row.excavatorId ? excavatorSites[row.excavatorId] : '') ||
+    '';
+  return selectedSiteId === '__unassigned__'
+    ? !effectiveSiteId
+    : effectiveSiteId === selectedSiteId;
+}
+
 import { trackClientMetric } from '@/lib/observability/client-telemetry';
 import { saveHourlyLoad, saveHourlyLoadMachineOperation, splitMachineHourlyLoad } from './actions';
 import {
@@ -223,6 +272,44 @@ function HourlyLoadsGrid({
 
   const [selectedShift, setSelectedShift] = useState<HourlyShift>(
     initialShift ?? (new Date().getHours() >= 6 && new Date().getHours() < 18 ? 'day' : 'night')
+  );
+  const [selectedSiteId, setSelectedSiteId] = useState<string>('all');
+
+  useEffect(() => {
+    if (initialShift) {
+      setSelectedShift(initialShift);
+    }
+  }, [initialShift]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !departmentId) return;
+    try {
+      const savedSite = window.localStorage.getItem(`arch:hourly-loads:site:v1:${departmentId}`);
+      if (
+        savedSite &&
+        (savedSite === 'all' ||
+          savedSite === '__unassigned__' ||
+          sites.some((s) => s.id === savedSite))
+      ) {
+        setSelectedSiteId(savedSite);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [departmentId, sites]);
+
+  const handleSelectSite = useCallback(
+    (siteId: string) => {
+      setSelectedSiteId(siteId);
+      if (typeof window !== 'undefined' && departmentId) {
+        try {
+          window.localStorage.setItem(`arch:hourly-loads:site:v1:${departmentId}`, siteId);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    },
+    [departmentId]
   );
 
   const handleMachineOperatorChange = useCallback(
@@ -614,19 +701,24 @@ function HourlyLoadsGrid({
   );
 
   // Handle split creation
-  const handleCreateSplit = async () => {
+  const validateSplitRequest = () => {
     if (!splitMachineId) {
       toast.warning('Please select a haul truck to split.');
-      return;
+      return false;
     }
     if (activeBreakdownByMachine.has(splitMachineId)) {
       toast.error('Cannot split machine loads: Breakdown booked by Engineering.');
-      return;
+      return false;
     }
     if (splitStartHour < 2 || splitStartHour > 12) {
       toast.warning('Split start hour must be between Hour 2 and Hour 12.');
-      return;
+      return false;
     }
+    return true;
+  };
+
+  const handleCreateSplit = async () => {
+    if (!validateSplitRequest()) return;
 
     setIsSubmittingSplit(true);
     try {
@@ -642,19 +734,10 @@ function HourlyLoadsGrid({
 
       if (res.success && res.newLoad) {
         const prevEndHour = Math.max(1, splitStartHour - 1);
-        setLoadsState((prev) => {
-          const updated = prev.map((l) => {
-            if (l.machine_id === splitMachineId && l.shift_type === selectedShift && !l.is_locked) {
-              return {
-                ...l,
-                is_locked: true,
-                end_hour: prevEndHour,
-              };
-            }
-            return l;
-          });
-          return [...updated, res.newLoad as HourlyLoad];
-        });
+        const newLoad = res.newLoad as HourlyLoad;
+        setLoadsState((prev) =>
+          applySplitLoadToState(prev, splitMachineId, selectedShift, prevEndHour, newLoad)
+        );
         setIsSplitModalOpen(false);
       }
     } catch (err) {
@@ -802,27 +885,29 @@ function HourlyLoadsGrid({
     [operators]
   );
 
+  const machineSiteById = useMemo(
+    () => Object.fromEntries(machines.map((m) => [m.id, m.site_id ?? ''])),
+    [machines]
+  );
+
   const filteredRows = useMemo(() => {
     const query = deferredMachineSearch.trim().toLowerCase();
     return source
       .map((row, originalRowIndex) => ({ row, originalRowIndex }))
-      .filter(({ row }) => {
-        const matchesMachine =
-          !query ||
-          String(row.machineName || '')
-            .toLowerCase()
-            .includes(query) ||
-          String(row.machineType || '')
-            .toLowerCase()
-            .includes(query);
-        const matchesExcavator =
-          !excavatorFilter ||
-          (excavatorFilter === '__unassigned__'
-            ? !row.excavatorId
-            : row.excavatorId === excavatorFilter);
-        return matchesMachine && matchesExcavator;
-      });
-  }, [source, deferredMachineSearch, excavatorFilter]);
+      .filter(
+        ({ row }) =>
+          matchesMachineQuery(row, query) &&
+          matchesExcavatorFilter(row.excavatorId, excavatorFilter) &&
+          matchesSiteFilter(row, selectedSiteId, machineSiteById, excavatorSites)
+      );
+  }, [
+    source,
+    deferredMachineSearch,
+    excavatorFilter,
+    selectedSiteId,
+    machineSiteById,
+    excavatorSites,
+  ]);
 
   if (machines.length === 0) {
     return (
@@ -850,33 +935,38 @@ function HourlyLoadsGrid({
         maxHourLoads={maxHourLoads}
       />
 
-      {/* Shift Selector */}
+      {/* Site Selector */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <span className="text-[var(--text-muted)] text-sm">Shift:</span>
-          <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-[var(--text-muted)] text-sm">Site:</span>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Hourly loads sites">
             <button
               type="button"
-              onClick={() => setSelectedShift('day')}
+              data-testid="hourly-loads-site-tab-all"
+              onClick={() => handleSelectSite('all')}
               className={`rounded-lg px-4 py-2 font-medium text-sm transition-colors ${
-                selectedShift === 'day'
+                selectedSiteId === 'all'
                   ? 'bg-arch-accent-blue text-arch-surface-secondary'
                   : 'border border-arch-border-primary bg-arch-surface-secondary text-arch-text-tertiary hover:text-arch-text-primary'
               }`}
             >
-              Day (06:00 - 17:59)
+              All Sites
             </button>
-            <button
-              type="button"
-              onClick={() => setSelectedShift('night')}
-              className={`rounded-lg px-4 py-2 font-medium text-sm transition-colors ${
-                selectedShift === 'night'
-                  ? 'bg-arch-accent-blue text-arch-surface-secondary'
-                  : 'border border-arch-border-primary bg-arch-surface-secondary text-arch-text-tertiary hover:text-arch-text-primary'
-              }`}
-            >
-              Night (18:00 - 05:59)
-            </button>
+            {sites.map((site) => (
+              <button
+                key={site.id}
+                type="button"
+                data-testid={`hourly-loads-site-tab-${site.id}`}
+                onClick={() => handleSelectSite(site.id)}
+                className={`rounded-lg px-4 py-2 font-medium text-sm transition-colors ${
+                  selectedSiteId === site.id
+                    ? 'bg-arch-accent-blue text-arch-surface-secondary'
+                    : 'border border-arch-border-primary bg-arch-surface-secondary text-arch-text-tertiary hover:text-arch-text-primary'
+                }`}
+              >
+                {site.name}
+              </button>
+            ))}
           </div>
         </div>
       </div>

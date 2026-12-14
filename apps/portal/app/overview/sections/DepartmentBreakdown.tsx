@@ -82,6 +82,8 @@ const routeIcons: Record<string, React.ReactNode> = {
   'Roll Over': <RefreshCw className="h-4 w-4" />,
   Breakdowns: <Wrench className="h-4 w-4" />,
   'Engineering Notes': <FileText className="h-4 w-4" />,
+  'Scanner Audit': <QrCode className="h-4 w-4" />,
+  'Tools Audit': <Wrench className="h-4 w-4" />,
   'Machine Operations': <Cpu className="h-4 w-4" />,
   'Hourly Loads': <Truck className="h-4 w-4" />,
   'Excavator Activity': <Cpu className="h-4 w-4" />,
@@ -96,6 +98,67 @@ const routeIcons: Record<string, React.ReactNode> = {
   'Architecture & Modules': <Network className="h-4 w-4" />,
   'Investor Pack & PDF': <FileText className="h-4 w-4" />,
 };
+
+function DepartmentBreakdownCard({ dept }: { readonly dept: (typeof DEPARTMENTS)[number] }) {
+  return (
+    <Card className="overflow-hidden">
+      <div className="h-1" style={{ backgroundColor: dept.color }} />
+      <CardHeader className="pb-3">
+        <div className="flex items-center gap-3">
+          <div
+            className="flex h-10 w-10 items-center justify-center rounded-lg"
+            style={{ backgroundColor: `${dept.color}20` }}
+          >
+            <Building2 className="h-5 w-5" style={{ color: dept.color }} />
+          </div>
+          <div>
+            <CardTitle className="text-lg text-text-heading">{dept.name}</CardTitle>
+            <CardDescription className="text-xs">/{dept.slug}</CardDescription>
+          </div>
+        </div>
+        <p className="mt-2 text-sm text-text-secondary">{dept.description}</p>
+      </CardHeader>
+      <CardContent className="pt-0">
+        <div className="space-y-2">
+          <div className="font-medium text-text-muted text-xs uppercase tracking-wider">
+            Routes ({dept.routes.length})
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {dept.routes.map((route) => (
+              <div
+                key={route.path}
+                className="flex items-center gap-2 rounded bg-bg-tertiary px-2 py-1.5 text-xs"
+              >
+                <span className="text-text-muted">{routeIcons[route.name]}</span>
+                <span className="truncate text-text-secondary" title={route.description}>
+                  {route.name}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="mt-4 space-y-2">
+          <div className="font-medium text-text-muted text-xs uppercase tracking-wider">
+            Required Roles
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {dept.roles.map((role) => (
+              <Badge
+                key={role}
+                variant={
+                  role === 'admin' ? 'destructive' : role === 'supervisor' ? 'default' : 'secondary'
+                }
+                className="text-[10px]"
+              >
+                {role.replace(/_/g, ' ')}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function DepartmentBreakdown() {
   const totalRoutes = DEPARTMENTS.reduce((acc, d) => acc + d.routes.length, 0);
@@ -113,72 +176,7 @@ export default function DepartmentBreakdown() {
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {DEPARTMENTS.map((dept) => (
-          <Card key={dept.id} className="overflow-hidden">
-            {/* Header with department color */}
-            <div className="h-1" style={{ backgroundColor: dept.color }} />
-
-            <CardHeader className="pb-3">
-              <div className="flex items-center gap-3">
-                <div
-                  className="flex h-10 w-10 items-center justify-center rounded-lg"
-                  style={{ backgroundColor: `${dept.color}20` }}
-                >
-                  <Building2 className="h-5 w-5" style={{ color: dept.color }} />
-                </div>
-                <div>
-                  <CardTitle className="text-lg text-text-heading">{dept.name}</CardTitle>
-                  <CardDescription className="text-xs">/{dept.slug}</CardDescription>
-                </div>
-              </div>
-              <p className="mt-2 text-sm text-text-secondary">{dept.description}</p>
-            </CardHeader>
-
-            <CardContent className="pt-0">
-              {/* Routes */}
-              <div className="space-y-2">
-                <div className="font-medium text-text-muted text-xs uppercase tracking-wider">
-                  Routes ({dept.routes.length})
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {dept.routes.map((route) => (
-                    <div
-                      key={route.path}
-                      className="flex items-center gap-2 rounded bg-bg-tertiary px-2 py-1.5 text-xs"
-                    >
-                      <span className="text-text-muted">{routeIcons[route.name]}</span>
-                      <span className="truncate text-text-secondary" title={route.description}>
-                        {route.name}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Roles */}
-              <div className="mt-4 space-y-2">
-                <div className="font-medium text-text-muted text-xs uppercase tracking-wider">
-                  Required Roles
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {dept.roles.map((role) => (
-                    <Badge
-                      key={role}
-                      variant={
-                        role === 'admin'
-                          ? 'destructive'
-                          : role === 'supervisor'
-                            ? 'default'
-                            : 'secondary'
-                      }
-                      className="text-[10px]"
-                    >
-                      {role.replace(/_/g, ' ')}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+          <DepartmentBreakdownCard key={dept.id} dept={dept} />
         ))}
       </div>
 

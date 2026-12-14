@@ -1991,12 +1991,14 @@ module.exports = {
   },
   'shadow-card': {
     key: '{shadow-card}',
-    value: '0 2px 8px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06)',
+    value:
+      '0 2px 6px -1px rgba(15, 23, 42, 0.07), 0 12px 28px -8px rgba(15, 23, 42, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.75)',
     type: 'shadow',
     filePath: 'tokens.json',
     isSource: true,
     original: {
-      value: '0 2px 8px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06)',
+      value:
+        '0 2px 6px -1px rgba(15, 23, 42, 0.07), 0 12px 28px -8px rgba(15, 23, 42, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.75)',
       type: 'shadow',
       key: '{shadow-card}',
     },
@@ -2009,13 +2011,13 @@ module.exports = {
   'shadow-card-hover': {
     key: '{shadow-card-hover}',
     value:
-      '0 2px 4px rgba(0,0,0,0.02), 0 6px 16px rgba(0,0,0,0.04), 0 16px 40px rgba(0,0,0,0.04), 0 28px 64px rgba(0,0,0,0.05), inset 0 0 0 0.5px rgba(255, 255, 255, 0.8)',
+      '0 4px 10px -2px rgba(15, 23, 42, 0.09), 0 20px 44px -10px rgba(15, 23, 42, 0.15), 0 0 0 1px rgba(212, 175, 55, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
     type: 'shadow',
     filePath: 'tokens.json',
     isSource: true,
     original: {
       value:
-        '0 2px 4px rgba(0,0,0,0.02), 0 6px 16px rgba(0,0,0,0.04), 0 16px 40px rgba(0,0,0,0.04), 0 28px 64px rgba(0,0,0,0.05), inset 0 0 0 0.5px rgba(255, 255, 255, 0.8)',
+        '0 4px 10px -2px rgba(15, 23, 42, 0.09), 0 20px 44px -10px rgba(15, 23, 42, 0.15), 0 0 0 1px rgba(212, 175, 55, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
       type: 'shadow',
       key: '{shadow-card-hover}',
     },
@@ -2028,13 +2030,13 @@ module.exports = {
   'shadow-elevated': {
     key: '{shadow-elevated}',
     value:
-      '0 2px 4px rgba(0,0,0,0.02), 0 8px 20px rgba(0,0,0,0.03), 0 20px 48px rgba(0,0,0,0.03), 0 32px 72px rgba(0,0,0,0.04), inset 0 0 0 0.5px rgba(255, 255, 255, 0.7)',
+      '0 3px 8px -2px rgba(15, 23, 42, 0.08), 0 18px 40px -10px rgba(15, 23, 42, 0.13), 0 0 0 1px rgba(212, 175, 55, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
     type: 'shadow',
     filePath: 'tokens.json',
     isSource: true,
     original: {
       value:
-        '0 2px 4px rgba(0,0,0,0.02), 0 8px 20px rgba(0,0,0,0.03), 0 20px 48px rgba(0,0,0,0.03), 0 32px 72px rgba(0,0,0,0.04), inset 0 0 0 0.5px rgba(255, 255, 255, 0.7)',
+        '0 3px 8px -2px rgba(15, 23, 42, 0.08), 0 18px 40px -10px rgba(15, 23, 42, 0.13), 0 0 0 1px rgba(212, 175, 55, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
       type: 'shadow',
       key: '{shadow-elevated}',
     },
@@ -2097,12 +2099,14 @@ module.exports = {
   },
   'shadow-window': {
     key: '{shadow-window}',
-    value: '0 20px 48px rgba(0, 0, 0, 0.16), 0 0 1px rgba(0, 0, 0, 0.24)',
+    value:
+      '0 4px 10px -2px rgba(15, 23, 42, 0.1), 0 24px 56px -12px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(212, 175, 55, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
     type: 'shadow',
     filePath: 'tokens.json',
     isSource: true,
     original: {
-      value: '0 20px 48px rgba(0, 0, 0, 0.16), 0 0 1px rgba(0, 0, 0, 0.24)',
+      value:
+        '0 4px 10px -2px rgba(15, 23, 42, 0.1), 0 24px 56px -12px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(212, 175, 55, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
       type: 'shadow',
       key: '{shadow-window}',
     },
@@ -2112,14 +2116,92 @@ module.exports = {
     },
     path: ['shadow-window'],
   },
-  'shadow-diffusion-sm': {
-    key: '{shadow-diffusion-sm}',
-    value: '0 2px 4px -1px rgba(0, 0, 0, 0.04), 0 8px 12px -4px rgba(0, 0, 0, 0.03)',
+  'shadow-panel-sm': {
+    key: '{shadow-panel-sm}',
+    value:
+      '0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 10px -2px rgba(15, 23, 42, 0.08), 0 12px 24px -8px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(212, 175, 55, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9)',
     type: 'shadow',
     filePath: 'tokens.json',
     isSource: true,
     original: {
-      value: '0 2px 4px -1px rgba(0, 0, 0, 0.04), 0 8px 12px -4px rgba(0, 0, 0, 0.03)',
+      value:
+        '0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 10px -2px rgba(15, 23, 42, 0.08), 0 12px 24px -8px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(212, 175, 55, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9)',
+      type: 'shadow',
+      key: '{shadow-panel-sm}',
+    },
+    name: 'ShadowPanelSm',
+    attributes: {
+      category: 'shadow-panel-sm',
+    },
+    path: ['shadow-panel-sm'],
+  },
+  'shadow-panel': {
+    key: '{shadow-panel}',
+    value:
+      '0 2px 4px -1px rgba(15, 23, 42, 0.07), 0 8px 18px -4px rgba(15, 23, 42, 0.1), 0 20px 40px -12px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(212, 175, 55, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92)',
+    type: 'shadow',
+    filePath: 'tokens.json',
+    isSource: true,
+    original: {
+      value:
+        '0 2px 4px -1px rgba(15, 23, 42, 0.07), 0 8px 18px -4px rgba(15, 23, 42, 0.1), 0 20px 40px -12px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(212, 175, 55, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92)',
+      type: 'shadow',
+      key: '{shadow-panel}',
+    },
+    name: 'ShadowPanel',
+    attributes: {
+      category: 'shadow-panel',
+    },
+    path: ['shadow-panel'],
+  },
+  'shadow-panel-lg': {
+    key: '{shadow-panel-lg}',
+    value:
+      '0 3px 6px -2px rgba(15, 23, 42, 0.08), 0 14px 28px -6px rgba(15, 23, 42, 0.12), 0 32px 64px -16px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(212, 175, 55, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.95)',
+    type: 'shadow',
+    filePath: 'tokens.json',
+    isSource: true,
+    original: {
+      value:
+        '0 3px 6px -2px rgba(15, 23, 42, 0.08), 0 14px 28px -6px rgba(15, 23, 42, 0.12), 0 32px 64px -16px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(212, 175, 55, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.95)',
+      type: 'shadow',
+      key: '{shadow-panel-lg}',
+    },
+    name: 'ShadowPanelLg',
+    attributes: {
+      category: 'shadow-panel-lg',
+    },
+    path: ['shadow-panel-lg'],
+  },
+  'shadow-panel-hover': {
+    key: '{shadow-panel-hover}',
+    value:
+      '0 4px 8px -2px rgba(15, 23, 42, 0.09), 0 18px 36px -8px rgba(15, 23, 42, 0.14), 0 40px 80px -20px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(212, 175, 55, 0.16), 0 0 24px -4px rgba(212, 175, 55, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.98)',
+    type: 'shadow',
+    filePath: 'tokens.json',
+    isSource: true,
+    original: {
+      value:
+        '0 4px 8px -2px rgba(15, 23, 42, 0.09), 0 18px 36px -8px rgba(15, 23, 42, 0.14), 0 40px 80px -20px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(212, 175, 55, 0.16), 0 0 24px -4px rgba(212, 175, 55, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.98)',
+      type: 'shadow',
+      key: '{shadow-panel-hover}',
+    },
+    name: 'ShadowPanelHover',
+    attributes: {
+      category: 'shadow-panel-hover',
+    },
+    path: ['shadow-panel-hover'],
+  },
+  'shadow-diffusion-sm': {
+    key: '{shadow-diffusion-sm}',
+    value:
+      '0 1px 2px -1px rgba(15, 23, 42, 0.06), 0 6px 14px -4px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.7)',
+    type: 'shadow',
+    filePath: 'tokens.json',
+    isSource: true,
+    original: {
+      value:
+        '0 1px 2px -1px rgba(15, 23, 42, 0.06), 0 6px 14px -4px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.7)',
       type: 'shadow',
       key: '{shadow-diffusion-sm}',
     },
@@ -2131,12 +2213,14 @@ module.exports = {
   },
   'shadow-diffusion-md': {
     key: '{shadow-diffusion-md}',
-    value: '0 3px 5px -1px rgba(0, 0, 0, 0.04), 0 14px 18px -5px rgba(0, 0, 0, 0.03)',
+    value:
+      '0 2px 4px -1px rgba(15, 23, 42, 0.07), 0 12px 22px -6px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.75)',
     type: 'shadow',
     filePath: 'tokens.json',
     isSource: true,
     original: {
-      value: '0 3px 5px -1px rgba(0, 0, 0, 0.04), 0 14px 18px -5px rgba(0, 0, 0, 0.03)',
+      value:
+        '0 2px 4px -1px rgba(15, 23, 42, 0.07), 0 12px 22px -6px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.75)',
       type: 'shadow',
       key: '{shadow-diffusion-md}',
     },
@@ -2148,12 +2232,14 @@ module.exports = {
   },
   'shadow-diffusion-lg': {
     key: '{shadow-diffusion-lg}',
-    value: '0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 20px 25px -5px rgba(0, 0, 0, 0.03)',
+    value:
+      '0 3px 6px -1px rgba(15, 23, 42, 0.08), 0 20px 36px -8px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
     type: 'shadow',
     filePath: 'tokens.json',
     isSource: true,
     original: {
-      value: '0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 20px 25px -5px rgba(0, 0, 0, 0.03)',
+      value:
+        '0 3px 6px -1px rgba(15, 23, 42, 0.08), 0 20px 36px -8px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
       type: 'shadow',
       key: '{shadow-diffusion-lg}',
     },
@@ -2165,12 +2251,14 @@ module.exports = {
   },
   'shadow-diffusion-xl': {
     key: '{shadow-diffusion-xl}',
-    value: '0 4px 8px -2px rgba(0, 0, 0, 0.05), 0 28px 40px -8px rgba(0, 0, 0, 0.04)',
+    value:
+      '0 4px 10px -2px rgba(15, 23, 42, 0.09), 0 30px 56px -10px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
     type: 'shadow',
     filePath: 'tokens.json',
     isSource: true,
     original: {
-      value: '0 4px 8px -2px rgba(0, 0, 0, 0.05), 0 28px 40px -8px rgba(0, 0, 0, 0.04)',
+      value:
+        '0 4px 10px -2px rgba(15, 23, 42, 0.09), 0 30px 56px -10px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
       type: 'shadow',
       key: '{shadow-diffusion-xl}',
     },

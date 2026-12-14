@@ -15,6 +15,7 @@ import {
   Calculator,
   CalendarDays,
   CheckSquare,
+  ClipboardCheck,
   Database,
   Factory,
   FileSpreadsheet,
@@ -147,6 +148,14 @@ export const DEPARTMENTS_LIST = [
     iconColor: 'text-accent-gold',
     bgColor: 'bg-accent-gold/10 hover:bg-accent-gold/15',
     description: 'CEO & investor briefing deck & docs',
+  },
+  {
+    name: 'audit-equipment',
+    displayName: 'Audit Equipment',
+    icon: ClipboardCheck,
+    iconColor: 'text-accent-gold',
+    bgColor: 'bg-accent-gold/10 hover:bg-accent-gold/15',
+    description: 'Scanner audit & site tools audit',
   },
 ] as const;
 

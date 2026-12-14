@@ -134,14 +134,8 @@ export function MachineMonthlySummaryTab({
 
   // Derive Predictive Maintenance Metrics for all machines
   const predictiveMetrics = useMemo(() => {
-    return summaryRows.map((row) =>
-      computeMachinePredictiveMetrics({
-        summaryRow: row,
-        dayRows: [],
-        engineeringLogs: monthEngineeringLogs,
-      })
-    );
-  }, [summaryRows, monthEngineeringLogs]);
+    return summaryRows.map((row) => computeMachinePredictiveMetrics({ summaryRow: row }));
+  }, [summaryRows]);
 
   const topBottleneckMachines = useMemo(
     () =>

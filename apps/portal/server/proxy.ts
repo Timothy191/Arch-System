@@ -9,6 +9,7 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
+import { createLogger } from '@repo/logger/server';
 import { cacheEvictL1ByPrefix, cacheGet, cacheSet } from '@repo/redis/cache';
 import {
   type EmployeeRecord,
@@ -44,12 +45,17 @@ function copyCookies(source: NextResponse | undefined, target: NextResponse): vo
   }
 }
 
+const proxyLogger = createLogger('portal:proxy');
+
 /** Records a middleware-level job outcome without ever throwing. */
 function safeRecordJob(name: string, success: boolean): void {
   try {
     recordJobExecution(name, 0, success);
-  } catch {
-    // Metrics emission is best-effort; never let it break the request.
+  } catch (err) {
+    proxyLogger.warn(
+      { err: err instanceof Error ? err.message : String(err), name },
+      'Metrics emission skipped'
+    );
   }
 }
 
@@ -212,6 +218,7 @@ function isValidRedirect(path: string): boolean {
     /^\/availability-utilization(\/|$)/, // Availability & Utilization department
     /^\/office(\/|$)/, // Office department
     /^\/presentation(\/|$)/, // Presentation department
+    /^\/audit-equipment(\/|$)/, // Audit Equipment department
     /^\/database(\/|$)/, // Database department
     /^\/hub/, // Hub
     /^\/admin(\/|$)/, // Admin
@@ -237,6 +244,7 @@ export const DEPARTMENT_ROUTES = [
   'availability-utilization',
   'office',
   'presentation',
+  'audit-equipment',
   'overview',
 ];
 
@@ -322,32 +330,30 @@ async function resolveDeptUuid(
   return null;
 }
 
+const PUBLIC_BYPASS_PREFIXES = [
+  '/api/c66',
+  '/api/health',
+  '/api/metrics',
+  '/_vercel/speed-insights',
+  '/_vercel/insights',
+  '/reset-password',
+  '/update-password',
+] as const;
+
+const PUBLIC_BYPASS_EXACT_OR_SUB = ['/offline', '/privacy'] as const;
+
 function isPublicBypassPath(pathname: string): boolean {
+  if (PUBLIC_BYPASS_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+    return true;
+  }
   if (
-    pathname.startsWith('/api/c66') ||
-    pathname.startsWith('/api/health') ||
-    pathname.startsWith('/api/metrics') ||
-    pathname.startsWith('/_vercel/speed-insights') ||
-    pathname.startsWith('/_vercel/insights')
+    PUBLIC_BYPASS_EXACT_OR_SUB.some((base) => pathname === base || pathname.startsWith(`${base}/`))
   ) {
     return true;
   }
-
-  if (
-    pathname.startsWith('/reset-password') ||
-    pathname.startsWith('/update-password') ||
-    pathname === '/offline' ||
-    pathname.startsWith('/offline/') ||
-    pathname === '/privacy' ||
-    pathname.startsWith('/privacy/')
-  ) {
-    return true;
-  }
-
   if (PUBLIC_FILE_EXTENSIONS.test(pathname)) {
     return true;
   }
-
   return PUBLIC_ROOT_FILES.has(pathname) || /^\/workbox-.+\.js$/.test(pathname);
 }
 
@@ -471,6 +477,49 @@ async function resolveEmployeeSession({
   return employee;
 }
 
+const MANAGER_FAST_PATH_DEPTS = new Set(['presentation', 'overview', 'audit-equipment']);
+
+function hasStaticDeptAccess(
+  topSegment: string,
+  userDept: string | null,
+  accessible: readonly string[]
+): boolean {
+  const staticUuid = STATIC_DEPT_UUIDS[topSegment];
+  return Boolean(staticUuid && (userDept === staticUuid || accessible.includes(staticUuid)));
+}
+
+async function checkDepartmentIsolation(
+  request: NextRequest,
+  client: MiddlewareClient,
+  topSegment: string,
+  userRole: string,
+  userDept: string | null,
+  accessible: readonly string[]
+): Promise<NextResponse | null> {
+  if (userRole === 'admin' || (MANAGER_FAST_PATH_DEPTS.has(topSegment) && userRole === 'manager')) {
+    return null;
+  }
+  if (hasStaticDeptAccess(topSegment, userDept, accessible)) {
+    return null;
+  }
+
+  const deptUuid = await resolveDeptUuid(client.supabase, topSegment);
+  if (!deptUuid) {
+    return redirectWithError(request, 'unknown_department', client.response);
+  }
+
+  const hasAccess = userDept === deptUuid || accessible.includes(deptUuid);
+  return hasAccess ? null : redirectWithError(request, 'unauthorized_department', client.response);
+}
+
+function isToolsRouteRestricted(secondSegment: string | undefined, userRole: string): boolean {
+  return Boolean(
+    secondSegment === 'tools' &&
+      RESTRICTED_ROUTES.tools &&
+      !RESTRICTED_ROUTES.tools.includes(userRole)
+  );
+}
+
 async function enforceRouteAccess(
   request: NextRequest,
   client: MiddlewareClient,
@@ -478,15 +527,9 @@ async function enforceRouteAccess(
   employee: EmployeeRecord | null
 ): Promise<NextResponse | null> {
   const userRole = normalizeRole(employee?.role);
-  const userDept = employee?.department_id ?? null;
-  const accessible = employee?.accessible_departments ?? [];
-
   const pathSegments = pathname.split('/').filter(Boolean);
   const topSegment = pathSegments[0];
-  const secondSegment = pathSegments[1];
 
-  // Check restricted top-level routes using longest-prefix matching so
-  // nested routes like `/admin/support` can grant narrower/broader overrides.
   const matchedRestrictedRoute = Object.entries(RESTRICTED_ROUTES)
     .filter(([route]) => pathname === `/${route}` || pathname.startsWith(`/${route}/`))
     .sort(([routeA], [routeB]) => routeB.length - routeA.length)[0];
@@ -495,45 +538,45 @@ async function enforceRouteAccess(
     return redirectWithError(request, 'unauthorized_department', client.response);
   }
 
-  // Also check /{dept}/tools restriction
-  if (
-    secondSegment === 'tools' &&
-    RESTRICTED_ROUTES.tools &&
-    !RESTRICTED_ROUTES.tools.includes(userRole)
-  ) {
+  if (isToolsRouteRestricted(pathSegments[1], userRole)) {
     return redirectWithError(request, 'unauthorized_department', client.response);
   }
 
-  // Check department isolation
   if (topSegment && DEPARTMENT_ROUTES.includes(topSegment)) {
-    // PERF: admins can access every department, and managers always have access
-    // to the executive Presentation and System Overview modules without a DB round-trip.
-    if (
-      userRole === 'admin' ||
-      ((topSegment === 'presentation' || topSegment === 'overview') && userRole === 'manager')
-    ) {
-      return null;
-    }
-
-    // PERF: Fast-path static department UUID match (0ms, zero network round-trips)
-    // when the user's primary or accessible departments match the canonical static UUID.
-    const staticUuid = STATIC_DEPT_UUIDS[topSegment];
-    if (staticUuid && (userDept === staticUuid || accessible.includes(staticUuid))) {
-      return null;
-    }
-
-    const deptUuid = await resolveDeptUuid(client.supabase, topSegment);
-    if (!deptUuid) {
-      return redirectWithError(request, 'unknown_department', client.response);
-    }
-
-    const hasAccess = userDept === deptUuid || accessible.includes(deptUuid);
-    if (!hasAccess) {
-      return redirectWithError(request, 'unauthorized_department', client.response);
-    }
+    return checkDepartmentIsolation(
+      request,
+      client,
+      topSegment,
+      userRole,
+      employee?.department_id ?? null,
+      employee?.accessible_departments ?? []
+    );
   }
 
   return null;
+}
+
+function buildLoginRedirect(
+  request: NextRequest,
+  pathname: string,
+  sourceResponse?: NextResponse
+): NextResponse {
+  const redirectUrl = new URL('/login', request.url);
+  if (isValidRedirect(pathname)) {
+    redirectUrl.searchParams.set('redirect', pathname);
+  }
+  const redirectResponse = NextResponse.redirect(redirectUrl);
+  if (sourceResponse) copyCookies(sourceResponse, redirectResponse);
+  return redirectResponse;
+}
+
+async function signOutExpiredSession(client: MiddlewareClient, userId?: string): Promise<void> {
+  await client.supabase.auth.signOut();
+  if (!userId) return;
+  sessionPrefetchL1.delete(userId);
+  await revokeSession(userId, { reason: 'logout' }).catch(() => {
+    cacheEvictL1ByPrefix(`arch:auth:employee:${userId}`);
+  });
 }
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
@@ -554,54 +597,27 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   if (isPublicBypassPath(pathname)) {
     const res = NextResponse.next();
-    // Allow browsers/CDN to serve stale public assets/pages while revalidating,
-    // reducing page-switch latency without touching auth-gated routes.
     res.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=300');
     return res;
   }
 
-  if (pathname.startsWith('/login')) {
-    return handleLoginRoute(request);
-  }
-
-  if (!hasSupabaseSessionCookie(request)) {
-    const redirectUrl = new URL('/login', request.url);
-    if (isValidRedirect(pathname)) {
-      redirectUrl.searchParams.set('redirect', pathname);
-    }
-    return NextResponse.redirect(redirectUrl);
-  }
+  if (pathname.startsWith('/login')) return handleLoginRoute(request);
+  if (!hasSupabaseSessionCookie(request)) return buildLoginRedirect(request, pathname);
 
   const client = await createMiddlewareClient(request);
   let { user, shouldSignOut } = await extractClaimsUser(client);
 
   if (shouldSignOut) {
-    await client.supabase.auth.signOut();
-    if (user?.id) {
-      const signedOut = user.id;
-      sessionPrefetchL1.delete(signedOut);
-      await revokeSession(signedOut, { reason: 'logout' }).catch(() => {
-        cacheEvictL1ByPrefix(`arch:auth:employee:${signedOut}`);
-      });
-    }
+    await signOutExpiredSession(client, user?.id);
     user = null;
   }
 
-  if (!user) {
-    const redirectUrl = new URL('/login', request.url);
-    if (isValidRedirect(pathname)) {
-      redirectUrl.searchParams.set('redirect', pathname);
-    }
-    const redirectResponse = NextResponse.redirect(redirectUrl);
-    copyCookies(client.response, redirectResponse);
-    return redirectResponse;
-  }
+  if (!user) return buildLoginRedirect(request, pathname, client.response);
 
-  const isPrefetchRequest = isRouterPrefetchRequest(request);
   const employee = await resolveEmployeeSession({
     client,
     userId: user.id,
-    isPrefetchRequest,
+    isPrefetchRequest: isRouterPrefetchRequest(request),
   });
   const accessDeniedResponse = await enforceRouteAccess(request, client, pathname, employee);
   if (accessDeniedResponse) {

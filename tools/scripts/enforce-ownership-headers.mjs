@@ -118,7 +118,10 @@ function hasHeader(file) {
 
 const fix = process.argv.includes('--fix');
 const staged = process.argv.includes('--staged');
-const files = trackedSourceFiles({ staged });
+// `git ls-files` lists tracked paths even when the working-tree file is
+// deleted (staged deletion or rm'd before commit) — there is nothing to
+// check or fix in a missing file, so filter to what actually exists.
+const files = trackedSourceFiles({ staged }).filter((file) => fs.existsSync(path.join(ROOT, file)));
 const missing = files.filter((file) => !hasHeader(file));
 
 if (missing.length === 0) {

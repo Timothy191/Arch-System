@@ -12,7 +12,7 @@
 
 import type { DepartmentPermission, EmployeeRecordType } from '@repo/contract';
 import { BadgeCheck, Check, ShieldCheck, UserCheck } from 'lucide-react';
-import type { AdminDepartmentOption } from './actions';
+import type { AdminDepartmentOption, AdminSiteOption } from './actions';
 
 const SECTION_BOX_CLASS =
   'space-y-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-secondary)] p-3.5';
@@ -382,6 +382,116 @@ export function EmployeeAccessPermissionsSection(options: {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function SiteWriteCard(options: {
+  readonly site: AdminSiteOption;
+  readonly granted: boolean;
+  readonly onToggle: (siteId: string) => void;
+}) {
+  const { site, granted, onToggle } = options;
+  const cardStateClass = granted
+    ? 'border-[var(--accent-emerald)] bg-[var(--bg-primary)] shadow-xs'
+    : 'border-[var(--border-default)] bg-[var(--bg-primary)]/70 hover:border-[var(--border-strong)]';
+  const checkboxStateClass = granted
+    ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald)] text-[var(--bg-void)]'
+    : 'border-[var(--border-strong)] bg-[var(--bg-primary)] text-transparent';
+
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={granted}
+      aria-label={`${site.name} write access`}
+      data-testid={`site-perm-${site.id}`}
+      onClick={() => onToggle(site.id)}
+      className={`${DEPT_CARD_BASE_CLASS} ${cardStateClass}`}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-medium text-[var(--text-heading)] text-sm">{site.name}</div>
+        <div
+          className={
+            granted
+              ? 'font-medium text-[11px] text-[var(--accent-emerald)]'
+              : 'text-[11px] text-[var(--text-muted)]'
+          }
+        >
+          {granted ? 'Read + Write' : 'Read Only'}
+        </div>
+      </div>
+      <span aria-hidden="true" className={`${CHECKBOX_SQUARE_BASE_CLASS} ${checkboxStateClass}`}>
+        <Check className="h-3 w-3 stroke-[3]" />
+      </span>
+    </button>
+  );
+}
+
+/**
+ * Per-site write grants for Control Room excavator activity. Every role other
+ * than `admin` writes only on granted sites; viewers stay read-only everywhere.
+ */
+export function EmployeeSitePermissionsSection(options: {
+  readonly sites: readonly AdminSiteOption[];
+  readonly sitePermissions: Readonly<Record<string, boolean>>;
+  readonly onToggleSite: (siteId: string) => void;
+  readonly onApplyBulk: (grantAll: boolean) => void;
+}) {
+  const { sites, sitePermissions, onToggleSite, onApplyBulk } = options;
+  const grantedCount = sites.filter((site) => sitePermissions[site.id]).length;
+
+  return (
+    <div data-testid="site-write-permissions-section" className={SECTION_BOX_CLASS}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-[var(--accent-emerald)]" aria-hidden="true" />
+          <div>
+            <span className="block font-semibold text-[var(--text-heading)] text-sm">
+              Site Write Permissions
+            </span>
+            <span className="text-[var(--text-muted)] text-xs">
+              {`${grantedCount} of ${sites.length} site(s) granted · Admins bypass grants`}
+            </span>
+          </div>
+        </div>
+
+        {sites.length > 0 && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onApplyBulk(false)}
+              className="rounded border border-[var(--border-default)] bg-[var(--bg-primary)] px-2 py-1 font-medium text-[var(--text-body)] text-xs transition-colors hover:border-[var(--border-strong)]"
+            >
+              Revoke All
+            </button>
+            <button
+              type="button"
+              onClick={() => onApplyBulk(true)}
+              className="rounded border border-[var(--accent-emerald)] bg-[var(--bg-primary)] px-2 py-1 font-medium text-[var(--accent-emerald)] text-xs transition-colors hover:bg-[var(--bg-tertiary)]"
+            >
+              Grant All
+            </button>
+          </div>
+        )}
+      </div>
+
+      {sites.length === 0 ? (
+        <div className="rounded-lg border border-[var(--border-default)] border-dashed bg-[var(--bg-primary)]/60 px-3 py-3 text-center text-[var(--text-muted)] text-xs">
+          No active sites found. Add sites in Admin → Sites before granting write access.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {sites.map((site) => (
+            <SiteWriteCard
+              key={site.id}
+              site={site}
+              granted={Boolean(sitePermissions[site.id])}
+              onToggle={onToggleSite}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

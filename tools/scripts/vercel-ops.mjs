@@ -174,7 +174,7 @@ async function main() {
 
     case 'verify': {
       const urlArg =
-        extraArgs.find((a) => a.startsWith('--url=')) || '--url=https://arch-system.vercel.app';
+        extraArgs.find((a) => a.startsWith('--url=')) || '--url=https://plantcorarch.app';
       console.log(
         chalk.bold(chalk.blue(`🔍 [VERIFY] Running post-deploy live probes (${urlArg})...`))
       );

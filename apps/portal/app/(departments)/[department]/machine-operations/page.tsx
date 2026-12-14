@@ -103,7 +103,6 @@ export default async function MachineOperationsPage({
       .select(
         '*, machine:machines(name, machine_type, bin_factor, serial_number), operator:operators(full_name), site:sites(name), delay_entries:delay_entries(*, delay_category:delay_categories(*))'
       )
-      .eq('department_id', deptId)
       .eq('shift_date', today)
       .order('start_time', { ascending: false }),
     supabase

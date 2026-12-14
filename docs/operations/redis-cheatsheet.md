@@ -117,3 +117,32 @@ Arch-System's `@repo/redis` client is 100% wire-compatible with [Dragonfly](http
 - **Protocol Compatibility**: Full RESP2 and RESP3 wire compliance.
 - **Zero Monorepo Changes**: Simply set `REDIS_URL=redis://<dragonfly-host>:6379`.
 - **Throughput Advantage**: Multi-threaded shared-nothing architecture delivers up to 25x higher stream and cache ingestion throughput with sub-millisecond p99 latency.
+
+---
+
+## 8. Production: Upstash REST Transport
+
+Production does not use a TCP Redis connection. `@repo/redis` selects the serverless HTTP adapter whenever
+`REDIS_URL` is an `http(s)` URL or Upstash REST credentials are present on Vercel
+(`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`, with `SERVERLESS_REDIS_URL`/`KV_REST_API_*` as
+fallbacks). `redis-cli` therefore only applies to local development; use the Upstash console or REST
+calls against production.
+
+- **Durability & persistence**: managed by Upstash (REST service). There is no local AOF/RDB file to
+  inspect or copy; confirm the database's eviction policy and max memory in the Upstash console and
+  treat Redis as an expendable cache/coordination layer, not a system of record.
+- **Parity testing**: `packages/redis/tests/integration/upstash-rest-parity.integration.test.ts` runs the
+  same cache, counter, and lock façade calls over REST. It is skipped unless both REST variables are
+  set; run it after any `@repo/redis` transport change:
+
+  ```bash
+  UPSTASH_REDIS_REST_URL=... UPSTASH_REDIS_REST_TOKEN=... \
+    pnpm --filter @repo/redis test:integration --testPathPatterns upstash-rest-parity
+  ```
+
+- **Pub/Sub**: not supported over REST; the adapter rejects subscribe/publish calls. Real-time fan-out
+  uses Supabase Realtime, not Redis pub/sub.
+- **Rate limits & latency**: REST commands are a network round-trip each; the façade pipelines its
+  fan-out (counters, tag invalidation) to keep them coalesced. Avoid `monitor`-style debugging in
+  production — use Upstash request logs instead.
+- **Outage procedure**: see `docs/operations/runbooks/redis-unavailable.md`.

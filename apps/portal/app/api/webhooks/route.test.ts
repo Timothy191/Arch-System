@@ -23,6 +23,13 @@ jest.mock('next/cache', () => ({
   revalidatePath: jest.fn(),
 }));
 
+// assertSafeResolvedUrl performs a real dns.lookup for non-IP hosts; keep unit
+// tests deterministic and offline by resolving to a public address instantly.
+jest.mock('node:dns/promises', () => {
+  const lookup = jest.fn(async () => [{ address: '93.184.216.34', family: 4 }]);
+  return { __esModule: true, default: { lookup }, lookup };
+});
+
 const { createServerSupabaseClient } = jest.requireMock('@repo/supabase/server');
 
 process.env.INTEGRATION_ENCRYPTION_KEY = 'test-integration-key-32-chars-min!';

@@ -159,6 +159,7 @@ export default async function HourlyLoadsPage({
               shiftDate={today}
               shiftType={initialShift}
               operationalToday={operationalToday}
+              showShiftSelector={true}
             />
             <div className="gold-steel-border gold-steel-border-slim inline-flex items-center gap-2 rounded-full border border-accent-gold/50 bg-white/90 px-3 py-1 font-mono font-semibold text-[var(--accent-blue)] text-xs shadow-2xs">
               <Logo variant="gold" className="h-3.5 w-3.5 shrink-0" />

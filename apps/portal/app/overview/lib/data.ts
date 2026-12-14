@@ -476,6 +476,32 @@ export const DEPARTMENTS = [
     ],
     roles: ['admin', 'manager', 'executive'],
   },
+  {
+    id: 'audit-equipment',
+    name: 'Audit Equipment',
+    slug: 'audit-equipment',
+    description:
+      'Handheld C66 scanner verification, calibration readiness, and site tools audit logs',
+    color: '#d97706',
+    routes: [
+      {
+        path: '/audit-equipment',
+        name: 'Audit Equipment',
+        description: 'Default scanner audit workspace',
+      },
+      {
+        path: '/audit-equipment/scanner-audit',
+        name: 'Scanner Audit',
+        description: 'Handheld C66 scanner verification & device telemetry audit',
+      },
+      {
+        path: '/audit-equipment/tools-audit',
+        name: 'Tools Audit',
+        description: 'Site tools & calibrated equipment inspection ledger',
+      },
+    ],
+    roles: ['admin', 'manager', 'executive'],
+  },
 ];
 
 // Navigation graph nodes and edges for XYFlow

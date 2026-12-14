@@ -11,6 +11,7 @@
 
 /* global RequestInfo, RequestInit */
 
+import { FetchTimeoutError } from '@repo/errors';
 import { serverLogger } from '@repo/logger';
 import { createServerClient } from '@supabase/ssr';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -23,6 +24,11 @@ export { createClient, type SupabaseClient };
 const SLOW_QUERY_THRESHOLD_MS = 500;
 const HTTP_STATUS_UNAUTHORIZED = 401;
 const HTTP_STATUS_FORBIDDEN = 403;
+
+// A Supabase request must never block a prerender indefinitely. When the
+// database is unreachable, fail fast so Next.js can degrade to a fallback
+// snapshot instead of killing the page after the 60s prerender budget.
+const FETCH_TIMEOUT_MS = 10_000;
 
 export interface InstrumentedFetchOptions {
   readonly isHealthProbe?: boolean;
@@ -121,11 +127,38 @@ async function executeInstrumentedFetch(params: ExecuteInstrumentedFetchParams):
   let response: Response | null = null;
   let success = false;
 
+  // Bound every Supabase fetch so an unreachable/slow database cannot hang a
+  // prerender (or request) beyond the timeout budget. `Promise.race`-style
+  // timeouts in callers do not cancel the underlying fetch, so the abort
+  // signal is attached directly to `fetch()` to tear down the TCP connection.
+  const timeoutController = new AbortController();
+  const timeoutTimer = setTimeout(() => timeoutController.abort(), FETCH_TIMEOUT_MS);
+  const mergedSignal =
+    init?.signal && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([init.signal, timeoutController.signal])
+      : timeoutController.signal;
+
   try {
-    response = await fetch(input, init);
+    response = await fetch(input, { ...init, signal: mergedSignal });
     success = response.ok;
     return response;
+  } catch (err) {
+    // Translate a timeout-driven abort into a structured FetchTimeoutError so
+    // callers (and Sentry/error boundaries) can distinguish it from other
+    // network failures and degrade to a fallback snapshot. A caller-initiated
+    // abort (request cancelled) must propagate unchanged instead.
+    if ((err as DOMException)?.name === 'AbortError' && timeoutController.signal.aborted) {
+      throw new FetchTimeoutError(`Supabase fetch timed out after ${FETCH_TIMEOUT_MS}ms`, {
+        timeoutMs: FETCH_TIMEOUT_MS,
+        url: resolveRequestUrl(input),
+        method: init?.method ?? 'GET',
+        cause: err,
+        context: { isHealthProbe },
+      });
+    }
+    throw err;
   } finally {
+    clearTimeout(timeoutTimer);
     const elapsedMs = performance.now() - start;
     const urlStr = resolveRequestUrl(input);
     const method = init?.method ?? 'GET';
@@ -250,35 +283,44 @@ export interface AuthIdentity {
  */
 const userIdentityCache = new WeakMap<object, Promise<AuthIdentity | null>>();
 
-async function resolveUserSafely(
-  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>
-): Promise<AuthIdentity | null> {
-  try {
-    if (typeof supabase.auth.getClaims === 'function') {
-      const { data, error } = await supabase.auth.getClaims();
-      const sub = data?.claims?.sub;
-      if (error || !sub) {
-        return null;
-      }
-      const email = data.claims.email;
-      return { id: sub, email: typeof email === 'string' ? email : null };
-    }
-    if (typeof supabase.auth.getUser === 'function') {
-      const { data, error } = await supabase.auth.getUser();
-      if (error || !data?.user?.id) {
-        return null;
-      }
-      return { id: data.user.id, email: data.user.email ?? null };
-    }
+type ServerSupabase = Awaited<ReturnType<typeof createServerSupabaseClient>>;
+
+async function tryGetClaimsIdentity(
+  supabase: ServerSupabase
+): Promise<AuthIdentity | null | undefined> {
+  if (typeof supabase.auth.getClaims !== 'function') {
+    return undefined;
+  }
+  const { data, error } = await supabase.auth.getClaims();
+  const sub = data?.claims?.sub;
+  if (error || !sub) {
     return null;
+  }
+  const email = data.claims.email;
+  return { id: sub, email: typeof email === 'string' ? email : null };
+}
+
+async function tryGetUserIdentity(supabase: ServerSupabase): Promise<AuthIdentity | null> {
+  if (typeof supabase.auth.getUser !== 'function') {
+    return null;
+  }
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data?.user?.id) {
+    return null;
+  }
+  return { id: data.user.id, email: data.user.email ?? null };
+}
+
+async function resolveUserSafely(supabase: ServerSupabase): Promise<AuthIdentity | null> {
+  try {
+    const claimsIdentity = await tryGetClaimsIdentity(supabase);
+    return claimsIdentity === undefined ? await tryGetUserIdentity(supabase) : claimsIdentity;
   } catch (_error) {
     return null;
   }
 }
 
-export async function getUserSafely(
-  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>
-): Promise<AuthIdentity | null> {
+export async function getUserSafely(supabase: ServerSupabase): Promise<AuthIdentity | null> {
   if (!supabase || typeof supabase !== 'object') {
     return null;
   }

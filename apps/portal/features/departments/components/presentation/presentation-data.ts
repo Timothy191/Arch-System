@@ -16,6 +16,7 @@ import { cacheLife, cacheTag, tagDepartment } from '@/lib/server-cache';
 
 const MS_PER_DAY = 86_400_000;
 const DAYS_IN_WINDOW = 30;
+const SNAPSHOT_QUERY_TIMEOUT_MS = 5_000;
 const PERCENT_SCALE = 100;
 const DEFAULT_SYSTEM_MODULES = 15;
 const DEFAULT_MIGRATIONS_COUNT = 227;
@@ -46,6 +47,23 @@ interface HeadCountQueryResult {
   readonly error: unknown;
 }
 
+/**
+ * Bound each count query so a slow/unreachable database degrades to the
+ * fallback snapshot instead of exceeding the `'use cache'` prerender budget
+ * and failing the production build.
+ */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out after ${ms}ms`)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function resolveSettledCount(
   settled: PromiseSettledResult<HeadCountQueryResult>
 ): Promise<{ readonly value: number; readonly hasLiveHit: boolean }> {
@@ -59,45 +77,53 @@ async function resolveSettledCount(
   };
 }
 
-/**
- * Loads non-PII, aggregate operational metrics across Arch-System tables
- * to hydrate the CEO & Investor Presentation Deck cleanly.
- */
-export async function loadPresentationSnapshot(): Promise<PresentationSnapshot> {
-  const nowMs = Date.now();
-  const generatedAtIso = new Date(nowMs).toISOString();
-  const resolvedSinceIso = new Date(nowMs - MS_PER_DAY).toISOString();
-  const windowSinceIso = new Date(nowMs - DAYS_IN_WINDOW * MS_PER_DAY).toISOString();
-  const windowDateStr = windowSinceIso.slice(0, 10);
+type ReadReplicaDb = NonNullable<Awaited<ReturnType<typeof createReadReplicaClient>>>;
 
-  let db: Awaited<ReturnType<typeof createReadReplicaClient>> | null = null;
+interface ResolvedCount {
+  readonly value: number;
+  readonly hasLiveHit: boolean;
+}
+
+interface ResolvedCounts {
+  readonly departments: ResolvedCount;
+  readonly machines: ResolvedCount;
+  readonly activeMachines: ResolvedCount;
+  readonly activeBreakdowns: ResolvedCount;
+  readonly resolvedBreakdowns: ResolvedCount;
+  readonly tires: ResolvedCount;
+  readonly installedTires: ResolvedCount;
+  readonly dailyLogs: ResolvedCount;
+  readonly accessEvents: ResolvedCount;
+}
+
+const EMPTY_COUNT: ResolvedCount = { value: 0, hasLiveHit: false };
+const EMPTY_RESOLVED_COUNTS: ResolvedCounts = {
+  departments: EMPTY_COUNT,
+  machines: EMPTY_COUNT,
+  activeMachines: EMPTY_COUNT,
+  activeBreakdowns: EMPTY_COUNT,
+  resolvedBreakdowns: EMPTY_COUNT,
+  tires: EMPTY_COUNT,
+  installedTires: EMPTY_COUNT,
+  dailyLogs: EMPTY_COUNT,
+  accessEvents: EMPTY_COUNT,
+};
+
+async function tryCreateReadReplicaClient(): Promise<ReadReplicaDb | null> {
   try {
-    db = await createReadReplicaClient([]);
+    return await createReadReplicaClient([]);
   } catch {
-    db = null;
+    return null;
   }
+}
 
-  if (!db) {
-    return {
-      totalDepartments: DEFAULT_SYSTEM_MODULES,
-      totalMachines: 0,
-      activeMachines: 0,
-      fleetAvailabilityPct: DEFAULT_FLEET_AVAILABILITY_PCT,
-      activeBreakdowns: 0,
-      resolvedBreakdowns24h: 0,
-      totalTires: 0,
-      installedTires: 0,
-      dailyLogsLast30d: 0,
-      accessEventsLast30d: 0,
-      migrationsCount: DEFAULT_MIGRATIONS_COUNT,
-      rlsCoveragePct: DEFAULT_RLS_COVERAGE_PCT,
-      verificationGatesCount: DEFAULT_VERIFICATION_GATES,
-      isLiveTelemetry: false,
-      generatedAtIso,
-    };
-  }
-
-  const settled = await Promise.allSettled([
+function buildCountQueries(
+  db: ReadReplicaDb,
+  resolvedSinceIso: string,
+  windowDateStr: string,
+  windowSinceIso: string
+): PromiseLike<HeadCountQueryResult>[] {
+  return [
     db.from('departments').select('id', { count: 'exact', head: true }),
     db.from('machines').select('id', { count: 'exact', head: true }),
     db.from('machines').select('id', { count: 'exact', head: true }).eq('active', true),
@@ -121,24 +147,39 @@ export async function loadPresentationSnapshot(): Promise<PresentationSnapshot> 
       .from('access_logs')
       .select('id', { count: 'exact', head: true })
       .gte('scanned_at', windowSinceIso),
-  ]);
+  ];
+}
 
-  const emptyCount = { value: 0, hasLiveHit: false } as const;
-  const resolved = await Promise.all(settled.map((item) => resolveSettledCount(item)));
-  const deptCountRes = resolved[0] ?? emptyCount;
-  const totalMachinesRes = resolved[1] ?? emptyCount;
-  const activeMachinesRes = resolved[2] ?? emptyCount;
-  const activeBreakdownsRes = resolved[3] ?? emptyCount;
-  const resolvedBreakdownsRes = resolved[4] ?? emptyCount;
-  const totalTiresRes = resolved[5] ?? emptyCount;
-  const installedTiresRes = resolved[6] ?? emptyCount;
-  const dailyLogsRes = resolved[7] ?? emptyCount;
-  const accessEventsRes = resolved[8] ?? emptyCount;
+async function resolveCountResults(
+  settled: PromiseSettledResult<HeadCountQueryResult>[]
+): Promise<ResolvedCounts> {
+  const [
+    departments,
+    machines,
+    activeMachines,
+    activeBreakdowns,
+    resolvedBreakdowns,
+    tires,
+    installedTires,
+    dailyLogs,
+    accessEvents,
+  ] = await Promise.all(settled.map((item) => resolveSettledCount(item)));
+  return {
+    departments: departments ?? EMPTY_COUNT,
+    machines: machines ?? EMPTY_COUNT,
+    activeMachines: activeMachines ?? EMPTY_COUNT,
+    activeBreakdowns: activeBreakdowns ?? EMPTY_COUNT,
+    resolvedBreakdowns: resolvedBreakdowns ?? EMPTY_COUNT,
+    tires: tires ?? EMPTY_COUNT,
+    installedTires: installedTires ?? EMPTY_COUNT,
+    dailyLogs: dailyLogs ?? EMPTY_COUNT,
+    accessEvents: accessEvents ?? EMPTY_COUNT,
+  };
+}
 
-  const totalMachines = totalMachinesRes.value;
-  const activeMachines = activeMachinesRes.value;
-  const activeBreakdowns = activeBreakdownsRes.value;
-
+function assembleSnapshot(counts: ResolvedCounts, generatedAtIso: string): PresentationSnapshot {
+  const activeMachines = counts.activeMachines.value;
+  const activeBreakdowns = counts.activeBreakdowns.value;
   const computedAvailability =
     activeMachines > 0
       ? Number(
@@ -149,29 +190,48 @@ export async function loadPresentationSnapshot(): Promise<PresentationSnapshot> 
         )
       : DEFAULT_FLEET_AVAILABILITY_PCT;
 
-  const isLiveTelemetry =
-    deptCountRes.hasLiveHit ||
-    totalMachinesRes.hasLiveHit ||
-    activeBreakdownsRes.hasLiveHit ||
-    totalTiresRes.hasLiveHit;
-
   return {
-    totalDepartments: Math.max(deptCountRes.value, DEFAULT_SYSTEM_MODULES),
-    totalMachines,
+    totalDepartments: Math.max(counts.departments.value, DEFAULT_SYSTEM_MODULES),
+    totalMachines: counts.machines.value,
     activeMachines,
     fleetAvailabilityPct: computedAvailability,
     activeBreakdowns,
-    resolvedBreakdowns24h: resolvedBreakdownsRes.value,
-    totalTires: totalTiresRes.value,
-    installedTires: installedTiresRes.value,
-    dailyLogsLast30d: dailyLogsRes.value,
-    accessEventsLast30d: accessEventsRes.value,
+    resolvedBreakdowns24h: counts.resolvedBreakdowns.value,
+    totalTires: counts.tires.value,
+    installedTires: counts.installedTires.value,
+    dailyLogsLast30d: counts.dailyLogs.value,
+    accessEventsLast30d: counts.accessEvents.value,
     migrationsCount: DEFAULT_MIGRATIONS_COUNT,
     rlsCoveragePct: DEFAULT_RLS_COVERAGE_PCT,
     verificationGatesCount: DEFAULT_VERIFICATION_GATES,
-    isLiveTelemetry,
+    isLiveTelemetry:
+      counts.departments.hasLiveHit ||
+      counts.machines.hasLiveHit ||
+      counts.activeBreakdowns.hasLiveHit ||
+      counts.tires.hasLiveHit,
     generatedAtIso,
   };
+}
+
+/**
+ * Loads non-PII, aggregate operational metrics across Arch-System tables
+ * to hydrate the CEO & Investor Presentation Deck cleanly.
+ */
+export async function loadPresentationSnapshot(): Promise<PresentationSnapshot> {
+  const nowMs = Date.now();
+  const generatedAtIso = new Date(nowMs).toISOString();
+  const db = await tryCreateReadReplicaClient();
+  if (!db) return assembleSnapshot(EMPTY_RESOLVED_COUNTS, generatedAtIso);
+
+  const resolvedSinceIso = new Date(nowMs - MS_PER_DAY).toISOString();
+  const windowSinceIso = new Date(nowMs - DAYS_IN_WINDOW * MS_PER_DAY).toISOString();
+  const settled = await Promise.allSettled(
+    buildCountQueries(db, resolvedSinceIso, windowSinceIso.slice(0, 10), windowSinceIso).map(
+      (query) => withTimeout(Promise.resolve(query), SNAPSHOT_QUERY_TIMEOUT_MS)
+    )
+  );
+
+  return assembleSnapshot(await resolveCountResults(settled), generatedAtIso);
 }
 
 /**

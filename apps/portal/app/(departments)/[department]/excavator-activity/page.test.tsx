@@ -60,6 +60,26 @@ jest.mock('~/lib/dept-context', () => ({
   ),
 }));
 
+const mockGetAuthenticatedEmployee = jest.fn();
+
+jest.mock('@repo/supabase', () => ({
+  getAuthenticatedEmployee: (...args: unknown[]) => mockGetAuthenticatedEmployee(...args),
+}));
+
+jest.mock('@repo/supabase/service-role', () => ({
+  createServiceRoleClient: jest.fn(() => ({
+    from: (...args: unknown[]) => mockFrom(...args),
+  })),
+}));
+
+jest.mock('~/lib/site-access', () => ({
+  loadSiteAccessContext: jest.fn(async () => ({
+    canWriteAllSites: true,
+    writableSiteIds: new Set<string>(),
+    grantsConfigured: true,
+  })),
+}));
+
 jest.mock('./ExcavatorActivityTelemetryOverview', () => ({
   ExcavatorActivityTelemetryOverview: ({
     fleetExcavatorsCount,
@@ -105,6 +125,15 @@ function makeSelectChain(data: unknown[]) {
 describe('/[department]/excavator-activity Page', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGetAuthenticatedEmployee.mockResolvedValue({
+      user: { id: 'auth-1' },
+      employee: {
+        id: 'emp-1',
+        role: 'admin',
+        department_id: 'dept-ctrl',
+        accessible_departments: [],
+      },
+    });
     (getDepartmentContext as jest.Mock).mockResolvedValue({
       deptId: 'dept-ctrl',
       today: '2026-11-24',

@@ -185,6 +185,10 @@ export {
   employeeDepartmentAccessSchema,
 } from './schemas/employee-department-access.schema';
 export {
+  employeeSiteAccessSchema,
+  sitePermissionsMapSchema,
+} from './schemas/employee-site-access.schema';
+export {
   type BookOutCarryOverBreakdownInput,
   type BreakdownAlertRequestInput,
   bookOutCarryOverBreakdownSchema,
@@ -393,6 +397,10 @@ export type {
   DepartmentAccessLevel,
   EmployeeDepartmentAccess,
 } from './schemas/employee-department-access.schema';
+export type {
+  EmployeeSiteAccess,
+  SitePermissionsMap,
+} from './schemas/employee-site-access.schema';
 export * from './schemas/feature-flags.schema';
 export type {
   Equipment,

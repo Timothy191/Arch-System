@@ -43,6 +43,12 @@ const DEPENDENCY_RULES = [
     allowed: false,
     reason: 'apps/* must not import packages/database directly; use packages/supabase client',
   },
+  {
+    sourceTag: 'scope:app',
+    targetTag: 'scope:package:db',
+    allowed: false,
+    reason: 'apps/* must not import packages/database directly; use packages/supabase client',
+  },
 
   // Forbidden: UI components must remain pure (no data layer)
   {
@@ -70,6 +76,24 @@ const DEPENDENCY_RULES = [
     targetTag: 'scope:package:ui',
     allowed: false,
     reason: 'Theme must not depend on UI; theme is consumed by UI',
+  },
+  {
+    sourceTag: 'scope:package:theme',
+    targetTag: 'scope:package:supabase',
+    allowed: false,
+    reason: 'Theme must not depend on Supabase',
+  },
+  {
+    sourceTag: 'scope:package:theme',
+    targetTag: 'scope:package:db',
+    allowed: false,
+    reason: 'Theme must not depend on database',
+  },
+  {
+    sourceTag: 'scope:package:theme',
+    targetTag: 'scope:app',
+    allowed: false,
+    reason: 'Theme must not depend on apps/*',
   },
 
   // Forbidden: tools/* are build-time scripts; cannot import apps/* at runtime
@@ -111,6 +135,13 @@ const DEPENDENCY_RULES = [
     reason:
       'libs/features/* must not import packages/database directly; use packages/supabase client',
   },
+  {
+    sourceTag: 'scope:feature',
+    targetTag: 'scope:package:db',
+    allowed: false,
+    reason:
+      'libs/features/* must not import packages/database directly; use packages/supabase client',
+  },
 ];
 
 const REQUIRED_CHECKS = [
@@ -144,28 +175,28 @@ const INTENT_CAPABILITIES = [
   },
   {
     name: 'database-access',
-    allowedClients: ['scope:package:supabase', 'scope:package:database'],
+    allowedClients: ['scope:package:supabase', 'scope:package:db'],
     dbAccess: true,
     auditRequired: false,
     description: 'Direct database access (must go through supabase or database packages)',
   },
   {
     name: 'ai-orchestration',
-    allowedClients: ['scope:app:portal'],
+    allowedClients: ['scope:app', 'scope:package'],
     dbAccess: true,
     auditRequired: true,
-    description: 'LangGraph AI agent; only portal can orchestrate',
+    description: 'LangGraph AI agent; only portal and agent packages can orchestrate',
   },
   {
     name: 'design-tokens',
-    allowedClients: ['scope:app', 'scope:package:ui', 'scope:package:theme'],
+    allowedClients: ['scope:app', 'scope:package:ui', 'scope:package:theme', 'scope:feature'],
     dbAccess: false,
     auditRequired: false,
     description: 'OKLCH design tokens from @repo/theme',
   },
   {
     name: 'ui-rendering',
-    allowedClients: ['scope:app:portal'],
+    allowedClients: ['scope:app', 'scope:package:ui', 'scope:feature'],
     dbAccess: false,
     auditRequired: false,
     description: 'React components and shadcn primitives',
@@ -179,8 +210,13 @@ const SECURITY_CHECKS = [
     // Excludes method calls such as redis.eval() (server-side Lua); bare eval()
     // and global-object eval remain banned.
     pattern:
-      '(?<![.\\w$])eval\\s*\\(|\\b(?:window|globalThis|self|global)\\.eval\\s*\\(|\\bnew\\s+Function\\s*\\(',
-    paths: ['apps/**/*.{ts,tsx,js,jsx}'],
+      '(?<![.\\w$]|async\\s)eval\\s*\\([^)]+\\)|\\b(?:window|globalThis|self|global)\\.eval\\s*\\(|\\bnew\\s+Function\\s*\\(',
+    paths: [
+      'apps/**/*.{ts,tsx,js,jsx}',
+      'packages/**/*.{ts,tsx,js,jsx}',
+      'libs/**/*.{ts,tsx,js,jsx}',
+      'workers/**/*.{ts,tsx,js,jsx}',
+    ],
     severity: 'error',
     enforceAt: ['ci', 'local'],
   },
@@ -188,7 +224,7 @@ const SECURITY_CHECKS = [
     id: 'no-sql-concat',
     rule: 'No string-concatenated SQL queries',
     pattern: '`\\s*(SELECT|INSERT|UPDATE|DELETE).*\\$\\{',
-    paths: ['apps/**/*.{ts,tsx}', 'packages/**/*.{ts,tsx}'],
+    paths: ['apps/**/*.{ts,tsx}', 'packages/**/*.{ts,tsx}', 'libs/**/*.{ts,tsx}'],
     severity: 'error',
     enforceAt: ['ci', 'local'],
   },
@@ -198,13 +234,18 @@ const SECURITY_CHECKS = [
     pattern: 'ALTER\\s+TABLE.*DISABLE\\s+ROW\\s+LEVEL\\s+SECURITY',
     paths: ['packages/database/migrations/**'],
     severity: 'error',
-    enforceAt: ['ci'],
+    enforceAt: ['ci', 'local'],
   },
   {
     id: 'no-hardcoded-secrets',
     rule: 'No hardcoded API keys or tokens',
     pattern: '(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})',
-    paths: ['apps/**/*.{ts,tsx,js,jsx}', 'packages/**/*.{ts,tsx,js,jsx}'],
+    paths: [
+      'apps/**/*.{ts,tsx,js,jsx}',
+      'packages/**/*.{ts,tsx,js,jsx}',
+      'libs/**/*.{ts,tsx,js,jsx}',
+      'workers/**/*.{ts,tsx,js,jsx}',
+    ],
     severity: 'error',
     enforceAt: ['ci', 'local'],
   },

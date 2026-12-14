@@ -11,7 +11,8 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 import { useReportWebVitals } from 'next/web-vitals';
-import { useCallback, useEffect, useRef } from 'react';
+import { type MutableRefObject, useCallback, useEffect, useRef } from 'react';
+import { installClientTelemetryFlusher } from '@/lib/observability/client-telemetry';
 import { analyzePerformance, INPMonitor, LCPMonitor } from '@/lib/performance-analyzer';
 
 interface Metric {
@@ -22,6 +23,125 @@ interface Metric {
   id?: string;
   label?: string;
   attribution?: Record<string, unknown>;
+}
+
+function isDevAnalyzedVital(metric: Metric): boolean {
+  return process.env.NODE_ENV === 'development' && (metric.name === 'LCP' || metric.name === 'INP');
+}
+
+function logBreakdownSection<B extends Record<string, number>, K extends keyof B & string>(
+  section: { breakdown: B; longestSubpart: K; strategies: string[] } | undefined
+): void {
+  if (!section) return;
+  // eslint-disable-next-line no-console
+  console.log('Breakdown:', section.breakdown);
+  // eslint-disable-next-line no-console
+  console.log(
+    `Longest subpart: ${section.longestSubpart} (${section.breakdown[section.longestSubpart]}ms)`
+  );
+  // eslint-disable-next-line no-console
+  console.log('Optimization strategies:', section.strategies);
+}
+
+function logDevVitalAnalysis(metric: Metric): void {
+  const analysis = analyzePerformance({
+    lcp: metric.name === 'LCP' ? metric.value : undefined,
+    inp: metric.name === 'INP' ? metric.value : undefined,
+  });
+
+  // eslint-disable-next-line no-console
+  console.group(`[Web Vitals] ${metric.name} Analysis`);
+  // eslint-disable-next-line no-console
+  console.log(`Value: ${metric.value.toFixed(0)}ms (${metric.rating})`);
+  if (metric.name === 'LCP') {
+    logBreakdownSection(analysis.lcp);
+  } else {
+    logBreakdownSection(analysis.inp);
+  }
+  // eslint-disable-next-line no-console
+  console.groupEnd();
+}
+
+function stampWebVitalAttribute(metric: Metric): void {
+  const attrName = `data-web-vital-${metric.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+  try {
+    document.body.setAttribute(attrName, String(metric.value));
+  } catch {
+    // Silently ignore
+  }
+}
+
+interface StoredVitalEntry {
+  value: number;
+  rating: string;
+  attribution?: Record<string, unknown>;
+  timestamp: number;
+}
+
+interface PendingSessionVital {
+  key: string;
+  entry: StoredVitalEntry;
+}
+
+const MAX_STORED_VITALS_PER_KEY = 50;
+const VITAL_FLUSH_DEBOUNCE_MS = 5_000;
+
+function appendSessionVital(key: string, entry: StoredVitalEntry): void {
+  const raw = window.sessionStorage.getItem(key);
+  const entries: StoredVitalEntry[] = raw ? JSON.parse(raw) : [];
+  entries.push(entry);
+  if (entries.length > MAX_STORED_VITALS_PER_KEY) entries.shift();
+  window.sessionStorage.setItem(key, JSON.stringify(entries));
+}
+
+function flushPendingSessionVitals(pending: PendingSessionVital[]): void {
+  if (typeof window === 'undefined' || pending.length === 0) return;
+  try {
+    const batch = pending.splice(0);
+    for (const { key, entry } of batch) {
+      appendSessionVital(key, entry);
+    }
+  } catch {
+    // sessionStorage may be full or unavailable
+  }
+}
+
+interface VitalHandlerDeps {
+  pendingRef: MutableRefObject<PendingSessionVital[]>;
+  timerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>;
+  loggedIdsRef: MutableRefObject<Set<string>>;
+  flush: () => void;
+}
+
+function handleWebVitalMetric(metric: Metric, deps: VitalHandlerDeps): void {
+  const dedupeKey = `${metric.name}:${metric.id ?? metric.value.toFixed(0)}`;
+  if (deps.loggedIdsRef.current.has(dedupeKey)) {
+    return;
+  }
+  deps.loggedIdsRef.current.add(dedupeKey);
+
+  // Dev-only: rich console breakdown for LCP and INP
+  if (isDevAnalyzedVital(metric)) {
+    logDevVitalAnalysis(metric);
+    return;
+  }
+
+  // Production: stamp metric on body for scraping
+  stampWebVitalAttribute(metric);
+
+  // Buffer sessionStorage writes — flush on visibilitychange or after debounce
+  deps.pendingRef.current.push({
+    key: `wv:${metric.name}`,
+    entry: {
+      value: metric.value,
+      rating: metric.rating,
+      attribution: metric.attribution,
+      timestamp: Date.now(),
+    },
+  });
+
+  if (deps.timerRef.current) clearTimeout(deps.timerRef.current);
+  deps.timerRef.current = setTimeout(deps.flush, VITAL_FLUSH_DEBOUNCE_MS);
 }
 
 /**
@@ -39,40 +159,12 @@ interface Metric {
 export function WebVitalsReporter() {
   // AGENT-TRACE: Accumulate metrics in a buffer and flush to sessionStorage
   // on page hide or after a debounce window — avoids writing on every metric report.
-  const pendingRef = useRef<
-    Array<{
-      key: string;
-      entry: {
-        value: number;
-        rating: string;
-        attribution?: Record<string, unknown>;
-        timestamp: number;
-      };
-    }>
-  >([]);
+  const pendingRef = useRef<PendingSessionVital[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loggedIdsRef = useRef<Set<string>>(new Set());
 
   const flush = useCallback(() => {
-    if (typeof window === 'undefined') return;
-    if (pendingRef.current.length === 0) return;
-    try {
-      const batch = pendingRef.current.splice(0);
-      for (const { key, entry } of batch) {
-        const raw = sessionStorage.getItem(key);
-        const entries: Array<{
-          value: number;
-          rating: string;
-          attribution?: Record<string, unknown>;
-          timestamp: number;
-        }> = raw ? JSON.parse(raw) : [];
-        entries.push(entry);
-        if (entries.length > 50) entries.shift();
-        sessionStorage.setItem(key, JSON.stringify(entries));
-      }
-    } catch {
-      // sessionStorage may be full or unavailable
-    }
+    flushPendingSessionVitals(pendingRef.current);
   }, []);
 
   useEffect(() => {
@@ -81,75 +173,16 @@ export function WebVitalsReporter() {
     return () => document.removeEventListener('visibilitychange', onHidden);
   }, [flush]);
 
-  useReportWebVitals((metric: Metric) => {
-    const isDev = process.env.NODE_ENV === 'development';
-    const dedupeKey = `${metric.name}:${metric.id ?? metric.value.toFixed(0)}`;
-    if (loggedIdsRef.current.has(dedupeKey)) {
-      return;
-    }
-    loggedIdsRef.current.add(dedupeKey);
+  // AGENT-TRACE: Ship buffered client metrics + web vitals to the ingest
+  // endpoint on an interval and on page hide.
+  useEffect(() => installClientTelemetryFlusher(), []);
 
-    // Dev-only: rich console breakdown for LCP and INP
-    if (isDev && (metric.name === 'LCP' || metric.name === 'INP')) {
-      const analysis = analyzePerformance({
-        lcp: metric.name === 'LCP' ? metric.value : undefined,
-        inp: metric.name === 'INP' ? metric.value : undefined,
-      });
+  const handleMetric = useCallback(
+    (metric: Metric) => handleWebVitalMetric(metric, { pendingRef, timerRef, loggedIdsRef, flush }),
+    [flush]
+  );
 
-      // eslint-disable-next-line no-console
-      console.group(`[Web Vitals] ${metric.name} Analysis`);
-      // eslint-disable-next-line no-console
-      console.log(`Value: ${metric.value.toFixed(0)}ms (${metric.rating})`);
-
-      if (metric.name === 'LCP' && analysis.lcp) {
-        // eslint-disable-next-line no-console
-        console.log('Breakdown:', analysis.lcp.breakdown);
-        // eslint-disable-next-line no-console
-        console.log(
-          `Longest subpart: ${analysis.lcp.longestSubpart} (${analysis.lcp.breakdown[analysis.lcp.longestSubpart]}ms)`
-        );
-        // eslint-disable-next-line no-console
-        console.log('Optimization strategies:', analysis.lcp.strategies);
-      }
-
-      if (metric.name === 'INP' && analysis.inp) {
-        // eslint-disable-next-line no-console
-        console.log('Breakdown:', analysis.inp.breakdown);
-        // eslint-disable-next-line no-console
-        console.log(
-          `Longest subpart: ${analysis.inp.longestSubpart} (${analysis.inp.breakdown[analysis.inp.longestSubpart]}ms)`
-        );
-        // eslint-disable-next-line no-console
-        console.log('Optimization strategies:', analysis.inp.strategies);
-      }
-
-      // eslint-disable-next-line no-console
-      console.groupEnd();
-      return;
-    }
-
-    // Production: stamp metric on body for scraping
-    const attrName = `data-web-vital-${metric.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
-    try {
-      document.body.setAttribute(attrName, String(metric.value));
-    } catch {
-      // Silently ignore
-    }
-
-    // Buffer sessionStorage writes — flush on visibilitychange or after 5s debounce
-    pendingRef.current.push({
-      key: `wv:${metric.name}`,
-      entry: {
-        value: metric.value,
-        rating: metric.rating,
-        attribution: metric.attribution,
-        timestamp: Date.now(),
-      },
-    });
-
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(flush, 5_000);
-  });
+  useReportWebVitals(handleMetric);
 
   return null;
 }

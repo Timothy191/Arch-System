@@ -14,10 +14,11 @@ import { Badge } from '@repo/ui/components/ui/badge';
 import { Button } from '@repo/ui/components/ui/button';
 import { GlassCard } from '@repo/ui/GlassCard';
 import { Download, FileText, RefreshCw } from 'lucide-react';
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { getProductionPerformanceData } from './actions';
 import { ProductionForemanPdfPreview } from './ProductionForemanPdfPreview';
+import { ProductionMonthDropdown } from './ProductionMonthDropdown';
 import { downloadProductionReportCsv } from './production-pdf-export';
 import type { ProductionPerformanceData, ProductionReportTab } from './production-types';
 
@@ -58,14 +59,21 @@ export function ProductionReportsWorkspace({
   );
   const [selectedMonth, setSelectedMonth] = useState(initialData.selectedMonth);
   const [isPending, startTransition] = useTransition();
+  const monthRequestSeqRef = useRef(0);
 
   const handleMonthChange = (nextMonth: string) => {
+    const requestSeq = ++monthRequestSeqRef.current;
+    const previousMonth = reportData.selectedMonth;
     setSelectedMonth(nextMonth);
     startTransition(async () => {
       try {
         const nextData = await getProductionPerformanceData(nextMonth, deptId);
+        if (requestSeq !== monthRequestSeqRef.current) return;
         setReportData(nextData);
+        setSelectedMonth(nextData.selectedMonth);
       } catch (err) {
+        if (requestSeq !== monthRequestSeqRef.current) return;
+        setSelectedMonth(previousMonth);
         toast.error(err instanceof Error ? err.message : 'Failed to load production report');
       }
     });
@@ -75,7 +83,7 @@ export function ProductionReportsWorkspace({
   const monthlySummary = monthlyRows[0];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" aria-busy={isPending}>
       <GlassCard className="p-5 print:hidden">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div>
@@ -95,19 +103,13 @@ export function ProductionReportsWorkspace({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Select report month"
-              value={selectedMonth}
-              onChange={(e) => handleMonthChange(e.target.value)}
+            <ProductionMonthDropdown
+              options={reportData.availableMonths}
+              selectedMonth={selectedMonth}
+              onSelectMonth={handleMonthChange}
               disabled={isPending}
-              className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-1.5 font-medium text-[var(--text-heading)] text-xs"
-            >
-              {reportData.availableMonths.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+              ariaLabel="Select report month"
+            />
 
             <Button
               type="button"

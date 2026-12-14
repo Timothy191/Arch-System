@@ -73,15 +73,25 @@ vercel deploy ${DEPLOY_FLAGS} 2>&1 | tee "${DEPLOY_LOG}"
 
 DEPLOY_URL=$(grep -Eo 'https://[^[:space:]]+\.vercel\.app' "${DEPLOY_LOG}" | tail -n 1 || true)
 if [ "${MODE}" = "production" ]; then
-  VERIFY_URL="${PRODUCTION_URL:-https://arch-system.vercel.app}"
+  VERIFY_URL="${PRODUCTION_URL:-https://plantcorarch.app}"
 else
   VERIFY_URL="${DEPLOY_URL:-}"
+fi
+
+# Expected commit for verification: the stamp baked into the build artifact
+# (prebuilt) or HEAD (hosted build); independent of commits landing mid-run.
+EXPECTED_COMMIT=""
+if [ "${PREBUILT}" = "1" ] && [ -f "apps/portal/lib/version.generated.ts" ]; then
+  EXPECTED_COMMIT=$(grep -Eo "GIT_COMMIT_FULL = '[0-9a-f]{40}'" apps/portal/lib/version.generated.ts | grep -Eo '[0-9a-f]{40}' | head -n 1 || true)
+fi
+if [ -z "${EXPECTED_COMMIT}" ]; then
+  EXPECTED_COMMIT=$(git rev-parse HEAD 2>/dev/null || true)
 fi
 
 # Step 4: Post-deploy live verification & autonomous rollback
 if [ -n "${VERIFY_URL}" ]; then
   echo "🔍 Step 3: Running post-deploy live verification against ${VERIFY_URL}..."
-  if ! node tools/scripts/quality-gate-post-deploy.cjs --url="${VERIFY_URL}"; then
+  if ! node tools/scripts/quality-gate-post-deploy.cjs --url="${VERIFY_URL}" --expected-commit="${EXPECTED_COMMIT}"; then
     echo "❌ [VERCEL DEPLOY] Post-deploy verification failed for ${VERIFY_URL}."
     if [ "${MODE}" = "production" ] && [ "${AUTO_ROLLBACK:-1}" = "1" ]; then
       echo "⏪ [AUTO-ROLLBACK] Reverting production deployment via 'vercel rollback --yes'..."

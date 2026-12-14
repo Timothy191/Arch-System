@@ -33,6 +33,7 @@ const PRODUCTION_FALLBACK_SLUGS = new Set([
   'availability-utilization',
   'office',
   'presentation',
+  'audit-equipment',
 ]);
 
 async function resolveDeptId(slug: string): Promise<string | null> {

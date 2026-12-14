@@ -1,6 +1,6 @@
 ---
 name: deploy-vercel
-description: Deploy Arch-System's portal to Vercel (preview or production) with preflight and autonomous release verification. Use when asked to deploy, promote a preview to production, or roll back a Vercel release. Covers the arch-system project guard and verification before shipping.
+description: Deploy Arch-System's portal to Vercel (preview or production, including local prebuilt uploads via VERCEL_PREBUILT=1) with preflight and autonomous release verification. Use when asked to deploy, promote a preview to production, or roll back a Vercel release. Covers the arch-system project guard, the post-deploy /api/version gate with auto-rollback, and verification before shipping.
 disable-model-invocation: true
 ---
 
@@ -31,13 +31,14 @@ pnpm deploy:vercel:preview        # tools/scripts/vercel-deploy.sh --preview
 pnpm deploy:vercel:prod           # tools/scripts/vercel-deploy.sh --prod  (autonomous after agent:verify)
 ```
 
-`vercel-deploy.sh` runs the preflight itself, runs `vercel link --yes` if `.vercel/project.json` is absent, then calls `vercel deploy --yes` (`--prod` for production). The `vercel` CLI comes from mise.
+`vercel-deploy.sh` runs the preflight itself, runs `vercel link --yes` if `.vercel/project.json` is absent, then calls `vercel deploy --yes` (`--prod` for production). With `VERCEL_PREBUILT=1` it builds locally, runs `tools/scripts/vercel-prebuilt-sanitize.cjs` (strips `.env*` filePathMap entries or the uploader dies with ENOENT), then deploys `--prebuilt`. The `vercel` CLI comes from mise.
 
 ## 4. After deploy
 
-- Confirm the deployment is served by `arch-system`; `arch-system-kappap.vercel.app` is the production alias.
+- Canonical production surface: **<https://plantcorarch.app>** (alias `arch-system-dun.vercel.app`). `arch-system.vercel.app` is a foreign Vercel project — never verify against it.
+- The script's post-deploy gate asserts `/api/version` identifies Arch-System and matches the built commit, with auto-rollback on failure.
 - Purge edge cache only when stale content is observed: `pnpm vercel:cache:purge`.
-- Roll back with the Vercel dashboard or `vercel rollback <deployment-url>`; there is no repo script for it.
+- Roll back with `vercel rollback --yes` or `gh workflow run rollback.yml -f environment=production` (the workflow sets org/project context and verifies the restored alias).
 
 ## Guardrails
 

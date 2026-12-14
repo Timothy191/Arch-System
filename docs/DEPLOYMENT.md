@@ -55,9 +55,12 @@ Options:
   --clean          Stop and clean all services
   --dry-run        Preview changes without executing
   --migrate-only   Only run database migrations
-  --rollback       Rollback to previous deployment
   --force          Skip confirmation prompts
 ```
+
+> **Rollback**: this script targets the on-premises stack and has no `--rollback` flag.
+> Production web rollback uses the Vercel path — `vercel rollback` locally or the
+> `Rollback Production` GitHub workflow. See [Vercel rollback](#rollback-emergency).
 
 ---
 
@@ -333,16 +336,13 @@ For routine production releases:
 
 # Non-interactive (CI/CD)
 ./scripts/deploy.sh production --force
-
-# Rollback to previous deployment if needed
-./scripts/deploy.sh production --rollback
 ```
 
 ### Production Safety Features
 
 1. **Automatic Backup**: Creates rollback point before deployment
 2. **Health Checks**: Verifies all services before marking complete (`curl http://127.0.0.1:3000/api/health`)
-3. **Rollback**: One-command rollback if issues detected (`./scripts/deploy.sh production --rollback`)
+3. **Rollback**: For the Vercel web deployment use `vercel rollback --yes` (or the `Rollback Production` workflow); the on-prem stack has no automated rollback
 
 ---
 
@@ -467,11 +467,12 @@ grep SUPABASE apps/portal/.env
 ### Rollback Emergency
 
 ```bash
-# Immediate rollback
-./scripts/deploy.sh production --rollback
+# Vercel web rollback (canonical production path)
+vercel rollback --yes
+# or: gh workflow run rollback.yml -f environment=production
 
-# Or manually restore backup
-# (Backups stored in .deploy-backups/)
+# On-prem stack: restore the latest .next backup manually
+# (Backups stored in .deploy-backups/latest → backup-*/build.tar.gz)
 ```
 
 ---

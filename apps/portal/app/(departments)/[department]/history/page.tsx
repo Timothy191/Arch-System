@@ -120,7 +120,6 @@ async function loadDepartmentHistory({
         .select(
           'shift_date, shift_type, hours_worked, delay_entries:delay_entries(duration_hours, deleted_at)'
         )
-        .eq('department_id', deptId)
         .gte('shift_date', from)
         .lte('shift_date', to),
       db
@@ -212,134 +211,127 @@ async function getCachedDepartmentHistory({
   });
 }
 
-export default async function HistoryPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ department: string }>;
-  searchParams: Promise<{ from?: string; to?: string }>;
-}) {
-  await connection();
-  const { department: deptSlug } = await params;
-  const { from: fromParam, to: toParam } = await searchParams;
-  const { dept, deptId, today } = await getDepartmentContext({
-    department: deptSlug,
-  });
+function mapEngineeringBreakdownRow(row: {
+  id: string;
+  fleet_id: string | null;
+  machine_name: string | null;
+  machine_type: string | null;
+  site_code: string | null;
+  shift_type: string | null;
+  date_in: string | null;
+  time_in: string | null;
+  date_out: string | null;
+  duration_hours: number | null;
+  reason: string | null;
+  repair_notes: string | null;
+  status: string | null;
+}): EngineeringHistoryBreakdownRow {
+  return {
+    id: row.id,
+    fleetId: row.fleet_id ?? '—',
+    machineName: row.machine_name ?? row.fleet_id ?? 'Unknown Machine',
+    machineType: row.machine_type ?? '—',
+    siteCode: row.site_code ?? '—',
+    shiftType: row.shift_type ?? 'day',
+    dateIn: row.date_in ?? '',
+    timeIn: row.time_in ?? '',
+    dateOut: row.date_out ?? '—',
+    durationHours: Number(row.duration_hours ?? 0),
+    reason: row.reason ?? '—',
+    repairNotes: row.repair_notes ?? '',
+    status: row.status ?? 'active',
+  };
+}
 
-  if (deptSlug === 'plant-inventory') {
-    return <PlantInventoryWorkspaceClient mode="stock-required" today={today} />;
-  }
+function unwrapSingle<T>(val: T | T[] | null | undefined): T | null {
+  if (!val) return null;
+  return Array.isArray(val) ? (val[0] ?? null) : val;
+}
 
-  if (deptSlug === 'plant-processing') {
-    const plantData = await getPlantProcessingWorkspaceData(today);
-    return (
-      <PlantHistoryDatabaseClient
-        initialDate={plantData.currentDate}
-        initialSheets={plantData.initialSheets}
-        initialDelays={plantData.initialDelays}
-        dataSource={plantData.dataSource}
-      />
-    );
-  }
+function mapEngineeringTireRow(row: {
+  id: string;
+  inspection_date: string | null;
+  tread_depth_mm: number | null;
+  pressure_psi: number | null;
+  condition_status: string | null;
+  current_smu: number | null;
+  notes: string | null;
+  tires?: unknown;
+}): EngineeringHistoryTireRow {
+  const tireObj = unwrapSingle(
+    row.tires as
+      | {
+          serial_number?: string | null;
+          brand?: string | null;
+          size?: string | null;
+          position?: string | null;
+          machines?: { name?: string | null } | Array<{ name?: string | null }> | null;
+        }
+      | Array<{
+          serial_number?: string | null;
+          brand?: string | null;
+          size?: string | null;
+          position?: string | null;
+          machines?: { name?: string | null } | Array<{ name?: string | null }> | null;
+        }>
+      | null
+  );
+  const machineObj = unwrapSingle(tireObj?.machines);
+  return {
+    id: row.id,
+    inspectionDate: row.inspection_date ?? '',
+    activityType: classifyTireActivityType(row.notes),
+    serialNumber: tireObj?.serial_number ?? 'Unknown Serial',
+    brand: tireObj?.brand ?? '—',
+    size: tireObj?.size ?? '—',
+    machineName: machineObj?.name ?? 'Unassigned',
+    position: tireObj?.position ?? '—',
+    currentSmu: row.current_smu != null ? Number(row.current_smu) : null,
+    treadDepthMm: Number(row.tread_depth_mm ?? 0),
+    pressurePsi: Number(row.pressure_psi ?? 0),
+    conditionStatus: row.condition_status ?? 'good',
+    notes: row.notes ?? '',
+  };
+}
 
-  if (deptSlug === 'production') {
-    const performanceData = await getProductionPerformanceData(undefined, deptId);
-    return <ProductionPerformanceClient initialData={performanceData} deptId={deptId} />;
-  }
+async function renderEngineeringHistoryView(deptId: string, from: string, to: string) {
+  const db = await createReadReplicaClient([]);
+  const breakdownScopeFilter = `department_id.eq.${deptId},shared_with_departments.cs.["engineering"]`;
+  const [{ data: breakdownRows }, { data: tireInspectionRows }] = await Promise.all([
+    db
+      .from('breakdowns')
+      .select(
+        'id, fleet_id, machine_name, machine_type, site_code, shift_type, date_in, time_in, date_out, duration_hours, reason, repair_notes, status'
+      )
+      .or(breakdownScopeFilter)
+      .is('deleted_at', null)
+      .gte('date_in', from)
+      .lte('date_in', to)
+      .order('date_in', { ascending: false })
+      .limit(500),
+    db
+      .from('tire_inspections')
+      .select(
+        'id, inspection_date, tread_depth_mm, pressure_psi, condition_status, current_smu, notes, tires(serial_number, brand, size, position, machines(name))'
+      )
+      .gte('inspection_date', from)
+      .lte('inspection_date', to)
+      .order('inspection_date', { ascending: false })
+      .limit(500),
+  ]);
 
-  const defaultFrom =
-    new Date(new Date(`${today}T00:00:00Z`).getTime() - DEFAULT_HISTORY_WINDOW_DAYS * MS_PER_DAY)
-      .toISOString()
-      .split('T')[0] ?? today;
-  const to = toParam || today;
-  const from = fromParam || defaultFrom;
+  return (
+    <EngineeringHistoryClient
+      initialFrom={from}
+      initialTo={to}
+      breakdowns={(breakdownRows ?? []).map(mapEngineeringBreakdownRow)}
+      tireActivities={(tireInspectionRows ?? []).map(mapEngineeringTireRow)}
+    />
+  );
+}
 
-  if (deptSlug === 'engineering') {
-    const db = await createReadReplicaClient([]);
-    const breakdownScopeFilter = `department_id.eq.${deptId},shared_with_departments.cs.["engineering"]`;
-    const [{ data: breakdownRows }, { data: tireInspectionRows }] = await Promise.all([
-      db
-        .from('breakdowns')
-        .select(
-          'id, fleet_id, machine_name, machine_type, site_code, shift_type, date_in, time_in, date_out, duration_hours, reason, repair_notes, status'
-        )
-        .or(breakdownScopeFilter)
-        .is('deleted_at', null)
-        .gte('date_in', from)
-        .lte('date_in', to)
-        .order('date_in', { ascending: false })
-        .limit(500),
-      db
-        .from('tire_inspections')
-        .select(
-          'id, inspection_date, tread_depth_mm, pressure_psi, condition_status, current_smu, notes, tires(serial_number, brand, size, position, machines(name))'
-        )
-        .gte('inspection_date', from)
-        .lte('inspection_date', to)
-        .order('inspection_date', { ascending: false })
-        .limit(500),
-    ]);
-
-    const breakdowns: EngineeringHistoryBreakdownRow[] = (breakdownRows ?? []).map((row) => ({
-      id: row.id,
-      fleetId: row.fleet_id ?? '—',
-      machineName: row.machine_name || row.fleet_id || 'Unknown Machine',
-      machineType: row.machine_type ?? '—',
-      siteCode: row.site_code ?? '—',
-      shiftType: row.shift_type ?? 'day',
-      dateIn: row.date_in ?? '',
-      timeIn: row.time_in ?? '',
-      dateOut: row.date_out ?? '—',
-      durationHours: Number(row.duration_hours) || 0,
-      reason: row.reason ?? '—',
-      repairNotes: row.repair_notes ?? '',
-      status: row.status ?? 'active',
-    }));
-
-    const tireActivities: EngineeringHistoryTireRow[] = (tireInspectionRows ?? []).map((row) => {
-      const tireObj = Array.isArray(row.tires) ? row.tires[0] : row.tires;
-      const machineObj = tireObj?.machines
-        ? Array.isArray(tireObj.machines)
-          ? tireObj.machines[0]
-          : tireObj.machines
-        : null;
-      return {
-        id: row.id,
-        inspectionDate: row.inspection_date ?? '',
-        activityType: classifyTireActivityType(row.notes),
-        serialNumber: tireObj?.serial_number ?? 'Unknown Serial',
-        brand: tireObj?.brand ?? '—',
-        size: tireObj?.size ?? '—',
-        machineName: machineObj?.name ?? 'Unassigned',
-        position: tireObj?.position ?? '—',
-        currentSmu: row.current_smu != null ? Number(row.current_smu) : null,
-        treadDepthMm: Number(row.tread_depth_mm) || 0,
-        pressurePsi: Number(row.pressure_psi) || 0,
-        conditionStatus: row.condition_status ?? 'good',
-        notes: row.notes ?? '',
-      };
-    });
-
-    return (
-      <EngineeringHistoryClient
-        initialFrom={from}
-        initialTo={to}
-        breakdowns={breakdowns}
-        tireActivities={tireActivities}
-      />
-    );
-  }
-
-  const isControlRoom = dept.type === CONTROL_ROOM_DEPT_TYPE;
-  const historyResult = await getCachedDepartmentHistory({
-    deptId,
-    deptSlug,
-    isControlRoom,
-    from,
-    to,
-  });
-
-  const dateFilter = (
+function renderDateFilterForm(from: string, to: string) {
+  return (
     <GlassCard>
       <Form action="" className="flex items-end gap-4">
         <div>
@@ -359,124 +351,158 @@ export default async function HistoryPage({
       </Form>
     </GlassCard>
   );
+}
 
-  // ─── Control Room branch ───────────────────────────────────────────────────
-  if (historyResult.kind === 'control_room') {
-    const { shiftStatuses, hoursByShift, delayMinutesByShift, loadsByShift } = historyResult;
+const CONTROL_ROOM_HEADERS = [
+  { label: 'Date', align: '' },
+  { label: 'Shift', align: '' },
+  { label: 'Status', align: '' },
+  { label: 'Hours', align: 'text-right' },
+  { label: 'Loads', align: 'text-right' },
+  { label: 'Delay (min)', align: 'text-right' },
+  { label: 'Closed By', align: '' },
+] as const;
 
-    return (
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <h2 className="font-bold text-2xl text-[var(--text-heading)]">Shift History</h2>
-          <Link
-            href={`/${deptSlug}/reports?from=${from}&to=${to}`}
-            className="rounded-lg bg-[var(--bg-tertiary)] px-4 py-2 font-medium text-[var(--accent-blue)] text-sm transition-colors hover:bg-[var(--bg-tertiary)]"
-          >
-            Export CSV
-          </Link>
-        </div>
+function renderControlRoomShiftRow(
+  ss: ControlRoomShiftStatusRow,
+  hoursByShift: Record<string, number>,
+  loadsByShift: Record<string, number>,
+  delayMinutesByShift: Record<string, number>
+) {
+  const shiftKey = buildShiftKey(ss.shift_date, ss.shift_type);
+  const closer = unwrapSingle(ss.closer);
+  const shiftBadgeClass =
+    ss.shift_type === 'day'
+      ? 'bg-accent-blue/10 text-accent-blue'
+      : 'bg-indigo-500/10 text-indigo-400';
+  const isClosed = ss.status === 'closed';
+  const statusBadgeClass = isClosed
+    ? 'border-emerald-200/50 bg-emerald-50/70 text-emerald-700'
+    : 'border-amber-200/50 bg-amber-50/70 text-amber-700';
 
-        {dateFilter}
+  return (
+    <tr key={shiftKey} className="transition-colors hover:bg-[var(--bg-tertiary)]">
+      <td className="px-6 py-4 text-[var(--text-heading)] text-sm">{ss.shift_date}</td>
+      <td className="px-6 py-4">
+        <span
+          className={`inline-flex rounded-full px-2 py-0.5 font-medium text-xs ${shiftBadgeClass}`}
+        >
+          {ss.shift_type}
+        </span>
+      </td>
+      <td className="px-6 py-4">
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-semibold text-xs ${statusBadgeClass}`}
+        >
+          {isClosed ? <span className="badge-pulse-dot bg-emerald-500" /> : null}
+          {ss.status}
+        </span>
+      </td>
+      <td className="px-6 py-4 text-right text-[var(--text-muted)] text-sm">
+        {(hoursByShift[shiftKey] ?? 0).toFixed(1)}
+      </td>
+      <td className="px-6 py-4 text-right text-[var(--accent-blue)] text-sm">
+        {(loadsByShift[shiftKey] ?? 0).toLocaleString('en-US')}
+      </td>
+      <td className="px-6 py-4 text-right text-accent-blue text-sm">
+        {delayMinutesByShift[shiftKey] ?? 0}
+      </td>
+      <td className="px-6 py-4 text-[var(--text-muted)] text-xs">
+        {closer?.full_name ?? '—'}
+        {ss.closed_at ? (
+          <span className="block text-[10px] opacity-60">
+            {new Date(ss.closed_at).toLocaleString('en-ZA')}
+          </span>
+        ) : null}
+      </td>
+    </tr>
+  );
+}
 
-        <GlassCard className="overflow-hidden p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="border-[var(--border-default)] border-b">
-                  {[
-                    { label: 'Date', align: '' },
-                    { label: 'Shift', align: '' },
-                    { label: 'Status', align: '' },
-                    { label: 'Hours', align: 'text-right' },
-                    { label: 'Loads', align: 'text-right' },
-                    { label: 'Delay (min)', align: 'text-right' },
-                    { label: 'Closed By', align: '' },
-                  ].map(({ label, align }) => (
-                    <th
-                      key={label}
-                      scope="col"
-                      className={`px-6 py-3 font-medium text-[var(--text-muted)] text-xs uppercase tracking-wider ${align}`}
-                    >
-                      {label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-default)]">
-                {shiftStatuses.map((ss) => {
-                  const shiftKey = buildShiftKey(ss.shift_date, ss.shift_type);
-                  const closer = Array.isArray(ss.closer) ? ss.closer[0] : ss.closer;
-                  return (
-                    <tr key={shiftKey} className="transition-colors hover:bg-[var(--bg-tertiary)]">
-                      <td className="px-6 py-4 text-[var(--text-heading)] text-sm">
-                        {ss.shift_date}
-                      </td>
-                      <td className="px-6 py-4">
-                        <span
-                          className={`inline-flex rounded-full px-2 py-0.5 font-medium text-xs ${
-                            ss.shift_type === 'day'
-                              ? 'bg-accent-blue/10 text-accent-blue'
-                              : 'bg-indigo-500/10 text-indigo-400'
-                          }`}
-                        >
-                          {ss.shift_type}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4">
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-semibold text-xs ${
-                            ss.status === 'closed'
-                              ? 'border-emerald-200/50 bg-emerald-50/70 text-emerald-700'
-                              : 'border-amber-200/50 bg-amber-50/70 text-amber-700'
-                          }`}
-                        >
-                          {ss.status === 'closed' && (
-                            <span className="badge-pulse-dot bg-emerald-500" />
-                          )}
-                          {ss.status}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-right text-[var(--text-muted)] text-sm">
-                        {(hoursByShift[shiftKey] ?? 0).toFixed(1)}
-                      </td>
-                      <td className="px-6 py-4 text-right text-[var(--accent-blue)] text-sm">
-                        {(loadsByShift[shiftKey] ?? 0).toLocaleString('en-US')}
-                      </td>
-                      <td className="px-6 py-4 text-right text-accent-blue text-sm">
-                        {delayMinutesByShift[shiftKey] ?? 0}
-                      </td>
-                      <td className="px-6 py-4 text-[var(--text-muted)] text-xs">
-                        {closer?.full_name || '—'}
-                        {ss.closed_at && (
-                          <span className="block text-[10px] opacity-60">
-                            {new Date(ss.closed_at).toLocaleString('en-ZA')}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-                {shiftStatuses.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={EMPTY_TABLE_COL_SPAN_CONTROL_ROOM}
-                      className="px-6 py-12 text-center text-[var(--text-muted)] text-sm"
-                    >
-                      No shift records found for the selected date range.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </GlassCard>
+function renderControlRoomHistoryView(params: {
+  deptSlug: string;
+  from: string;
+  to: string;
+  dateFilter: React.ReactNode;
+  shiftStatuses: ReadonlyArray<ControlRoomShiftStatusRow>;
+  hoursByShift: Record<string, number>;
+  delayMinutesByShift: Record<string, number>;
+  loadsByShift: Record<string, number>;
+}) {
+  const {
+    deptSlug,
+    from,
+    to,
+    dateFilter,
+    shiftStatuses,
+    hoursByShift,
+    delayMinutesByShift,
+    loadsByShift,
+  } = params;
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h2 className="font-bold text-2xl text-[var(--text-heading)]">Shift History</h2>
+        <Link
+          href={`/${deptSlug}/reports?from=${from}&to=${to}`}
+          className="rounded-lg bg-[var(--bg-tertiary)] px-4 py-2 font-medium text-[var(--accent-blue)] text-sm transition-colors hover:bg-[var(--bg-tertiary)]"
+        >
+          Export CSV
+        </Link>
       </div>
-    );
-  }
+      {dateFilter}
+      <GlassCard className="overflow-hidden p-0">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr className="border-[var(--border-default)] border-b">
+                {CONTROL_ROOM_HEADERS.map(({ label, align }) => (
+                  <th
+                    key={label}
+                    scope="col"
+                    className={`px-6 py-3 font-medium text-[var(--text-muted)] text-xs uppercase tracking-wider ${align}`}
+                  >
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-default)]">
+              {shiftStatuses.map((ss) =>
+                renderControlRoomShiftRow(ss, hoursByShift, loadsByShift, delayMinutesByShift)
+              )}
+              {shiftStatuses.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={EMPTY_TABLE_COL_SPAN_CONTROL_ROOM}
+                    className="px-6 py-12 text-center text-[var(--text-muted)] text-sm"
+                  >
+                    No shift records found for the selected date range.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </GlassCard>
+    </div>
+  );
+}
 
-  // ─── Generic department branch ────────────────────────────────────────────
-  const { logs } = historyResult;
-
+function renderStandardHistoryView(params: {
+  deptSlug: string;
+  from: string;
+  to: string;
+  dateFilter: React.ReactNode;
+  logs: ReadonlyArray<{
+    id: string;
+    log_date: string;
+    shift: string;
+    notes: string | null;
+    created_at: string;
+  }>;
+}) {
+  const { deptSlug, from, to, dateFilter, logs } = params;
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -488,39 +514,21 @@ export default async function HistoryPage({
           Export CSV
         </Link>
       </div>
-
       {dateFilter}
-
-      {/* Logs Table */}
       <GlassCard className="overflow-hidden p-0">
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead>
               <tr className="border-[var(--border-default)] border-b">
-                <th
-                  scope="col"
-                  className="px-6 py-3 font-medium text-[var(--text-muted)] text-xs uppercase tracking-wider"
-                >
-                  Date
-                </th>
-                <th
-                  scope="col"
-                  className="px-6 py-3 font-medium text-[var(--text-muted)] text-xs uppercase tracking-wider"
-                >
-                  Shift
-                </th>
-                <th
-                  scope="col"
-                  className="px-6 py-3 font-medium text-[var(--text-muted)] text-xs uppercase tracking-wider"
-                >
-                  Notes
-                </th>
-                <th
-                  scope="col"
-                  className="px-6 py-3 font-medium text-[var(--text-muted)] text-xs uppercase tracking-wider"
-                >
-                  Created
-                </th>
+                {['Date', 'Shift', 'Notes', 'Created'].map((col) => (
+                  <th
+                    key={col}
+                    scope="col"
+                    className="px-6 py-3 font-medium text-[var(--text-muted)] text-xs uppercase tracking-wider"
+                  >
+                    {col}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-default)]">
@@ -539,14 +547,14 @@ export default async function HistoryPage({
                     </span>
                   </td>
                   <td className="max-w-xs truncate px-6 py-4 text-[var(--text-muted)] text-sm">
-                    {log.notes || '—'}
+                    {log.notes ?? '—'}
                   </td>
                   <td className="px-6 py-4 text-[var(--text-muted)] text-sm">
                     {new Date(log.created_at).toLocaleDateString('en-ZA')}
                   </td>
                 </tr>
               ))}
-              {logs.length === 0 && (
+              {logs.length === 0 ? (
                 <tr>
                   <td
                     colSpan={EMPTY_TABLE_COL_SPAN_STANDARD}
@@ -555,11 +563,93 @@ export default async function HistoryPage({
                     No logs found for the selected date range.
                   </td>
                 </tr>
-              )}
+              ) : null}
             </tbody>
           </table>
         </div>
       </GlassCard>
     </div>
   );
+}
+
+async function renderSpecializedHistoryWorkspace(deptSlug: string, deptId: string, today: string) {
+  if (deptSlug === 'plant-inventory') {
+    return <PlantInventoryWorkspaceClient mode="stock-required" today={today} />;
+  }
+  if (deptSlug === 'plant-processing') {
+    const plantData = await getPlantProcessingWorkspaceData(today);
+    return (
+      <PlantHistoryDatabaseClient
+        initialDate={plantData.currentDate}
+        initialSheets={plantData.initialSheets}
+        initialDelays={plantData.initialDelays}
+        dataSource={plantData.dataSource}
+      />
+    );
+  }
+  if (deptSlug === 'production') {
+    const performanceData = await getProductionPerformanceData(undefined, deptId);
+    return <ProductionPerformanceClient initialData={performanceData} deptId={deptId} />;
+  }
+  return null;
+}
+
+export default async function HistoryPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ department: string }>;
+  searchParams: Promise<{ from?: string; to?: string }>;
+}) {
+  await connection();
+  const { department: deptSlug } = await params;
+  const { from: fromParam, to: toParam } = await searchParams;
+  const { dept, deptId, today } = await getDepartmentContext({
+    department: deptSlug,
+  });
+
+  const specializedView = await renderSpecializedHistoryWorkspace(deptSlug, deptId, today);
+  if (specializedView) return specializedView;
+
+  const defaultFrom =
+    new Date(new Date(`${today}T00:00:00Z`).getTime() - DEFAULT_HISTORY_WINDOW_DAYS * MS_PER_DAY)
+      .toISOString()
+      .split('T')[0] ?? today;
+  const to = toParam ?? today;
+  const from = fromParam ?? defaultFrom;
+
+  if (deptSlug === 'engineering') {
+    return renderEngineeringHistoryView(deptId, from, to);
+  }
+
+  const isControlRoom = dept.type === CONTROL_ROOM_DEPT_TYPE;
+  const historyResult = await getCachedDepartmentHistory({
+    deptId,
+    deptSlug,
+    isControlRoom,
+    from,
+    to,
+  });
+  const dateFilter = renderDateFilterForm(from, to);
+
+  if (historyResult.kind === 'control_room') {
+    return renderControlRoomHistoryView({
+      deptSlug,
+      from,
+      to,
+      dateFilter,
+      shiftStatuses: historyResult.shiftStatuses,
+      hoursByShift: historyResult.hoursByShift,
+      delayMinutesByShift: historyResult.delayMinutesByShift,
+      loadsByShift: historyResult.loadsByShift,
+    });
+  }
+
+  return renderStandardHistoryView({
+    deptSlug,
+    from,
+    to,
+    dateFilter,
+    logs: historyResult.logs,
+  });
 }

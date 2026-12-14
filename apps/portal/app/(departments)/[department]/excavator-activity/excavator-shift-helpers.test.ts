@@ -13,8 +13,10 @@
 import {
   buildExcavatorLoadTable,
   buildShiftDelayHoursMap,
+  classifySiteFilterGroup,
   computeMaxStopSmr,
   filterExcavatorOperators,
+  groupSitesForFilter,
   isExcavatorOperator,
   normalizeDelayHours,
   sortExcavatorsForLog,
@@ -212,6 +214,39 @@ describe('excavator-shift-helpers', () => {
       });
 
       expect(table).toEqual({ rows: [], totalLoads: 0, totalMaterial: 0 });
+    });
+  });
+
+  describe('Site filter helpers', () => {
+    const sites = [
+      { id: 's-ho', name: 'Head Office', site_code: 'HO' },
+      { id: 's-bp', name: 'Brakfontein Plant', site_code: 'BRAK-PLT' },
+      { id: 's-ext', name: 'Extension Pit', site_code: 'EXT-PIT' },
+      { id: 's-brak-pit', name: 'Brakfontein Pit', site_code: 'BRAK-PIT' },
+    ];
+
+    it('classifies sites into brakfontein, extension, and other groups', () => {
+      expect(classifySiteFilterGroup({ name: 'Brakfontein Pit', site_code: 'BP' })).toBe(
+        'brakfontein'
+      );
+      expect(classifySiteFilterGroup({ name: 'Site A', site_code: 'EXTENSION-1' })).toBe(
+        'extension'
+      );
+      expect(classifySiteFilterGroup({ name: 'Head Office', site_code: 'HO' })).toBe('other');
+    });
+
+    it('groups sites deterministically, sorts alphabetically, and omits empty groups', () => {
+      const grouped = groupSitesForFilter(sites);
+      expect(grouped.map((g) => g.key)).toEqual(['brakfontein', 'extension', 'other']);
+      expect(grouped[0]?.sites.map((s) => s.name)).toEqual([
+        'Brakfontein Pit',
+        'Brakfontein Plant',
+      ]);
+      expect(grouped[1]?.sites.map((s) => s.name)).toEqual(['Extension Pit']);
+      expect(grouped[2]?.sites.map((s) => s.name)).toEqual(['Head Office']);
+
+      const onlyBrak = groupSitesForFilter([sites[1]!]);
+      expect(onlyBrak.map((g) => g.key)).toEqual(['brakfontein']);
     });
   });
 });

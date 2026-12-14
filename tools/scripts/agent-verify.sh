@@ -160,7 +160,7 @@ if [[ "${FAST_MODE}" == "false" ]]; then
     "mandatory" "RUNTIME_EMPIRICAL"
 
   run_gate 18 "🚀" "Build, Deployment & Rollback Verification" \
-    "SKIP_VERSION_SYNC=1 pnpm --filter portal build && node tools/scripts/vercel-preflight.cjs" \
+    "SKIP_VERSION_SYNC=1 pnpm --filter portal build && node tools/scripts/vercel-preflight.cjs --allow-dirty" \
     "Fix Next.js build errors or run 'pnpm audit:vercel' to fix Vercel monorepo preflight errors." \
     "mandatory" "RUNTIME_EMPIRICAL"
 

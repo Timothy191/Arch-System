@@ -13,11 +13,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import '@testing-library/jest-dom';
 import type { ReactNode } from 'react';
 import { quickAddMineBlock, updateExcavatorAssignmentConfig } from '../hourly-loads/actions';
-import { saveExcavatorShiftTelemetry } from './actions';
+import { batchHydrateExcavatorShiftDrafts, saveExcavatorShiftTelemetry } from './actions';
 import { ExcavatorActivityForm } from './ExcavatorActivityForm';
 import { ExcavatorActivityTelemetryOverview } from './ExcavatorActivityTelemetryOverview';
 
 jest.mock('framer-motion', () => ({
+  AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
   LazyMotion: ({ children }: { children: ReactNode }) => <>{children}</>,
   MotionConfig: ({ children }: { children: ReactNode }) => <>{children}</>,
   useReducedMotion: () => false,
@@ -27,9 +28,20 @@ jest.mock('framer-motion', () => ({
       variants: _variants,
       initial: _initial,
       animate: _animate,
+      exit: _exit,
+      transition: _transition,
       custom: _custom,
       ...rest
     }: Record<string, unknown> & { children?: ReactNode }) => <div {...rest}>{children}</div>,
+    ul: ({
+      children,
+      variants: _variants,
+      initial: _initial,
+      animate: _animate,
+      exit: _exit,
+      transition: _transition,
+      ...rest
+    }: Record<string, unknown> & { children?: ReactNode }) => <ul {...rest}>{children}</ul>,
     span: ({
       children,
       layoutId,
@@ -71,8 +83,13 @@ jest.mock('../hourly-loads/actions', () => ({
 }));
 
 jest.mock('./actions', () => ({
+  batchHydrateExcavatorShiftDrafts: jest.fn().mockResolvedValue({
+    success: true,
+    hydratedCount: 1,
+  }),
   saveExcavatorShiftTelemetry: jest.fn().mockResolvedValue({
     success: true,
+    mode: 'draft',
     startSmr: 14500,
     stopSmr: 14510,
     hoursWorked: 10,
@@ -111,6 +128,9 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
       { id: 'blk-1', name: 'Block 101', code: '101', site_id: 'site-1' },
       { id: 'blk-2', name: 'Block 202', code: '202', site_id: 'site-2' },
     ],
+    // Always supplied by the server page; a stable identity here keeps the shift-draft
+    // hydration effect (which memoizes on this prop) from re-firing on every render.
+    initialShiftTelemetry: {},
     todayDumperLoads: [
       {
         id: 'load-1',
@@ -129,7 +149,16 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
   };
 
   beforeEach(() => {
+    window.localStorage.clear();
     jest.clearAllMocks();
+  });
+
+  it('renders without re-render loops when initialShiftTelemetry is omitted', () => {
+    // Regression: a fresh `{}` default identity re-fired the hydration effect forever.
+    expect(() =>
+      render(<ExcavatorActivityForm {...mockProps} initialShiftTelemetry={undefined} />)
+    ).not.toThrow();
+    expect(screen.getByText('EX-10')).toBeInTheDocument();
   });
 
   it('renders Excavator Location, Block Mined & Material Mapping panel, golden separators, and accessible loads table', () => {
@@ -155,11 +184,11 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     expect(totalRow).toHaveTextContent('150 BCM');
   });
 
-  it('renders empty state row in the loads table when no machines are assigned', () => {
+  it('renders empty state action pills in the loads table when no machines are assigned', () => {
     render(<ExcavatorActivityForm {...mockProps} todayDumperLoads={[]} />);
 
     const tableContainer = screen.getByTestId('excavator-loads-table-EX-10');
-    expect(within(tableContainer).getByText('No machines assigned this shift')).toBeInTheDocument();
+    expect(within(tableContainer).getByTestId('assign-machine-btn-EX-10')).toBeInTheDocument();
     const totalRow = screen.getByTestId('excavator-loads-total-EX-10');
     expect(totalRow).toHaveTextContent('0');
     expect(totalRow).toHaveTextContent('0 BCM');
@@ -168,8 +197,10 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
   it('persists excavator site and material changes via updateExcavatorAssignmentConfig', async () => {
     render(<ExcavatorActivityForm {...mockProps} />);
 
-    const siteSelect = screen.getByLabelText('Select Site / Location for EX-10');
-    fireEvent.change(siteSelect, { target: { value: 'site-2' } });
+    fireEvent.click(screen.getByRole('button', { name: /1\. Location & Material/i }));
+    const siteTrigger = screen.getByRole('combobox', { name: 'Select Site / Location for EX-10' });
+    fireEvent.click(siteTrigger);
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'North Pit' }));
 
     await waitFor(() => {
       expect(updateExcavatorAssignmentConfig).toHaveBeenCalledWith(
@@ -183,6 +214,9 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
         })
       );
     });
+
+    // Reassigning EX-10 to North Pit hands its whole log to that site tab
+    fireEvent.click(screen.getByTestId('site-tab-site-2'));
 
     const coalBtn = screen.getByRole('button', { name: 'Coal' });
     fireEvent.click(coalBtn);
@@ -208,6 +242,8 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     render(
       <ExcavatorActivityForm
         {...mockProps}
+        // No site tabs: this test asserts the single-log ordering across all machines
+        sites={[]}
         excavators={[
           {
             id: 'ex-10',
@@ -277,8 +313,13 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     expect(screen.getByText('Regular Machine Mode (Other)')).toBeInTheDocument();
 
     // Select Plant activity inside EX-10 card
-    const plantActivitySelect = screen.getByLabelText('Select Plant activity for EX-10');
-    fireEvent.change(plantActivitySelect, { target: { value: 'Crusher Feed' } });
+    const ex10Card = screen.getByTestId('excavator-activity-card-EX-10');
+    fireEvent.click(within(ex10Card).getByRole('button', { name: /1\. Location & Material/i }));
+    const plantActivityTrigger = within(ex10Card).getByRole('combobox', {
+      name: 'Select Plant activity for EX-10',
+    });
+    fireEvent.click(plantActivityTrigger);
+    fireEvent.mouseDown(within(ex10Card).getByRole('option', { name: 'Crusher Feed' }));
 
     await waitFor(() => {
       expect(updateExcavatorAssignmentConfig).toHaveBeenCalledWith(
@@ -307,6 +348,7 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
   it('supports Quick Add Block (+) with auto-formatting for block name and BLK-* code', async () => {
     render(<ExcavatorActivityForm {...mockProps} />);
 
+    fireEvent.click(screen.getByRole('button', { name: /1\. Location & Material/i }));
     const quickAddBtn = screen.getByTestId('quick-add-block-btn-EX-10');
     fireEvent.click(quickAddBtn);
 
@@ -444,11 +486,16 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     );
     expect(screen.getByText('Start: Prev Shift')).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: /2\. Operator & Shift SMR/i }));
+    fireEvent.click(screen.getByRole('button', { name: /3\. Shift Comment/i }));
+
     const startInput = screen.getByLabelText('Start SMR for EX-10') as HTMLInputElement;
     const stopInput = screen.getByLabelText('Stop SMR for EX-10') as HTMLInputElement;
-    const operatorSelect = screen.getByLabelText('Select Operator for EX-10') as HTMLSelectElement;
+    const operatorTrigger = screen.getByRole('combobox', {
+      name: 'Select Operator for EX-10',
+    });
     const commentInput = screen.getByLabelText('Shift comment for EX-10') as HTMLTextAreaElement;
-    const saveBtn = screen.getByLabelText('Save shift telemetry for EX-10');
+    const saveBtn = screen.getByLabelText('Finalize shift log for EX-10');
 
     expect(startInput.value).toBe('14500');
     expect(stopInput).toHaveAttribute('max', '14510');
@@ -457,9 +504,12 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     );
 
     // Operator dropdown filters to excavator operators only
-    const optionLabels = Array.from(operatorSelect.options).map((opt) => opt.textContent);
-    expect(optionLabels).toContain('Thabo Mokoena (EMP-101)');
-    expect(optionLabels).not.toContain('Sipho Dlamini (EMP-102)');
+    fireEvent.click(operatorTrigger);
+    expect(screen.getByRole('option', { name: 'Thabo Mokoena (EMP-101)' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('option', { name: 'Sipho Dlamini (EMP-102)' })
+    ).not.toBeInTheDocument();
+    fireEvent.keyDown(operatorTrigger, { key: 'Escape' });
 
     // Entering Stop SMR below Start SMR shows inline alert and disables saving
     fireEvent.change(stopInput, { target: { value: '14490' } });
@@ -478,7 +528,8 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     expect(screen.getByTestId('shift-hours-badge-EX-10')).toHaveTextContent('10.0 hrs');
     expect(saveBtn).toBeEnabled();
 
-    fireEvent.change(operatorSelect, { target: { value: 'op-1' } });
+    fireEvent.click(operatorTrigger);
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Thabo Mokoena (EMP-101)' }));
     fireEvent.change(commentInput, { target: { value: 'Clean cut on Bench B' } });
     fireEvent.click(saveBtn);
 
@@ -494,6 +545,177 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
           operatorId: 'op-1',
           operatorName: 'Thabo Mokoena',
           comment: 'Clean cut on Bench B',
+        })
+      );
+    });
+  });
+
+  const siteTabFixture = {
+    sites: [
+      { id: 's-bp', name: 'Brakfontein Pit', site_code: 'BRAK-PIT' },
+      { id: 's-brak-plant', name: 'Brakfontein Plant', site_code: 'BRAK-PLT' },
+      { id: 's-ext', name: 'Extension Pit', site_code: 'EXT-PIT' },
+      { id: 's-ho', name: 'Head Office', site_code: 'HO' },
+    ],
+    excavators: [
+      {
+        id: 'ex-1',
+        name: 'EX-01',
+        machine_type: 'Excavator',
+        serial_number: 'Hitachi',
+        site_id: 's-bp',
+      },
+      {
+        id: 'ex-2',
+        name: 'EX-02',
+        machine_type: 'Excavator',
+        serial_number: 'CAT',
+        site_id: 's-brak-plant',
+      },
+      {
+        id: 'ex-3',
+        name: 'EX-03',
+        machine_type: 'Excavator',
+        serial_number: 'Komatsu',
+        site_id: 's-ext',
+      },
+    ],
+  };
+
+  it('renders one tab per site and regroups excavator cards under the active site tab', () => {
+    render(<ExcavatorActivityForm {...mockProps} {...siteTabFixture} />);
+
+    expect(screen.getByTestId('excavator-site-tabs')).toBeInTheDocument();
+    expect(screen.getByTestId('site-tab-s-bp')).toHaveTextContent('Brakfontein Pit');
+    expect(screen.getByTestId('site-tab-s-bp')).toHaveTextContent('1');
+    expect(screen.getByTestId('site-tab-s-ext')).toHaveTextContent('Extension Pit');
+    expect(screen.getByTestId('site-tab-s-ho')).toHaveTextContent('Head Office');
+
+    // Opens on the first populated tab: only EX-01 is visible, EX-02/EX-03 are regrouped away
+    expect(screen.getByTestId('site-tab-s-bp')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('excavator-activity-card-EX-01')).toBeInTheDocument();
+    expect(screen.queryByTestId('excavator-activity-card-EX-02')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('excavator-activity-card-EX-03')).not.toBeInTheDocument();
+
+    // Switching tabs regroups without touching card state
+    fireEvent.click(screen.getByTestId('site-tab-s-ext'));
+    expect(screen.getByTestId('excavator-activity-card-EX-03')).toBeInTheDocument();
+    expect(screen.queryByTestId('excavator-activity-card-EX-01')).not.toBeInTheDocument();
+
+    // Empty site tab shows the regroup hint instead of excavator cards
+    fireEvent.click(screen.getByTestId('site-tab-s-ho'));
+    expect(screen.getByTestId('empty-site-tab-state')).toHaveTextContent('No excavators');
+  });
+
+  it('locks tabs and cards read-only for sites without a write grant', () => {
+    render(
+      <ExcavatorActivityForm
+        {...mockProps}
+        {...siteTabFixture}
+        canWriteAllSites={false}
+        writableSiteIds={['s-bp']}
+      />
+    );
+
+    expect(screen.getByTestId('site-tab-s-bp')).not.toHaveTextContent('Read-only');
+    expect(screen.getByTestId('site-tab-s-ext')).toHaveAttribute(
+      'title',
+      'Extension Pit — read-only for your account'
+    );
+
+    fireEvent.click(screen.getByTestId('site-tab-s-ext'));
+
+    expect(screen.getByTestId('card-readonly-badge-EX-03')).toHaveTextContent('Read-only');
+
+    // Section bodies only mount when expanded
+    const ex03Card = screen.getByTestId('excavator-activity-card-EX-03');
+    fireEvent.click(within(ex03Card).getByRole('button', { name: /1\. Location & Material/i }));
+    fireEvent.click(within(ex03Card).getByRole('button', { name: /3\. Shift Comment/i }));
+
+    expect(screen.getByTestId('telemetry-readonly-badge-EX-03')).toHaveTextContent('Read-only');
+    expect(
+      screen.getByRole('combobox', { name: 'Select Site / Location for EX-03' })
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Plant' })).toBeDisabled();
+    expect(screen.queryByTestId('quick-add-block-btn-EX-03')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Finalize shift log for EX-03/i })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save draft for EX-03/i })).not.toBeInTheDocument();
+  });
+
+  it('supports Reset to Prev Shift, Carried-Over Confirm, inline load tallying, multi-tab preservation, and Draft/Finalize', async () => {
+    const shiftTemplates = {
+      'ex-10|day': {
+        excavatorId: 'ex-10',
+        shiftType: 'day' as const,
+        hasPreviousTemplate: true,
+        siteId: 'site-1',
+        blockId: 'blk-1',
+        category: 'Waste' as const,
+        subCategory: '',
+        assignedTruckIds: ['dt-01'],
+        startSmr: 14500,
+        startSmrSource: 'previous_shift' as const,
+        previousShiftHandoverNote: 'Wet floor on bench 4B',
+        suggestedOperatorId: 'op-1',
+        recentOperatorIds: ['op-1'],
+      },
+    };
+
+    render(
+      <ExcavatorActivityForm
+        {...mockProps}
+        todayDumperLoads={[]}
+        shiftTemplates={shiftTemplates}
+        operators={[
+          {
+            id: 'op-1',
+            full_name: 'Thabo Mokoena',
+            employee_code: 'OP-EX-01',
+            role: 'operator',
+            job_title: 'Excavator Operator',
+          },
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('clone-prev-shift-setup-btn'));
+    await waitFor(() => {
+      expect(batchHydrateExcavatorShiftDrafts).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.getByTestId('carried-over-badge-EX-10')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('confirm-carried-over-EX-10'));
+    expect(screen.queryByTestId('carried-over-badge-EX-10')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('reset-prev-shift-EX-10'));
+    expect(screen.getByTestId('carried-over-badge-EX-10')).toBeInTheDocument();
+
+    const incBtn = screen.getByLabelText('Increase loads for DT-01 on EX-10');
+    fireEvent.click(incBtn);
+    fireEvent.click(incBtn);
+    expect(screen.getByTestId('excavator-loads-total-EX-10')).toHaveTextContent('2');
+    expect(screen.getByTestId('excavator-loads-total-EX-10')).toHaveTextContent('50 BCM');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Coal' }));
+    expect(screen.getByTestId('tab-active-dot-EX-10-Waste')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Waste' }));
+    expect(screen.getByTestId('excavator-loads-total-EX-10')).toHaveTextContent('2');
+
+    fireEvent.click(screen.getByRole('button', { name: /3\. Shift Comment/i }));
+    expect(screen.getByTestId('prev-shift-note-EX-10')).toHaveTextContent('Wet floor on bench 4B');
+    fireEvent.click(screen.getByRole('button', { name: '+ Hard Digging' }));
+    const commentBox = screen.getByLabelText('Shift comment for EX-10') as HTMLTextAreaElement;
+    expect(commentBox.value).toBe('Hard Digging');
+
+    fireEvent.click(screen.getByLabelText('Save draft for EX-10'));
+    await waitFor(() => {
+      expect(saveExcavatorShiftTelemetry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          excavatorId: 'ex-10',
+          mode: 'draft',
+          stopSmr: null,
         })
       );
     });

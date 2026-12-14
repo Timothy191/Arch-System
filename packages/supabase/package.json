@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@opentelemetry/api": "catalog:",
+    "@repo/errors": "1.0.0",
     "@repo/logger": "1.0.0",
     "@repo/redis": "1.0.0",
     "@supabase/ssr": "catalog:",
@@ -35,8 +36,8 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
-    "jest": "^30.2.0",
-    "next": "^16.5.0",
+    "jest": "^30.5.2",
+    "next": "^16.5.1",
     "supabase": "catalog:",
     "typescript": "catalog:"
   },

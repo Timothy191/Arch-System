@@ -1341,3 +1341,23 @@
   - Upgraded `tools/scripts/vercel-deploy.sh` and `tools/scripts/vercel-ops.mjs` with post-deploy live verification and automatic `vercel rollback --yes` on `--prod` probe failure.
   - Hardened `tools/scripts/autonomous-ci-gatekeeper.mjs` with `gitTreeHash === HEAD^{tree}` parity verification.
   - Repaired `.github/workflows/migration-dryrun.yml` (`postgres:17`, `pnpm`, Node 24) and `.github/workflows/rollback.yml` (`vercel rollback`).
+
+## [2026-12-11T08:05:00+02:00] Audit Equipment Department (`feat/audit-equipment-department`)
+
+- Added `audit-equipment` department immediately after `presentation` in `DEPARTMENTS`, `HUB_MODULE_ORDER`, `DEPARTMENT_ROUTES`, `DEPARTMENT_ICON_REGISTRY`, `DEPARTMENT_LIST`, `SpeculationRules`, and `overview/lib/data.ts`.
+- Created `packages/database/migrations/246_add_audit_equipment_department.sql` and registered it in `department-database-catalog.ts`.
+- Implemented `/audit-equipment`, `/audit-equipment/scanner-audit` (**Scanner Audit**), and `/audit-equipment/tools-audit` (**Tools Audit**) with live Supabase queries (`equipment`, `access_logs`, `audit_logs`) and `recordEquipmentAudit` Server Action.
+- Added unit tests in `apps/portal/app/(departments)/audit-equipment/page.test.tsx`.
+
+## [2026-12-11T14:30:00+02:00] BullMQ Workflow Worker Consumer (`feat/bullmq-workflow-worker`)
+
+- **Queue consumer (the audit's only genuine gap):** Added `apps/portal/lib/workflows/worker.ts` — a real BullMQ `Worker` for `n8n-workflow-queue` that processes `execute-workflow` jobs through `triggerTrackedWorkflow` (`awaitCompletion: true`) against `/webhook/<workflowId>`, throwing on non-`completed` status so BullMQ retry/backoff policy applies. `WORKFLOW_JOB_NAME` moved to `lib/workflows/queue.ts` as the single source shared by producer (`app/api/workflows/dispatch`) and consumer.
+- **Entry point:** `apps/portal/scripts/workflow-worker.ts` + `pnpm --filter portal worker:workflows` (tsx). Loads `apps/portal/.env` via `process.loadEnvFile`, fails fast when no TCP Redis (`QUEUE_REDIS_URL`/`redis(s)://REDIS_URL`/`REDIS_HOST`) is configured, and drains gracefully on SIGINT/SIGTERM. `WORKFLOW_WORKER_CONCURRENCY` env (default 4). Never imported by Next.js routes — long-lived process only.
+- **Esm package typing:** Added `"type": "module"` to `packages/redis` and `packages/utils` so tsx/esbuild treat their `.ts` sources as ESM (required for named imports from the worker's dependency chain); renamed their `jest.config.js` → `jest.config.cjs` (CJS configs still load under `type: module`) and aligned `packages/utils/tsconfig.json` to `module/moduleResolution: ESNext/bundler` (matching `packages/redis`).
+- **Dependency:** `tsx ^4.21.0` added to portal devDependencies (already in the store via `@repo/contract`).
+- **Verification:** `worker.test.ts` (7 cases: job-name guard, payload validation, tracked-workflow invocation, failure propagation, Worker construction/concurrency) — `lib/workflows` + dispatch + jobs suites `21/21` pass; `@repo/redis` `202/202`, `@repo/utils` `46/46`; live E2E against local Redis: enqueued `execute-workflow` job → worker consumed → n8n unreachable → BullMQ `failed` state recorded and retained; test jobs cleaned from the Upstash queue afterwards.
+
+## [2026-12-11T13:00:00+02:00] Paradev Workspace Setup Hardening (`paradev-setup-guide-5890e050`)
+
+- Hardened `.paradev/setup.sh`: resolves mise Node 24/pnpm PATH, copies untracked `.env*` files from `$SUPERSET_ROOT_PATH`, reserves per-workspace `PORT`/`OVERVIEW_PORT` into gitignored `.paradev/ports.env`, and now runs `pnpm env:check` — failing setup loudly when `apps/portal/.env` is missing and no env vars are injected (cloud-injected secrets still pass via `process.env` merge).
+- Documented the Paradev parallel-workspace model in `AGENTS.md` Gotchas and new `documentation/07-agentic-systems/paradev-workspaces.md`: `pnpm dev:quick` only (never `pnpm dev` — local Redis/Docker fixed ports collide across worktrees), per-workspace ports, shared cloud Supabase caveat, and the `wait_for_setup_before_agent` app setting.

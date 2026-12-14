@@ -61,7 +61,10 @@ describe('instrumentedFetch', () => {
 
     await instrumentedFetch('https://api.example.com/data', { method: 'GET' });
 
-    expect(global.fetch).toHaveBeenCalledWith('https://api.example.com/data', { method: 'GET' });
+    expect(global.fetch).toHaveBeenCalledWith('https://api.example.com/data', {
+      method: 'GET',
+      signal: expect.any(AbortSignal),
+    });
   });
 
   test('returns fetch response on success', async () => {
@@ -160,7 +163,7 @@ describe('instrumentedFetch', () => {
     const result = await instrumentedFetch(url);
 
     expect(result).toBeDefined();
-    expect(global.fetch).toHaveBeenCalledWith(url, undefined);
+    expect(global.fetch).toHaveBeenCalledWith(url, { signal: expect.any(AbortSignal) });
   });
 
   test('handles Request object input', async () => {
@@ -215,6 +218,54 @@ describe('instrumentedFetch', () => {
       }),
       expect.any(String)
     );
+  });
+
+  test('throws FetchTimeoutError when fetch exceeds the timeout budget', async () => {
+    jest.useFakeTimers();
+    try {
+      (global.fetch as jest.Mock).mockImplementationOnce(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              const err = new Error('The operation was aborted');
+              err.name = 'AbortError';
+              reject(err);
+            });
+          })
+      );
+
+      const promise = instrumentedFetch('https://api.supabase.co/v1/machines');
+      const assertion = expect(promise).rejects.toMatchObject({
+        name: 'FetchTimeoutError',
+        code: 'FETCH_TIMEOUT',
+      });
+      await jest.advanceTimersByTimeAsync(10_000);
+      await assertion;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('propagates caller-initiated abort without wrapping it as a timeout', async () => {
+    const controller = new AbortController();
+    (global.fetch as jest.Mock).mockImplementationOnce(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('The operation was aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        })
+    );
+
+    const promise = instrumentedFetch('https://api.supabase.co/v1/machines', {
+      signal: controller.signal,
+    });
+    const assertion = expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await assertion;
+    await expect(promise).rejects.not.toMatchObject({ name: 'FetchTimeoutError' });
   });
 });
 

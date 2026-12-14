@@ -47,6 +47,7 @@ const ESSENTIAL_SKILLS = [
 const DEPRECATED_SKILL_PATTERNS = [
   'weather',
   'presentation',
+  'audit-equipment',
   'azure-', // External skills, load on demand
   'upstash', // External skills, load on demand
   'composio', // External skills, load on demand

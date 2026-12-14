@@ -9,7 +9,5 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
-export * from './actions';
 export * from './audit';
-export * from './telemetry-circuit-breaker';
 export * from './weather-api';

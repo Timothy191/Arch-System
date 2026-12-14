@@ -63,6 +63,7 @@ const USER_MUTATION_CACHE_TAGS = [
   'table:badges',
   'table:operators',
   'table:employee_department_access',
+  'table:employee_site_access',
 ];
 
 /**
@@ -119,6 +120,8 @@ export interface AdminEmployeeRecord {
   department_id: string | null;
   accessible_departments: string[] | null;
   department_permissions?: Record<string, DepartmentPermission>;
+  /** Site id -> true for every site this employee may write (excavator activity RBAC). */
+  site_permissions?: Record<string, boolean>;
   created_at: string;
   departments?: {
     display_name: string;
@@ -147,6 +150,7 @@ export interface UpsertAdminEmployeeInput {
   department_id: string | null;
   accessible_departments: string[];
   department_permissions?: Record<string, DepartmentPermission>;
+  site_permissions?: Record<string, boolean>;
 }
 
 interface RawEmployeeRow {
@@ -204,6 +208,11 @@ interface RawDepartmentAccessRow {
   employee_id: string;
   department_id: string;
   access_level: string;
+}
+
+interface RawSiteAccessRow {
+  employee_id: string;
+  site_id: string;
 }
 
 function isMissingColumnError(error: { code?: string; message?: string } | null): boolean {
@@ -394,46 +403,53 @@ async function resolveStoredPhotoInput(options: {
   return { storedPath: trimmedUrl };
 }
 
-async function hydrateSignedPhotoUrls(
-  supabase: AdminSupabaseClient,
-  records: readonly AdminEmployeeRecord[]
-): Promise<AdminEmployeeRecord[]> {
-  const storageBucket = supabase.storage?.from?.('personnel-photos');
-  if (!storageBucket) {
-    return [...records];
-  }
+type PersonnelPhotoBucket = ReturnType<AdminSupabaseClient['storage']['from']>;
 
-  const pathsToSign = Array.from(
+function collectPhotoPathsToSign(records: readonly AdminEmployeeRecord[]): string[] {
+  return Array.from(
     new Set(
       records
         .map((rec) => rec.photo_url?.trim() ?? '')
         .filter((val) => Boolean(val) && !isDirectDisplayUrl(val) && !val.startsWith('data:'))
     )
   );
+}
 
-  if (pathsToSign.length === 0) {
-    return [...records];
-  }
-
+async function createSignedPhotoMap(
+  storageBucket: PersonnelPhotoBucket,
+  pathsToSign: readonly string[]
+): Promise<Map<string, string>> {
   const signedMap = new Map<string, string>();
   if (typeof storageBucket.createSignedUrls === 'function') {
-    const { data } = await storageBucket.createSignedUrls(pathsToSign, SIGNED_PHOTO_TTL_SECONDS);
+    const { data } = await storageBucket.createSignedUrls(
+      [...pathsToSign],
+      SIGNED_PHOTO_TTL_SECONDS
+    );
     for (const entry of data ?? []) {
       if (entry.path && entry.signedUrl) {
         signedMap.set(entry.path, entry.signedUrl);
       }
     }
-  } else if (typeof storageBucket.createSignedUrl === 'function') {
-    await Promise.all(
-      pathsToSign.map(async (storagePath) => {
-        const { data } = await storageBucket.createSignedUrl(storagePath, SIGNED_PHOTO_TTL_SECONDS);
-        if (data?.signedUrl) {
-          signedMap.set(storagePath, data.signedUrl);
-        }
-      })
-    );
+    return signedMap;
   }
+  if (typeof storageBucket.createSignedUrl !== 'function') {
+    return signedMap;
+  }
+  await Promise.all(
+    pathsToSign.map(async (storagePath) => {
+      const { data } = await storageBucket.createSignedUrl(storagePath, SIGNED_PHOTO_TTL_SECONDS);
+      if (data?.signedUrl) {
+        signedMap.set(storagePath, data.signedUrl);
+      }
+    })
+  );
+  return signedMap;
+}
 
+function applySignedPhotoUrls(
+  records: readonly AdminEmployeeRecord[],
+  signedMap: ReadonlyMap<string, string>
+): AdminEmployeeRecord[] {
   return records.map((rec) => {
     const rawPhoto = rec.photo_url?.trim() ?? '';
     if (!rawPhoto || isDirectDisplayUrl(rawPhoto)) {
@@ -445,6 +461,21 @@ async function hydrateSignedPhotoUrls(
       photo_url: signedMap.get(rawPhoto) ?? null,
     };
   });
+}
+
+async function hydrateSignedPhotoUrls(
+  supabase: AdminSupabaseClient,
+  records: readonly AdminEmployeeRecord[]
+): Promise<AdminEmployeeRecord[]> {
+  const storageBucket = supabase.storage?.from?.('personnel-photos');
+  if (!storageBucket) {
+    return [...records];
+  }
+  const pathsToSign = collectPhotoPathsToSign(records);
+  if (pathsToSign.length === 0) {
+    return [...records];
+  }
+  return applySignedPhotoUrls(records, await createSignedPhotoMap(storageBucket, pathsToSign));
 }
 
 async function syncDepartmentAccessRows(options: {
@@ -501,6 +532,60 @@ async function syncDepartmentAccessRows(options: {
   return { error: null };
 }
 
+async function syncSiteAccessRows(options: {
+  readonly supabase: AdminSupabaseClient;
+  readonly employeeId: string;
+  readonly sitePermissions: Readonly<Record<string, boolean>>;
+}): Promise<{ readonly error: string | null }> {
+  const accessTable = options.supabase.from('employee_site_access');
+  if (typeof accessTable?.select !== 'function') {
+    return { error: null };
+  }
+
+  const { data: existingRows, error: selectErr } = await accessTable
+    .select('site_id')
+    .eq('employee_id', options.employeeId);
+  if (selectErr) {
+    // Pre-migration rollout: grants table not deployed yet — nothing to sync.
+    if (isMissingColumnError(selectErr)) return { error: null };
+    return { error: `Failed to read site permissions: ${selectErr.message}` };
+  }
+
+  const grantedSiteIds = Object.entries(options.sitePermissions)
+    .filter(([, granted]) => granted)
+    .map(([siteId]) => siteId);
+  const grantedSet = new Set(grantedSiteIds);
+  const removedSiteIds = ((existingRows ?? []) as Array<{ site_id: string }>)
+    .map((row) => row.site_id)
+    .filter((siteId) => !grantedSet.has(siteId));
+
+  if (removedSiteIds.length > 0 && typeof accessTable.delete === 'function') {
+    const { error: deleteErr } = await accessTable
+      .delete()
+      .eq('employee_id', options.employeeId)
+      .in('site_id', removedSiteIds);
+    if (deleteErr) {
+      return { error: `Failed to revoke removed site permissions: ${deleteErr.message}` };
+    }
+  }
+
+  if (grantedSiteIds.length > 0 && typeof accessTable.upsert === 'function') {
+    const { error: upsertErr } = await accessTable.upsert(
+      grantedSiteIds.map((siteId) => ({
+        employee_id: options.employeeId,
+        site_id: siteId,
+        updated_at: new Date().toISOString(),
+      })),
+      { onConflict: 'employee_id,site_id' }
+    );
+    if (upsertErr) {
+      return { error: `Failed to save site permissions: ${upsertErr.message}` };
+    }
+  }
+
+  return { error: null };
+}
+
 function buildDepartmentSlug(displayName: string): string {
   return displayName
     .toLowerCase()
@@ -524,25 +609,52 @@ async function fetchCallerEmployee(
   return (data as { id?: string; role?: string } | null) ?? null;
 }
 
-export async function createDepartment(payload: Record<string, unknown>) {
-  const supabase = await createServerSupabaseClient();
+async function requireAdmin(
+  supabase: AdminSupabaseClient,
+  action: string
+): Promise<{ readonly userId: string }> {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
   if (!user) {
-    throw new AuthError('Unauthorized', {
-      context: { action: 'createDepartment' },
-    });
+    throw new AuthError('Unauthorized', { context: { action } });
   }
-
   const callerEmployee = await fetchCallerEmployee(supabase, user.id, 'role');
-
   if (callerEmployee?.role !== 'admin') {
     throw new AuthError('Forbidden: admin role required', {
-      context: { action: 'createDepartment', userId: user.id },
+      context: { action, userId: user.id },
     });
   }
+  return { userId: user.id };
+}
+
+function readTrimmedString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+async function insertDepartmentRow(
+  supabase: AdminSupabaseClient,
+  payload: Record<string, unknown>,
+  fields: { readonly slug: string; readonly displayName: string }
+): Promise<void> {
+  const { error } = await supabase.from('departments').insert({
+    name: fields.slug,
+    display_name: fields.displayName,
+    color: readTrimmedString(payload.color) ?? 'slate',
+    icon: readTrimmedString(payload.icon) ?? 'Building2',
+  });
+  if (error) {
+    throw new DatabaseError('Failed to create department', {
+      operation: 'insert',
+      table: 'departments',
+      context: { error: error.message },
+    });
+  }
+}
+
+export async function createDepartment(payload: Record<string, unknown>) {
+  const supabase = await createServerSupabaseClient();
+  const { userId } = await requireAdmin(supabase, 'createDepartment');
 
   const parsed = adminAddDepartmentSchema.safeParse(payload);
   if (!parsed.success) {
@@ -551,7 +663,7 @@ export async function createDepartment(payload: Record<string, unknown>) {
     });
   }
 
-  const rateLimit = await adminMutationLimiter.check(user.id);
+  const rateLimit = await adminMutationLimiter.check(userId);
   if (!rateLimit.allowed) {
     throw new RateLimitError('Rate limit exceeded', { context: { action: 'createDepartment' } });
   }
@@ -566,25 +678,10 @@ export async function createDepartment(payload: Record<string, unknown>) {
     });
   }
 
-  const { error } = await supabase.from('departments').insert({
-    name: slug,
-    display_name: displayName,
-    color:
-      typeof payload.color === 'string' && payload.color.trim() ? payload.color.trim() : 'slate',
-    icon:
-      typeof payload.icon === 'string' && payload.icon.trim() ? payload.icon.trim() : 'Building2',
-  });
-
-  if (error) {
-    throw new DatabaseError('Failed to create department', {
-      operation: 'insert',
-      table: 'departments',
-      context: { error: error.message },
-    });
-  }
+  await insertDepartmentRow(supabase, payload, { slug, displayName });
 
   logAdminAuditEvent({
-    actorId: user.id,
+    actorId: userId,
     action: 'create',
     resource: 'departments',
     metadata: { name: slug, display_name: displayName },
@@ -788,13 +885,24 @@ export async function getUsersAdminData(rawQuery?: {
         })()
       : Promise.resolve({ data: null, error: null });
 
-  const [empResult, deptResult, persResult, accessResult, sitesResult] = await Promise.all([
-    buildEmployeesQuery(),
-    buildDepartmentsQuery(),
-    buildPersonnelQuery(),
-    accessPromise,
-    buildSitesQuery(),
-  ]);
+  const siteAccessTable = supabase.from('employee_site_access');
+  const siteAccessPromise =
+    typeof siteAccessTable?.select === 'function'
+      ? (() => {
+          const query = siteAccessTable.select('employee_id, site_id');
+          return typeof query?.limit === 'function' ? query.limit(1000) : query;
+        })()
+      : Promise.resolve({ data: null, error: null });
+
+  const [empResult, deptResult, persResult, accessResult, sitesResult, siteAccessResult] =
+    await Promise.all([
+      buildEmployeesQuery(),
+      buildDepartmentsQuery(),
+      buildPersonnelQuery(),
+      accessPromise,
+      buildSitesQuery(),
+      siteAccessPromise,
+    ]);
 
   if (empResult.error) {
     throw new DatabaseError('Failed to load employees', {
@@ -836,6 +944,14 @@ export async function getUsersAdminData(rawQuery?: {
     });
   }
 
+  if (siteAccessResult.error && !isMissingColumnError(siteAccessResult.error)) {
+    throw new DatabaseError('Failed to load employee site permissions', {
+      operation: 'select',
+      table: 'employee_site_access',
+      context: { error: siteAccessResult.error.message },
+    });
+  }
+
   const departments = (deptResult.data ?? []) as AdminDepartmentOption[];
   const sites = (sitesResult.data ?? []) as AdminSiteOption[];
   const deptMap = new Map<string, string>(departments.map((d) => [d.id, d.display_name]));
@@ -849,6 +965,15 @@ export async function getUsersAdminData(rawQuery?: {
         write: WRITE_ACCESS_LEVELS.has(row.access_level),
       };
       accessByEmployee.set(row.employee_id, existing);
+    }
+  }
+
+  const sitePermissionsByEmployee = new Map<string, Record<string, boolean>>();
+  if (!siteAccessResult.error && Array.isArray(siteAccessResult.data)) {
+    for (const row of siteAccessResult.data as RawSiteAccessRow[]) {
+      const existing = sitePermissionsByEmployee.get(row.employee_id) ?? {};
+      existing[row.site_id] = true;
+      sitePermissionsByEmployee.set(row.employee_id, existing);
     }
   }
 
@@ -921,6 +1046,7 @@ export async function getUsersAdminData(rawQuery?: {
       department_id: resolvedDepartmentId,
       accessible_departments: accessibleDepartments,
       department_permissions: departmentPermissions,
+      site_permissions: sitePermissionsByEmployee.get(emp.id) ?? {},
       created_at: emp.created_at,
       departments: normalizeDepartmentJoin(emp.departments, deptMap, resolvedDepartmentId),
     };
@@ -981,6 +1107,167 @@ export async function getUsersAdminData(rawQuery?: {
  * - Badge/HR-only staff (`record_type === 'employee'`) persist to `personnel` + `badges`
  *   without hijacking the calling admin's `auth_id`.
  */
+type PortalUserOutcome =
+  | { readonly employeeId: string | null; readonly error: null }
+  | { readonly employeeId: null; readonly error: string };
+
+async function createPortalUserEmployee(options: {
+  readonly supabase: AdminSupabaseClient;
+  readonly validated: UpsertAdminEmployeeInput;
+  readonly resolvedFullName: string;
+  readonly resolvedCoyNumber: string;
+  readonly extendedEmployeeColumns: Record<string, unknown>;
+  readonly coreEmployeeColumns: Record<string, unknown>;
+}): Promise<PortalUserOutcome> {
+  const normalizedEmail = options.validated.email?.trim().toLowerCase() ?? '';
+  if (!normalizedEmail) {
+    return { employeeId: null, error: 'Email address is required to create a portal login user' };
+  }
+
+  let invitedAuthUserId: string | null = null;
+  try {
+    const serviceClient = createServiceRoleClient();
+    const { data: inviteData, error: inviteError } =
+      await serviceClient.auth.admin.inviteUserByEmail(normalizedEmail, {
+        data: {
+          full_name: options.resolvedFullName,
+          employee_code: options.resolvedCoyNumber,
+          role: options.validated.role,
+        },
+      });
+
+    if (inviteError || !inviteData?.user?.id) {
+      return {
+        employeeId: null,
+        error: inviteError?.message ?? 'Failed to invite portal user by email',
+      };
+    }
+    invitedAuthUserId = inviteData.user.id;
+  } catch (err) {
+    return {
+      employeeId: null,
+      error: err instanceof Error ? err.message : 'Failed to provision auth user account',
+    };
+  }
+
+  let { error: empInsertError } = await options.supabase.from('employees').insert({
+    ...options.extendedEmployeeColumns,
+    auth_id: invitedAuthUserId,
+  });
+
+  if (empInsertError && isMissingColumnError(empInsertError)) {
+    const fallback = await options.supabase.from('employees').insert({
+      ...options.coreEmployeeColumns,
+      auth_id: invitedAuthUserId,
+    });
+    empInsertError = fallback.error;
+  }
+
+  if (empInsertError) {
+    return { employeeId: null, error: empInsertError.message };
+  }
+
+  const { data: createdEmp } = await options.supabase
+    .from('employees')
+    .select('id')
+    .eq('auth_id', invitedAuthUserId)
+    .maybeSingle();
+  return { employeeId: createdEmp?.id ?? null, error: null };
+}
+
+async function syncEmployeeBadge(options: {
+  readonly supabase: AdminSupabaseClient;
+  readonly personnelId: string | null;
+  readonly qrCode: string;
+  readonly departmentId: string | null;
+  readonly expiresAt: string | null;
+}): Promise<{ readonly error: string | null }> {
+  if (!options.personnelId || !options.qrCode) {
+    return { error: null };
+  }
+  const { data: existingBadge } = await options.supabase
+    .from('badges')
+    .select('id')
+    .eq('personnel_id', options.personnelId)
+    .maybeSingle();
+
+  if (existingBadge?.id) {
+    const { error } = await options.supabase
+      .from('badges')
+      .update({
+        qr_code: options.qrCode,
+        department_id: options.departmentId,
+        is_active: true,
+        revoked_at: null,
+        expires_at: options.expiresAt,
+      })
+      .eq('id', existingBadge.id);
+    return { error: error ? `Failed to update badge: ${error.message}` : null };
+  }
+
+  const { error } = await options.supabase.from('badges').insert({
+    qr_code: options.qrCode,
+    entity_type: 'personnel',
+    personnel_id: options.personnelId,
+    department_id: options.departmentId,
+    is_active: true,
+    issued_at: new Date().toISOString(),
+    expires_at: options.expiresAt,
+  });
+  return { error: error ? `Failed to issue badge: ${error.message}` : null };
+}
+
+async function syncEmployeeOperatorRecord(options: {
+  readonly supabase: AdminSupabaseClient;
+  readonly employeeCode: string;
+  readonly fullName: string;
+  readonly role: string;
+}): Promise<{ readonly error: string | null }> {
+  if (!options.employeeCode || !options.fullName) {
+    return { error: null };
+  }
+  const operatorRole = ['admin', 'supervisor', 'manager'].includes(options.role)
+    ? 'supervisor'
+    : 'operator';
+  const opTable = options.supabase.from('operators');
+  if (typeof opTable?.select !== 'function') {
+    return { error: null };
+  }
+
+  const { data: existingOp, error: lookupErr } = await opTable
+    .select('id')
+    .eq('employee_code', options.employeeCode)
+    .maybeSingle();
+  if (lookupErr) {
+    return { error: `Failed to inspect operator record: ${lookupErr.message}` };
+  }
+
+  const { error } = existingOp?.id
+    ? await options.supabase
+        .from('operators')
+        .update({
+          full_name: options.fullName,
+          role: operatorRole,
+          active: true,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', existingOp.id)
+    : await options.supabase.from('operators').insert({
+        full_name: options.fullName,
+        employee_code: options.employeeCode,
+        role: operatorRole,
+        active: true,
+      });
+  if (!error) {
+    return { error: null };
+  }
+  return {
+    error: existingOp?.id
+      ? `Failed to update operator record: ${error.message}`
+      : `Failed to create operator record: ${error.message}`,
+  };
+}
+
 export async function upsertEmployeeAdmin(
   formData: UpsertAdminEmployeeInput
 ): Promise<{ success: boolean; error?: string }> {
@@ -1112,65 +1399,18 @@ export async function upsertEmployeeAdmin(
       return { success: false, error: empError.message };
     }
   } else if (resolvedRecordType === 'user') {
-    const normalizedEmail = validated.email?.trim().toLowerCase() ?? '';
-    if (!normalizedEmail) {
-      return {
-        success: false,
-        error: 'Email address is required to create a portal login user',
-      };
-    }
-
-    let invitedAuthUserId: string | null = null;
-    try {
-      const serviceClient = createServiceRoleClient();
-      const { data: inviteData, error: inviteError } =
-        await serviceClient.auth.admin.inviteUserByEmail(normalizedEmail, {
-          data: {
-            full_name: resolvedFullName,
-            employee_code: resolvedCoyNumber,
-            role: validated.role,
-          },
-        });
-
-      if (inviteError || !inviteData?.user?.id) {
-        return {
-          success: false,
-          error: inviteError?.message ?? 'Failed to invite portal user by email',
-        };
-      }
-      invitedAuthUserId = inviteData.user.id;
-    } catch (err) {
-      return {
-        success: false,
-        error: err instanceof Error ? err.message : 'Failed to provision auth user account',
-      };
-    }
-
-    let { error: empInsertError } = await supabase.from('employees').insert({
-      ...extendedEmployeeColumns,
-      auth_id: invitedAuthUserId,
+    const portalUser = await createPortalUserEmployee({
+      supabase,
+      validated,
+      resolvedFullName,
+      resolvedCoyNumber,
+      extendedEmployeeColumns,
+      coreEmployeeColumns,
     });
-
-    if (empInsertError && isMissingColumnError(empInsertError)) {
-      const fallback = await supabase.from('employees').insert({
-        ...coreEmployeeColumns,
-        auth_id: invitedAuthUserId,
-      });
-      empInsertError = fallback.error;
+    if (portalUser.error) {
+      return { success: false, error: portalUser.error };
     }
-
-    if (empInsertError) {
-      return { success: false, error: empInsertError.message };
-    }
-
-    const { data: createdEmp } = await supabase
-      .from('employees')
-      .select('id')
-      .eq('auth_id', invitedAuthUserId)
-      .maybeSingle();
-    if (createdEmp?.id) {
-      targetEmployeeId = createdEmp.id;
-    }
+    targetEmployeeId = portalUser.employeeId;
   }
 
   if (targetEmployeeId) {
@@ -1182,6 +1422,15 @@ export async function upsertEmployeeAdmin(
     });
     if (accessSync.error) {
       return { success: false, error: accessSync.error };
+    }
+
+    const siteAccessSync = await syncSiteAccessRows({
+      supabase,
+      employeeId: targetEmployeeId,
+      sitePermissions: validated.site_permissions,
+    });
+    if (siteAccessSync.error) {
+      return { success: false, error: siteAccessSync.error };
     }
   }
 
@@ -1289,94 +1538,26 @@ export async function upsertEmployeeAdmin(
     personnelId = insertedPers?.id ?? null;
   }
 
-  if (personnelId && qrCode) {
-    const { data: existingBadge } = await supabase
-      .from('badges')
-      .select('id')
-      .eq('personnel_id', personnelId)
-      .maybeSingle();
-
-    if (existingBadge?.id) {
-      const { error: badgeUpdateErr } = await supabase
-        .from('badges')
-        .update({
-          qr_code: qrCode,
-          department_id: validated.department_id,
-          is_active: true,
-          revoked_at: null,
-          expires_at: validated.induction_expiry || validated.medical_expiry || null,
-        })
-        .eq('id', existingBadge.id);
-      if (badgeUpdateErr) {
-        return { success: false, error: `Failed to update badge: ${badgeUpdateErr.message}` };
-      }
-    } else {
-      const { error: badgeInsertErr } = await supabase.from('badges').insert({
-        qr_code: qrCode,
-        entity_type: 'personnel',
-        personnel_id: personnelId,
-        department_id: validated.department_id,
-        is_active: true,
-        issued_at: new Date().toISOString(),
-        expires_at: validated.induction_expiry || validated.medical_expiry || null,
-      });
-      if (badgeInsertErr) {
-        return { success: false, error: `Failed to issue badge: ${badgeInsertErr.message}` };
-      }
-    }
+  const badgeSync = await syncEmployeeBadge({
+    supabase,
+    personnelId,
+    qrCode,
+    departmentId: validated.department_id,
+    expiresAt: validated.induction_expiry || validated.medical_expiry || null,
+  });
+  if (badgeSync.error) {
+    return { success: false, error: badgeSync.error };
   }
 
   // Synchronize with `operators` so employee is selectable across Control Room, Drilling, Production
-  if (resolvedCoyNumber && resolvedFullName) {
-    const operatorRole =
-      validated.role === 'admin' || validated.role === 'supervisor' || validated.role === 'manager'
-        ? 'supervisor'
-        : 'operator';
-    const opTable = supabase.from('operators');
-    if (typeof opTable?.select === 'function') {
-      const { data: existingOp, error: opLookupErr } = await opTable
-        .select('id')
-        .eq('employee_code', resolvedCoyNumber)
-        .maybeSingle();
-
-      if (opLookupErr) {
-        return {
-          success: false,
-          error: `Failed to inspect operator record: ${opLookupErr.message}`,
-        };
-      }
-
-      if (existingOp?.id) {
-        const { error: opUpdateErr } = await supabase
-          .from('operators')
-          .update({
-            full_name: resolvedFullName,
-            role: operatorRole,
-            active: true,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', existingOp.id);
-        if (opUpdateErr) {
-          return {
-            success: false,
-            error: `Failed to update operator record: ${opUpdateErr.message}`,
-          };
-        }
-      } else {
-        const { error: opInsertErr } = await supabase.from('operators').insert({
-          full_name: resolvedFullName,
-          employee_code: resolvedCoyNumber,
-          role: operatorRole,
-          active: true,
-        });
-        if (opInsertErr) {
-          return {
-            success: false,
-            error: `Failed to create operator record: ${opInsertErr.message}`,
-          };
-        }
-      }
-    }
+  const operatorSync = await syncEmployeeOperatorRecord({
+    supabase,
+    employeeCode: resolvedCoyNumber,
+    fullName: resolvedFullName,
+    role: validated.role,
+  });
+  if (operatorSync.error) {
+    return { success: false, error: operatorSync.error };
   }
 
   logAdminAuditEvent({

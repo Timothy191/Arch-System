@@ -9,7 +9,6 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
-export * from './api-fallback';
 export * from './cache-utils';
 export * from './env';
 export * from './secret-files';

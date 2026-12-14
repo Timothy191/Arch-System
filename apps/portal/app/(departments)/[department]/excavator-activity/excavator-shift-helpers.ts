@@ -381,3 +381,79 @@ export function buildExcavatorLoadTable(input: {
     totalMaterial: roundSmr(rows.reduce((sum, r) => sum + (r.totalMaterial ?? 0), 0)),
   };
 }
+
+/* ─── Site filter grouping & filtering ───────────────────────────────────── */
+
+export type SiteFilterGroupKey = 'brakfontein' | 'extension' | 'other';
+
+export interface SiteFilterOption {
+  readonly id: string;
+  readonly name: string;
+  readonly site_code: string;
+}
+
+export interface SiteFilterGroup {
+  readonly key: SiteFilterGroupKey;
+  readonly label: string;
+  readonly sites: readonly SiteFilterOption[];
+}
+
+export const UNASSIGNED_SITE_FILTER_ID = '__unassigned__';
+
+const SITE_GROUP_ORDER: readonly { readonly key: SiteFilterGroupKey; readonly label: string }[] = [
+  { key: 'brakfontein', label: 'Brakfontein' },
+  { key: 'extension', label: 'Extension' },
+  { key: 'other', label: 'Other Sites' },
+];
+
+/** Classifies a site into Brakfontein, Extension, or Other Sites by name or site_code. */
+export function classifySiteFilterGroup(
+  site: Pick<SiteFilterOption, 'name' | 'site_code'>
+): SiteFilterGroupKey {
+  if (/brakfontein/i.test(site.name) || /brakfontein/i.test(site.site_code)) {
+    return 'brakfontein';
+  }
+  if (/extension/i.test(site.name) || /extension/i.test(site.site_code)) {
+    return 'extension';
+  }
+  return 'other';
+}
+
+/**
+ * Groups sites into deterministic logical filter groups (Brakfontein, Extension, Other Sites),
+ * sorting sites alphabetically within each group and omitting empty groups.
+ */
+export function groupSitesForFilter(
+  sites: readonly SiteFilterOption[]
+): readonly SiteFilterGroup[] {
+  const buckets: Record<SiteFilterGroupKey, SiteFilterOption[]> = {
+    brakfontein: [],
+    extension: [],
+    other: [],
+  };
+
+  for (const site of sites) {
+    buckets[classifySiteFilterGroup(site)].push(site);
+  }
+
+  return SITE_GROUP_ORDER.map(({ key, label }) => ({
+    key,
+    label,
+    sites: [...buckets[key]].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true })
+    ),
+  })).filter((group) => group.sites.length > 0);
+}
+
+export const MIN_SMR_DELTA_HOURS = 1;
+
+/**
+ * Returns true when a site represents a Plant processing area (e.g. Plant-Brakfontein)
+ * where pit-bound excavators are non-functional and require relocation to Plant.
+ */
+export function isPlantSite(
+  site: { name?: string | null; site_code?: string | null } | null | undefined
+): boolean {
+  if (!site) return false;
+  return /plant/i.test(site.name ?? '') || /plant/i.test(site.site_code ?? '');
+}

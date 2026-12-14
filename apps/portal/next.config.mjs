@@ -485,6 +485,24 @@ const nextConfig = {
               ],
             },
             {
+              source: '/api/health/:path*',
+              headers: [
+                {
+                  key: 'Cache-Control',
+                  value: 'no-store, no-cache, must-revalidate, max-age=0',
+                },
+              ],
+            },
+            {
+              source: '/api/version',
+              headers: [
+                {
+                  key: 'Cache-Control',
+                  value: 'no-store, no-cache, must-revalidate, max-age=0',
+                },
+              ],
+            },
+            {
               source: '/api/auth/:path*',
               headers: [{ key: 'Cache-Control', value: 'private, no-store' }],
             },

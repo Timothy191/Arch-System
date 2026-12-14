@@ -104,3 +104,79 @@ export const SECTION_STAGGER_VARIANTS: Variants = {
 
 export const PILL_SPRING: Transition = { type: 'spring', stiffness: 520, damping: 38 };
 export const REDUCED_MOTION_TRANSITION: Transition = { duration: 0 };
+
+/** Site filter bar & grouped filter chips. */
+export const SITE_FILTER_BAR_CLASS = cn(
+  'gold-steel-border gold-steel-border-slim border-accent-gold/45 mb-3.5 space-y-2.5',
+  'rounded-xl border bg-[var(--bg-secondary)]/55 p-3 shadow-2xs'
+);
+
+export const SITE_FILTER_GROUP_CLASS = cn(
+  'flex flex-col gap-1.5 rounded-lg border border-accent-gold/35',
+  'bg-[var(--bg-primary)]/85 p-2 shadow-2xs'
+);
+
+export const SITE_FILTER_GROUP_HEADER_CLASS = cn(
+  'inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-md px-2 py-0.5',
+  'font-bold text-[10px] uppercase tracking-wider transition-colors',
+  'focus-visible:ring-2 focus-visible:ring-accent-gold/50 focus-visible:outline-none'
+);
+
+export const SITE_FILTER_CHIP_CLASS = cn(
+  'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1',
+  'font-semibold text-[11px] transition-all duration-150 motion-reduce:transition-none',
+  'focus-visible:ring-2 focus-visible:ring-accent-gold/50 focus-visible:outline-none'
+);
+
+export const SITE_FILTER_CHIP_ACTIVE_CLASS =
+  'border-accent-gold bg-[var(--accent-blue)] text-white shadow-xs';
+
+export const SITE_FILTER_CHIP_IDLE_CLASS =
+  'border-accent-gold/45 bg-white text-[var(--text-heading)] hover:border-accent-gold hover:bg-accent-gold/10';
+
+/** Custom accessible dropdown trigger, listbox menu, and option styles. */
+export const DROPDOWN_TRIGGER_CLASS = cn(
+  'border-accent-gold/55 flex w-full cursor-pointer items-center justify-between gap-2',
+  'rounded-lg border bg-white px-2.5 py-1.5 text-left text-xs font-semibold',
+  'text-[var(--text-heading)] shadow-2xs transition-[border-color,box-shadow] duration-200',
+  'hover:border-accent-gold focus-visible:border-accent-gold focus-visible:outline-none',
+  'focus-visible:ring-2 focus-visible:ring-accent-gold/35 disabled:cursor-not-allowed disabled:opacity-50'
+);
+
+export const DROPDOWN_MENU_CLASS = cn(
+  'gold-steel-border gold-steel-border-slim border-accent-gold/60 absolute left-0 right-0 z-50 mt-1',
+  'max-h-60 overflow-y-auto rounded-lg border bg-white p-1 shadow-lg',
+  'focus:outline-none'
+);
+
+export const DROPDOWN_OPTION_CLASS = cn(
+  'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5',
+  'text-left text-xs font-medium text-[var(--text-heading)] transition-colors select-none'
+);
+
+export const DROPDOWN_OPTION_ACTIVE_CLASS = 'bg-accent-gold/15 text-[var(--text-heading)]';
+export const DROPDOWN_OPTION_SELECTED_CLASS =
+  'bg-[var(--accent-blue)]/10 font-semibold text-[var(--accent-blue)]';
+
+/** Collapsible card section trigger & content container. */
+export const COLLAPSIBLE_TRIGGER_CLASS = cn(
+  'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg text-left',
+  'transition-colors focus-visible:ring-2 focus-visible:ring-accent-gold/50 focus-visible:outline-none'
+);
+
+export const COLLAPSIBLE_SUMMARY_CLASS =
+  'truncate font-medium text-[11px] text-[var(--text-secondary)]';
+
+export const COLLAPSIBLE_CONTENT_CLASS = 'pt-2.5';
+
+export const DROPDOWN_POPOVER_VARIANTS: Variants = {
+  hidden: { opacity: 0, y: -4, scale: 0.98 },
+  visible: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.14, ease: 'easeOut' } },
+  exit: { opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.1, ease: 'easeIn' } },
+};
+
+export const COLLAPSIBLE_PANEL_VARIANTS: Variants = {
+  hidden: { opacity: 0, height: 0 },
+  visible: { opacity: 1, height: 'auto', transition: { duration: 0.2, ease: 'easeOut' } },
+  exit: { opacity: 0, height: 0, transition: { duration: 0.15, ease: 'easeIn' } },
+};

@@ -47,6 +47,7 @@ health run; manual ledger edits are prohibited because they break the hash chain
   only the index files are auto-committed, path-scoped so concurrent agents' staged work is
   never included.
 - Review thresholds quarterly; raising the documentation threshold above 100 is invalid.
+- Audit root directives (`AGENTS.md`, `GEMINI.md`, symlinked `CLAUDE.md`/`.cursorrules`) and IDE mirrors (`.github/copilot-instructions.md`, `.cline/instructions.md`) against `package.json`, `apps/portal/jest.config.cjs`, and `.husky/` hooks whenever toolchain or gate invariants change.
 
 ## Recovery
 
@@ -61,3 +62,4 @@ checkout, fetch the base branch or pass `--root` to a full checkout; the gate fa
 `HEAD~1` but a missing base weakens change-sync coverage.
 
 - **2026-12-08**: Hardened QG-4 (`quality-gate-pre-deploy.cjs`), `quality-gate-post-deploy.cjs`, `vercel-deploy.sh` auto-rollback, and `autonomous-ci-gatekeeper.mjs` `gitTreeHash` parity (see `documentation/03-audit-reports/deployment-autonomy-audit-2026-12-08.md`).
+- **2026-12-09**: Corrected `.qoder/skills/deploy-vercel/SKILL.md` to match the shipped deploy path: canonical domain is `plantcorarch.app` (never verify against the foreign `arch-system.vercel.app`), `VERCEL_PREBUILT=1` builds go through `vercel-prebuilt-sanitize.cjs`, the post-deploy gate asserts `/api/version` identity + commit, and rollback is `vercel rollback --yes` or the `rollback.yml` workflow.

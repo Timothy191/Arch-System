@@ -16,6 +16,7 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { ErrorBoundary } from '~/components/ErrorBoundary';
+import { getAuditEquipmentSnapshot } from '~/features/departments/components/audit-equipment/actions';
 import { getPlantProcessingWorkspaceData } from '~/features/departments/components/plant-processing/actions';
 import { getCachedPresentationSnapshot } from '~/features/departments/components/presentation/presentation-data';
 import { getDepartmentContext } from '~/lib/dept-context';
@@ -69,6 +70,14 @@ const PresentationWorkspaceClient = dynamic(
   () =>
     import('~/features/departments/components/presentation/PresentationWorkspaceClient').then(
       (mod) => mod.PresentationWorkspaceClient
+    ),
+  { loading: () => <WorkspaceSkeleton /> }
+);
+
+const AuditEquipmentWorkspaceClient = dynamic(
+  () =>
+    import('~/features/departments/components/audit-equipment/AuditEquipmentWorkspaceClient').then(
+      (mod) => mod.AuditEquipmentWorkspaceClient
     ),
   { loading: () => <WorkspaceSkeleton /> }
 );
@@ -153,7 +162,7 @@ export default async function DepartmentDashboard({
   searchParams,
 }: {
   params: Promise<{ department: string }>;
-  searchParams?: Promise<{ from?: string; to?: string; tab?: string }>;
+  searchParams?: Promise<{ from?: string; to?: string; tab?: string; month?: string }>;
 }) {
   await connection();
   const { department: deptSlug } = await params;
@@ -205,7 +214,17 @@ export default async function DepartmentDashboard({
     );
   }
 
+  if (deptSlug === 'audit-equipment') {
+    const snapshot = await getAuditEquipmentSnapshot('scanner');
+    return (
+      <ErrorBoundary context="Department Dashboard: audit-equipment">
+        <AuditEquipmentWorkspaceClient mode="scanner-audit" initialSnapshot={snapshot} />
+      </ErrorBoundary>
+    );
+  }
+
   if (deptSlug === 'production') {
+    const resolvedSearchParams = searchParams ? await searchParams : undefined;
     return (
       <Suspense
         fallback={
@@ -214,7 +233,7 @@ export default async function DepartmentDashboard({
           </div>
         }
       >
-        <ProductionDashboard deptId={deptId} />
+        <ProductionDashboard deptId={deptId} month={resolvedSearchParams?.month} />
       </Suspense>
     );
   }

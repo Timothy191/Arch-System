@@ -5,7 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] - 2026-11-17
+## [Unreleased] - 2026-12-09
+
+### Fixed
+
+- **Prebuilt Deploy ENOENT (`6de4cf75`)**: Root-mirrored `outputFileTracingExcludes` (`../../` prefix required by Next's app-dir resolution) and added `tools/scripts/vercel-prebuilt-sanitize.cjs` to strip builder-injected `.env*` filePathMap entries before `vercel deploy --prebuilt`.
+- **Post-deploy verification integrity**: `quality-gate-post-deploy.cjs` now defaults to `https://plantcorarch.app`, asserts `/api/version` identifies Arch-System, and compares the live commit against the built commit (`--expected-commit`); it fails on foreign HTML-200 responses.
+- **Rollback workflow**: `rollback.yml` now passes `VERCEL_ORG_ID`/`VERCEL_PROJECT_ID`, accepts an optional target deployment, validates the input, and inspects the restored alias.
 
 ### Added
 
@@ -16,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CodeGraph & Graphify Knowledge Graph Substrate**: Added multi-language AST/graph indexing (`.ts`, `.tsx`, `.sql`, `.css`, `.tf`), `graphify` skill, and automated substrate freshness gates (`pnpm audit:code-intelligence`).
 - **GitHub Codespaces Foundation (`.devcontainer/`)**: Added `.devcontainer/devcontainer.json` and `post-create.sh` provisioning Node.js 24, pnpm 9.15.9, Rust 1.85.0, Python 3.12, and local Redis 7.4.
 - **Canonical Metallic Gold Token (`--accent-gold` / `#d4af37`)**: Added `accent-gold` and `accent-gold-hover` (`#c5a017`) to `@repo/theme` (`tokens.json`, `variables.css`, Tailwind preset) and unified `<Logo />`, menubar, system tray, Support widget, and `/hub` badges/separators to `rgb(212, 175, 55)`.
+- **Uptime probe workflow (`.github/workflows/uptime-probe.yml`)**: External probe every 15 minutes against `/api/health/live`, `/api/health`, and `/api/version`, asserting HTTP 200 plus the Arch-System identity and a 40-hex commit stamp.
+- **System-log retention cron (`/api/cron/system-log-retention`)**: Daily 03:30 UTC prune of `system_logs` beyond `SYSTEM_LOG_RETENTION_DAYS` (default 90, clamped 7–3650) with cron-parity tests and registry entry.
+- **Env template generator (`tools/scripts/gen-env-example.cjs`)**: Keeps `apps/portal/.env.example` in sync with the Zod contract; `pnpm env:example:gen` / `pnpm env:example:check`, wired into the pre-deploy quality gate.
+- **Branch-protection drift checker (`pnpm branch:verify`)**: Read-only comparison of the live GitHub ruleset against `.github/rulesets/main-branch-protection.json`, including workflow-state reporting.
+- **CI gate hardening**: Policy Check now runs design-token, contract-drift, codebase-maps, and token-budget checks; agent-verify evidence and SPDX SBOM upload as artifacts; Semgrep ERROR-severity findings and verified TruffleHog secrets now fail the workflow.
+- **Sentry release tagging**: Server/edge configs default `release` to `SENTRY_RELEASE` or `VERCEL_GIT_COMMIT_SHA` so errors map to deploys.
+- **DR & operations runbooks**: Rewritten `DISASTER_RECOVERY.md` (real VTO/RPO scope), backup systemd unit, restore/rollback drill logs, Redis-outage, deploy-failure, secret-rotation, and platform access-control docs, plus an Upstash REST parity integration test.
 
 ### Changed
 

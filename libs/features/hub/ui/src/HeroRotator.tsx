@@ -61,60 +61,62 @@ export const HeroRotator = memo(function HeroRotator({
       secondary: { href: secondaryHref, label: secondaryLabel, icon: ARROW_UP_RIGHT_ICON },
     };
 
+    const buildEngineeringPanels = (dept: Department): Panel[] => [
+      {
+        id: 'tyre-management',
+        name: 'tyre-management',
+        title: 'Tyre Management',
+        description:
+          'OTR tyre lifecycle tracking, wheel position monitoring, tread wear logs, repairs & fleet swaps',
+        category: 'Fleet Tyre Lifecycle',
+        image: '/images/departments/engineering.webp',
+        video: '/images/departments/engineering.mp4',
+        stats: dept.stats ? { label: 'Fleet Readiness', value: dept.stats.value } : undefined,
+        trend: dept.trend,
+        status: 'active',
+        icon: GOLD_LOGO_ICON,
+        iconBgColor: 'bg-accent-gold/10',
+        primary: {
+          href: '/engineering/tire-management',
+          label: 'Tyre Management',
+          icon: ARROW_UP_RIGHT_ICON,
+        },
+        secondary: {
+          href: '/engineering/reports',
+          label: 'Tyre Reports',
+          icon: ARROW_UP_RIGHT_ICON,
+        },
+      },
+      {
+        id: 'breakdowns',
+        name: 'breakdowns',
+        title: 'Breakdowns',
+        description:
+          'Real-time machine breakdown logging, fault diagnostics, downtime tracking & repair dispatch',
+        category: 'Maintenance & Reliability',
+        image: '/images/departments/engineering.webp',
+        video: '/images/departments/engineering.mp4',
+        stats: { label: 'Active Breakdowns', value: String(breakdownCount) },
+        trend: dept.trend,
+        status: breakdownCount > 0 ? 'maintenance' : 'active',
+        icon: GOLD_LOGO_ICON,
+        iconBgColor: 'bg-accent-gold/10',
+        primary: {
+          href: '/engineering/breakdowns',
+          label: 'View Breakdowns',
+          icon: ARROW_UP_RIGHT_ICON,
+        },
+        secondary: {
+          href: '/engineering/daily-log',
+          label: 'Maintenance Log',
+          icon: ARROW_UP_RIGHT_ICON,
+        },
+      },
+    ];
+
     const deptPanels = departments.flatMap((dept): Panel[] => {
       if (dept.name === 'engineering') {
-        return [
-          {
-            id: 'tyre-management',
-            name: 'tyre-management',
-            title: 'Tyre Management',
-            description:
-              'OTR tyre lifecycle tracking, wheel position monitoring, tread wear logs, repairs & fleet swaps',
-            category: 'Fleet Tyre Lifecycle',
-            image: '/images/departments/engineering.webp',
-            video: '/images/departments/engineering.mp4',
-            stats: dept.stats ? { label: 'Fleet Readiness', value: dept.stats.value } : undefined,
-            trend: dept.trend,
-            status: 'active',
-            icon: GOLD_LOGO_ICON,
-            iconBgColor: 'bg-accent-gold/10',
-            primary: {
-              href: '/engineering/tire-management',
-              label: 'Tyre Management',
-              icon: ARROW_UP_RIGHT_ICON,
-            },
-            secondary: {
-              href: '/engineering/reports',
-              label: 'Tyre Reports',
-              icon: ARROW_UP_RIGHT_ICON,
-            },
-          },
-          {
-            id: 'breakdowns',
-            name: 'breakdowns',
-            title: 'Breakdowns',
-            description:
-              'Real-time machine breakdown logging, fault diagnostics, downtime tracking & repair dispatch',
-            category: 'Maintenance & Reliability',
-            image: '/images/departments/engineering.webp',
-            video: '/images/departments/engineering.mp4',
-            stats: { label: 'Active Breakdowns', value: String(breakdownCount) },
-            trend: dept.trend,
-            status: breakdownCount > 0 ? 'maintenance' : 'active',
-            icon: GOLD_LOGO_ICON,
-            iconBgColor: 'bg-accent-gold/10',
-            primary: {
-              href: '/engineering/breakdowns',
-              label: 'View Breakdowns',
-              icon: ARROW_UP_RIGHT_ICON,
-            },
-            secondary: {
-              href: '/engineering/daily-log',
-              label: 'Maintenance Log',
-              icon: ARROW_UP_RIGHT_ICON,
-            },
-          },
-        ];
+        return buildEngineeringPanels(dept);
       }
 
       return [
@@ -127,13 +129,19 @@ export const HeroRotator = memo(function HeroRotator({
           image:
             dept.name === 'reports'
               ? '/images/departments/control-room.webp'
-              : dept.name === 'executive' || dept.name === 'office' || dept.name === 'presentation'
+              : dept.name === 'executive' ||
+                  dept.name === 'office' ||
+                  dept.name === 'presentation' ||
+                  dept.name === 'audit-equipment'
                 ? '/images/departments/overview.webp'
                 : `/images/departments/${dept.name}.webp`,
           video:
             dept.name === 'reports'
               ? '/images/departments/control-room.mp4'
-              : dept.name === 'executive' || dept.name === 'office' || dept.name === 'presentation'
+              : dept.name === 'executive' ||
+                  dept.name === 'office' ||
+                  dept.name === 'presentation' ||
+                  dept.name === 'audit-equipment'
                 ? '/images/departments/overview.mp4'
                 : `/images/departments/${dept.name}.mp4`,
           stats: dept.stats,

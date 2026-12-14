@@ -99,9 +99,12 @@ Depth is established by combining standard card geometry with precise shadows an
 **Do not use** raw Tailwind `shadow-sm` / `shadow-md` / `shadow-lg` or arbitrary `box-shadow` in components. Use named tokens only:
 
 - `shadow-diffusion-sm` / `shadow-diffusion-md` / `shadow-diffusion-lg` / `shadow-diffusion-xl` — Layered soft depth for popovers, dropdowns, and hover states.
+- `shadow-panel-sm` / `shadow-panel` / `shadow-panel-lg` / `shadow-panel-hover` — Gold-tinted multi-layer elevation for major panel surfaces (cards, tables, sidebars, shells) so they float above the animated background.
 - `shadow-card` / `shadow-card-hover` — Dual-shadow glass cards with inner top highlight.
 - `shadow-window` — System toolbars, modals, and floating panels.
 - `shadow-glow-charcoal` / `shadow-glow-electric` — Brand accent glow (charcoal RGBA, not macOS blue).
+
+See [`docs/specs/golden-panel-depth.spec.md`](specs/golden-panel-depth.spec.md) for the canonical gold trim tokens, widths, gradient stops, and panel elevation spec.
 
 ### Radius Scale
 
@@ -239,7 +242,7 @@ Glass cards serve as the foundational boundaries of the application layout. They
 
 | Variant                | Spacing/Padding                   | Surface & Lighting                                                                                      | Hover Behavior                                                                         | Motion & Animation                                                        | Usage Limits & Guidelines                                                                |
 | :--------------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------- | :------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------- |
-| **Standard GlassCard** | `md` (16px), radius `rounded-2xl` | `liquid-glass-light border border-white/40 shadow-window`, translucent base                             | Translucent surface strengthens (`hover:bg-white/20`), top specular rim rises (150ms). | None on layout; standard hover elevation.                                 | Default container. Used for standard lists, charts, and metrics grouping.                |
+| **Standard GlassCard** | `md` (16px), radius `rounded-2xl` | `liquid-glass-light border border-white/40 shadow-panel`, translucent base                              | Translucent surface strengthens (`hover:bg-white/20`), top specular rim rises (150ms). | None on layout; standard hover elevation.                                 | Default container. Used for standard lists, charts, and metrics grouping.                |
 | **SpotlightCard**      | `md` (16px), radius `rounded-2xl` | Frosted base with radial gradient specular sheen following cursor position                              | Radial gradient glow following cursor positions (GPU-accelerated).                     | RequestAnimationFrame throttled. Degrades to standard hover on touch.     | **Hero highlights only**. Maximum **1** card per viewport (e.g. core telemetry summary). |
 | **GlowBorderCard**     | `md` (16px), radius `rounded-2xl` | Frosted panel with animated cool chromatic gradient perimeter                                           | Linear gradient moving border animation active on hover.                               | Border glows on hover (`400ms ease-out-expo`), resets instantly on leave. | **Action call-outs or warnings**. Maximum **2** cards per viewport page.                 |
 | **MacOSPanelCard**     | `lg` (24px), radius `rounded-2xl` | Heavy frosted panel (`liquid-glass-light border border-white/40 shadow-window`), dual-layer depth stack | 3D lift (`translateZ`, `rotateX/Y`), layered shadow enhancement.                       | `250ms ease-out-expo` elevation transition.                               | **Floating Tooltips & Sidebars**. Use for elements requiring physical panel depth.       |
@@ -250,7 +253,7 @@ Glass cards serve as the foundational boundaries of the application layout. They
    - Background: `linear-gradient(rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.05)) padding-box, var(--glass-border-gradient) border-box` with `backdrop-filter: blur(12px) saturate(140%)`
    - Border: `1px solid rgba(255, 255, 255, 0.4)` (`border-white/40`)
    - Top Specular Highlight: `inset 0 1px 0 0 rgba(255, 255, 255, 0.8)` (`--refraction-inner-border`)
-   - Shadow: `var(--shadow-window)` (`0 2px 4px rgba(0,0,0,0.02), 0 8px 24px rgba(0,0,0,0.03), 0 24px 56px rgba(0,0,0,0.04), 0 40px 96px rgba(0,0,0,0.05), inset 0 0 0 0.5px rgba(255,255,255,0.8)`)
+   - Shadow: `var(--shadow-window)` (`0 4px 10px -2px rgba(15,23,42,0.10), 0 24px 56px -12px rgba(15,23,42,0.18), 0 0 0 1px rgba(212,175,55,0.10), inset 0 1px 0 rgba(255,255,255,0.8)`)
 2. **Volumetric Ambient Occlusion**:
    - `shadow-window`: Window-level ambient depth and inset specular rim.
    - `shadow-glass-depth`: `0 4px 20px -2px rgba(15, 23, 42, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.03)`

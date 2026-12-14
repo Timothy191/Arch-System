@@ -25,6 +25,14 @@ jest.mock('@/lib/logging/system-logs', () => ({
   recordSystemLog: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('@/lib/api/rate-limit-middleware', () => ({
+  withRateLimit: jest.fn((_req: Request, handler: () => Promise<Response>) => handler()),
+}));
+
+const { withRateLimit } = jest.requireMock('@/lib/api/rate-limit-middleware') as {
+  withRateLimit: jest.Mock;
+};
+
 const { serverLogger } = jest.requireMock('@repo/logger') as {
   serverLogger: { info: jest.Mock; error: jest.Mock };
 };
@@ -121,5 +129,22 @@ describe('POST /api/feedback', () => {
     const data = await response.json();
     expect(data).toEqual({ success: false });
     expect(serverLogger.error).toHaveBeenCalled();
+  });
+
+  it('enforces rate limiting via withRateLimit (15 req / 60s)', async () => {
+    const req = new Request('http://localhost/api/feedback', {
+      method: 'POST',
+      body: JSON.stringify({ type: 'bug', message: 'Test feedback' }),
+    });
+    await POST(req);
+    expect(withRateLimit).toHaveBeenCalledWith(req, expect.any(Function), {
+      customLimit: { windowMs: 60_000, maxRequests: 15 },
+    });
+
+    withRateLimit.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Too many requests' }), { status: 429 })
+    );
+    const limitedRes = await POST(req);
+    expect(limitedRes.status).toBe(429);
   });
 });

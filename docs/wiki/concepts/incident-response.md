@@ -29,15 +29,17 @@ Procedures for handling production incidents in the Arch-Systems portal.
 
 ### On-Call Rotation
 
-- **Primary**: [Team member name] - [Contact]
-- **Secondary**: [Team member name] - [Contact]
-- **Escalation**: Engineering Lead - [Contact]
+- **Primary / Secondary**: repository owner `@Timothy191` (single-maintainer rotation; see
+  `.github/CODEOWNERS`). Delegation is recorded in the incident issue when applicable.
+- **Escalation**: repository owner → Vercel support / Supabase support (per plan).
+- **Paging**: no external pager is configured. Alerts arrive via Sentry, the durable
+  `system_logs` `operational-alert-delivery` fallback, and GitHub issue notification.
 
 ### Communication Channels
 
-- **Slack**: #incidents (for all updates)
-- **Phone**: [Emergency number]
-- **PagerDuty**: [If configured]
+- **Incident log**: GitHub issue labeled `incident` (timestamps, 30-minute cadence)
+- **User-facing process**: `docs/operations/status-communication.md`
+- **Machine status**: `/api/health`, `/api/health/live`, `/api/version` on <https://plantcorarch.app>
 
 ---
 

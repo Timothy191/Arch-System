@@ -9,8 +9,10 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
+import { logger } from '@repo/logger/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { authorizeIngest } from '@/lib/api/telemetry-auth';
 import { triggerTrackedWorkflow } from '@/lib/jobs/workflow-runner';
 
 const weatherAlertSchema = z.object({
@@ -21,6 +23,9 @@ const weatherAlertSchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const denied = authorizeIngest(req);
+  if (denied) return denied;
+
   try {
     const body = await req.json();
     const alert = weatherAlertSchema.parse(body);
@@ -56,7 +61,8 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ success: true, message: 'Alert logged, no action required' });
-  } catch (_error) {
+  } catch (err) {
+    logger.warn({ err }, 'Invalid weather alert payload');
     return NextResponse.json({ success: false, error: 'Invalid payload' }, { status: 400 });
   }
 }

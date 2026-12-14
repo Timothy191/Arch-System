@@ -6,20 +6,49 @@ on:
         description: 'Environment'
         required: true
         default: production
+      deployment:
+        description: 'Optional deployment URL or ID to roll back to (defaults to previous production deployment)'
+        required: false
+        default: ''
 permissions:
   contents: read
 
 jobs:
   rollback:
     runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate rollback inputs
+        env:
+          DEPLOYMENT: ${{ inputs.deployment }}
+        run: |
+          if [ -n "${DEPLOYMENT}" ] && ! printf '%s' "${DEPLOYMENT}" | grep -qE '^(https?://[A-Za-z0-9._-]+|dpl_[A-Za-z0-9]+)$'; then
+            echo "❌ rollout.runs.invalid-deployment: '${DEPLOYMENT}' is not a deployment URL or dpl_ ID."
+            exit 1
+          fi
       - name: Rollback Vercel production deployment
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          DEPLOYMENT: ${{ inputs.deployment }}
         run: |
           if [ -z "${VERCEL_TOKEN}" ]; then
             echo "❌ VERCEL_TOKEN secret is not configured; cannot execute Vercel rollback."
             exit 1
           fi
-          npx --yes vercel@61.0.0 rollback --yes --token="${VERCEL_TOKEN}"
+          if [ -z "${VERCEL_ORG_ID}" ] || [ -z "${VERCEL_PROJECT_ID}" ]; then
+            echo "❌ VERCEL_ORG_ID / VERCEL_PROJECT_ID secrets are required; the CLI cannot resolve the project without them."
+            exit 1
+          fi
+          if [ -n "${DEPLOYMENT}" ]; then
+            npx --yes vercel@61.0.0 rollback "${DEPLOYMENT}" --yes --token="${VERCEL_TOKEN}"
+          else
+            npx --yes vercel@61.0.0 rollback --yes --token="${VERCEL_TOKEN}"
+          fi
+      - name: Verify production alias serves the restored deployment
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          npx --yes vercel@61.0.0 inspect https://plantcorarch.app --token="${VERCEL_TOKEN}" | head -n 40

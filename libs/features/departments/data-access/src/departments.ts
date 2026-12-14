@@ -291,6 +291,24 @@ export const DEPARTMENTS: Department[] = [
       { label: 'Investor Pack PDF', href: '/presentation/investor-pack' },
     ],
   },
+  {
+    name: 'audit-equipment',
+    displayName: 'Audit Equipment',
+    route: '/audit-equipment',
+    icon: 'ClipboardCheck',
+    description:
+      'Handheld C66 scanner verification, calibration readiness, and site tools audit logs & compliance sign-off',
+    color: 'amber',
+    type: 'standard',
+    status: 'active',
+    gridSpan: 'md:col-span-1 xl:col-span-1',
+    stats: { label: 'Audits', value: '2 Modules' },
+    trend: [95, 96, 97, 97, 98, 99, 100, 100],
+    actions: [
+      { label: 'Scanner Audit', href: '/audit-equipment/scanner-audit' },
+      { label: 'Tools Audit', href: '/audit-equipment/tools-audit' },
+    ],
+  },
 ];
 
 export const PRODUCTIVITY_TOOLS = [
@@ -458,6 +476,11 @@ export const PRESENTATION_TABS = [
   { name: 'investor-pack', label: 'Investor Pack & PDF', icon: 'FileText' },
 ] as const;
 
+export const AUDIT_EQUIPMENT_TABS = [
+  { name: 'scanner-audit', label: 'Scanner Audit', icon: 'QrCode' },
+  { name: 'tools-audit', label: 'Tools Audit', icon: 'Wrench' },
+] as const;
+
 /**
  * Administration console sidebar — mirrors the canonical department layout
  * instead of the legacy horizontal header navigation.
@@ -489,6 +512,7 @@ const DEPARTMENT_TABS_MAP: Record<
   'availability-utilization': AVAILABILITY_UTILIZATION_TABS,
   office: OFFICE_TABS,
   presentation: PRESENTATION_TABS,
+  'audit-equipment': AUDIT_EQUIPMENT_TABS,
   admin: ADMIN_TABS,
 };
 
