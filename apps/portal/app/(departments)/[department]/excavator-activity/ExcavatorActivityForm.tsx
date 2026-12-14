@@ -54,6 +54,14 @@ import {
 } from './ExcavatorShiftTelemetryControls';
 import { buildSiteTabs, ExcavatorSiteTabs, pickInitialSiteTab } from './ExcavatorSiteTabs';
 import {
+  loadExcavatorDataState,
+  loadExcavatorUiState,
+  mergePersistedConfigs,
+  mergePersistedShiftDrafts,
+  saveExcavatorDataState,
+  saveExcavatorUiState,
+} from './excavator-activity-persistence';
+import {
   CARD_TOP_HIGHLIGHT_CLASS,
   EXCAVATOR_CARD_CLASS,
   FIELD_LABEL_CLASS,
@@ -71,11 +79,11 @@ import {
   buildExcavatorShiftTelemetryKey,
   buildInitialShiftTelemetryMap,
   type ExcavatorShiftSmrDefaults,
+  isPlantSite,
   sortExcavatorsForLog,
   UNASSIGNED_SITE_FILTER_ID,
   validateStopSmrCap,
 } from './excavator-shift-helpers';
-
 import {
   buildCategoryLoadTable,
   buildInitialCategorySubLedger,
@@ -85,6 +93,10 @@ import {
   type ExcavatorCategorySubLedger,
   type ExcavatorShiftTemplate,
 } from './excavator-shift-hydration';
+import {
+  type PlantRelocationMachineTarget,
+  PlantRelocationReportModal,
+} from './PlantRelocationReportModal';
 
 /** Async-loaded domMax features (layout / layoutId animations) for the material selector. */
 const loadMotionFeatures = () => import('framer-motion').then((mod) => mod.domMax);
@@ -1380,6 +1392,8 @@ export function ExcavatorActivityForm({
   const [activeSiteTabId, setActiveSiteTabId] = useState<string | null>(() =>
     pickInitialSiteTab(siteTabs)
   );
+  const [relocationTargets, setRelocationTargets] = useState<PlantRelocationMachineTarget[]>([]);
+  const [relocatedMachineIds, setRelocatedMachineIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const activeTabExists =
@@ -1388,6 +1402,156 @@ export function ExcavatorActivityForm({
       setActiveSiteTabId(pickInitialSiteTab(siteTabs));
     }
   }, [activeSiteTabId, siteTabs]);
+
+  const hasHydratedPersistenceRef = useRef(false);
+
+  useEffect(() => {
+    const uiState = loadExcavatorUiState(departmentId);
+    if (uiState.selectedShift && !initialShift) {
+      setSelectedShift(uiState.selectedShift);
+    }
+    if (uiState.activeSiteTabId && siteTabs.some((tab) => tab.id === uiState.activeSiteTabId)) {
+      setActiveSiteTabId(uiState.activeSiteTabId);
+    }
+    const dataState = loadExcavatorDataState(departmentId, today ?? '');
+    const activeShiftForHydration =
+      uiState.selectedShift && !initialShift ? uiState.selectedShift : selectedShift;
+    if (Object.keys(dataState.configs).length > 0) {
+      const merged = mergePersistedConfigs(
+        {
+          sites: excavatorSites,
+          blocks: excavatorBlocks,
+          materials: excavatorMaterials,
+          subCategories: excavatorMaterialSubCategories,
+        },
+        dataState.configs,
+        activeShiftForHydration
+      );
+      setExcavatorSites(merged.sites);
+      setExcavatorBlocks(merged.blocks);
+      setExcavatorMaterials(merged.materials);
+      setExcavatorMaterialSubCategories(merged.subCategories);
+    }
+    if (Object.keys(dataState.shiftDrafts).length > 0) {
+      setShiftDrafts((prev) => mergePersistedShiftDrafts(prev, dataState.shiftDrafts));
+    }
+    if (Object.keys(dataState.subLedgers).length > 0) {
+      setSubLedgers((prev) => {
+        const next = { ...prev };
+        for (const [key, saved] of Object.entries(dataState.subLedgers)) {
+          const existing = next[key];
+          if (!existing) continue;
+          const hasExistingRows = Object.values(existing).some(
+            (entries) => Array.isArray(entries) && entries.length > 0
+          );
+          const hasSavedRows =
+            saved.ledger != null &&
+            Object.values(saved.ledger).some(
+              (entries) => Array.isArray(entries) && entries.length > 0
+            );
+          if (saved.isDirty || (!hasExistingRows && hasSavedRows)) {
+            next[key] = saved.ledger;
+            if (saved.isDirty) dirtySubLedgersRef.current.add(key);
+          }
+        }
+        return next;
+      });
+    }
+    if (dataState.quickBlockDraft) {
+      setQuickAddExcavatorId(dataState.quickBlockDraft.excavatorId);
+      setQuickBlockName(dataState.quickBlockDraft.name);
+      setQuickBlockCode(dataState.quickBlockDraft.code);
+    }
+    hasHydratedPersistenceRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [departmentId, today]);
+
+  useEffect(() => {
+    if (!hasHydratedPersistenceRef.current) return;
+    saveExcavatorUiState(departmentId, {
+      selectedShift,
+      activeSiteTabId: activeSiteTabId ?? undefined,
+    });
+  }, [departmentId, selectedShift, activeSiteTabId]);
+
+  useEffect(() => {
+    if (!hasHydratedPersistenceRef.current) return;
+    const now = Date.now();
+    const configs: Record<
+      string,
+      {
+        siteId?: string;
+        blockId?: string;
+        material?: ExcavatorActivityMaterial;
+        materialSubCategory?: string;
+        updatedAt: number;
+      }
+    > = {};
+    for (const exc of excavators) {
+      const key = buildExcavatorShiftTelemetryKey(exc.id, selectedShift);
+      configs[key] = {
+        siteId: excavatorSites[exc.id],
+        blockId: excavatorBlocks[exc.id],
+        material: excavatorMaterials[exc.id],
+        materialSubCategory: excavatorMaterialSubCategories[exc.id],
+        updatedAt: now,
+      };
+    }
+    const persistedDrafts: Record<
+      string,
+      {
+        operatorId: string;
+        startSmrInput: string;
+        stopSmrInput: string;
+        comment: string;
+        isDirty: boolean;
+        updatedAt: number;
+      }
+    > = {};
+    for (const [key, draft] of Object.entries(shiftDrafts)) {
+      persistedDrafts[key] = {
+        operatorId: draft.operatorId,
+        startSmrInput: draft.startSmrInput,
+        stopSmrInput: draft.stopSmrInput,
+        comment: draft.comment,
+        isDirty: draft.isDirty,
+        updatedAt: now,
+      };
+    }
+    const persistedSubLedgers: Record<
+      string,
+      { ledger: ExcavatorCategorySubLedger; isDirty: boolean; updatedAt: number }
+    > = {};
+    for (const [key, ledger] of Object.entries(subLedgers)) {
+      persistedSubLedgers[key] = {
+        ledger,
+        isDirty: dirtySubLedgersRef.current.has(key),
+        updatedAt: now,
+      };
+    }
+    saveExcavatorDataState(departmentId, today ?? '', {
+      configs,
+      shiftDrafts: persistedDrafts,
+      subLedgers: persistedSubLedgers,
+      quickBlockDraft: quickAddExcavatorId
+        ? { excavatorId: quickAddExcavatorId, name: quickBlockName, code: quickBlockCode }
+        : undefined,
+    });
+  }, [
+    departmentId,
+    today,
+    excavators,
+    selectedShift,
+    excavatorSites,
+    excavatorBlocks,
+    excavatorMaterials,
+    excavatorMaterialSubCategories,
+    shiftDrafts,
+    subLedgers,
+    quickAddExcavatorId,
+    quickBlockName,
+    quickBlockCode,
+  ]);
 
   const tabExcavators = useMemo(() => {
     if (!activeSiteTabId) return orderedExcavators;
@@ -1479,6 +1643,31 @@ export function ExcavatorActivityForm({
               totalExcavators={orderedExcavators.length}
               onSelectTab={setActiveSiteTabId}
             />
+            {(() => {
+              const activeSite = sites.find((s) => s.id === activeSiteTabId);
+              if (!isPlantSite(activeSite) || tabExcavators.length === 0) return null;
+              return (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs">
+                  <p className="text-[var(--text-primary)]">
+                    Equipment listed under <strong>{activeSite?.name}</strong> is non-functional in
+                    a pit environment. Relocate units to the Plant Department and file a formal
+                    maintenance report.
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="relocate-all-plant-btn"
+                    onClick={() =>
+                      setRelocationTargets(
+                        tabExcavators.map((exc) => ({ id: exc.id, name: exc.name }))
+                      )
+                    }
+                    className="rounded-lg bg-[var(--accent-gold)] px-3 py-1.5 font-semibold text-white text-xs"
+                  >
+                    Relocate All to Plant &amp; File Maintenance Report
+                  </button>
+                </div>
+              );
+            })()}
             <div
               id="excavator-site-tabpanel"
               role="tabpanel"
@@ -1587,6 +1776,27 @@ export function ExcavatorActivityForm({
                       className={EXCAVATOR_CARD_CLASS}
                     >
                       <span aria-hidden="true" className={CARD_TOP_HIGHLIGHT_CLASS} />
+                      {isPlantSite(sites.find((s) => s.id === currentSiteId)) && (
+                        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px]">
+                          <span className="font-medium text-amber-800">
+                            {relocatedMachineIds[excavator.id]
+                              ? 'Relocated to Plant · Report Filed'
+                              : 'Non-functional in pit'}
+                          </span>
+                          {!relocatedMachineIds[excavator.id] && (
+                            <button
+                              type="button"
+                              data-testid={`relocate-plant-btn-${excavator.name}`}
+                              onClick={() =>
+                                setRelocationTargets([{ id: excavator.id, name: excavator.name }])
+                              }
+                              className="rounded bg-[var(--accent-gold)] px-2 py-0.5 font-semibold text-white"
+                            >
+                              Relocate to Plant &amp; Report
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {/* Header: Excavator Name (with Gold Arch Logo + Golden Separator) + Active Machines Subtitle + Material Toggle */}
                       <div className="flex flex-wrap items-center justify-between gap-2 border-[var(--border-default)]/60 border-b pb-2.5">
                         <div className="flex min-w-0 flex-col">
@@ -1942,6 +2152,22 @@ export function ExcavatorActivityForm({
             </div>
           </GlassCard>
         </div>
+        <PlantRelocationReportModal
+          isOpen={relocationTargets.length > 0}
+          departmentId={departmentId}
+          loadDate={today ?? ''}
+          shiftType={selectedShift}
+          siteLabel={activeSiteTabLabel}
+          machines={relocationTargets}
+          onClose={() => setRelocationTargets([])}
+          onSuccess={(ids) => {
+            setRelocatedMachineIds((prev) => {
+              const next = { ...prev };
+              for (const id of ids) next[id] = true;
+              return next;
+            });
+          }}
+        />
       </MotionConfig>
     </LazyMotion>
   );

@@ -149,6 +149,7 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
   };
 
   beforeEach(() => {
+    window.localStorage.clear();
     jest.clearAllMocks();
   });
 

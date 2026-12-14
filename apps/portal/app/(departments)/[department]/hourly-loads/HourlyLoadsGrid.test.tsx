@@ -326,11 +326,13 @@ describe('HourlyLoadsGrid Engineering Breakdown Blocking', () => {
       );
     });
 
-    // Shift switch to Night
-    fireEvent.click(screen.getByRole('button', { name: /Night \(18:00 - 05:59\)/i }));
-    expect(screen.getByRole('columnheader', { name: '18:00' })).toBeInTheDocument();
+    // Site selector replaces inline Day/Night shift toggle
+    expect(
+      screen.queryByRole('button', { name: /Night \(18:00 - 05:59\)/i })
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('hourly-loads-site-tab-all')).toBeInTheDocument();
 
-    // Create split on healthy machine
+    // Create split on healthy machine (day shift)
     fireEvent.click(screen.getByRole('button', { name: /Add Machine Split/i }));
     fireEvent.click(screen.getByRole('button', { name: /Confirm & Add Split/i }));
     await waitFor(() => {
@@ -338,7 +340,7 @@ describe('HourlyLoadsGrid Engineering Breakdown Blocking', () => {
         expect.objectContaining({
           departmentId: 'dept-cr',
           machineId: 'dt-01',
-          shiftType: 'night',
+          shiftType: 'day',
         })
       );
     });
@@ -347,9 +349,6 @@ describe('HourlyLoadsGrid Engineering Breakdown Blocking', () => {
     const dt02RowAfter = screen.getByTestId('hourly-load-row-dt-02');
     const firstHourCellWrapper = dt02RowAfter.querySelector('[data-hour="hour_01"]') as HTMLElement;
     fireEvent.keyDown(firstHourCellWrapper, { key: 'ArrowUp' });
-
-    // Switch back to Day shift and verify realtime CDC updates for hourly_loads, excavator_activity, and breakdowns
-    fireEvent.click(screen.getByRole('button', { name: /Day \(06:00 - 17:59\)/i }));
 
     act(() => {
       realtimeCallbacks.hourly_loads?.({

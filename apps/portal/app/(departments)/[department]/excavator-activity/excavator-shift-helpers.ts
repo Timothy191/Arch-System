@@ -446,3 +446,14 @@ export function groupSitesForFilter(
 }
 
 export const MIN_SMR_DELTA_HOURS = 1;
+
+/**
+ * Returns true when a site represents a Plant processing area (e.g. Plant-Brakfontein)
+ * where pit-bound excavators are non-functional and require relocation to Plant.
+ */
+export function isPlantSite(
+  site: { name?: string | null; site_code?: string | null } | null | undefined
+): boolean {
+  if (!site) return false;
+  return /plant/i.test(site.name ?? '') || /plant/i.test(site.site_code ?? '');
+}
