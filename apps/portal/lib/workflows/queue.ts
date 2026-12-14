@@ -12,6 +12,7 @@
 import { Queue } from 'bullmq';
 
 export const WORKFLOW_QUEUE_NAME = 'n8n-workflow-queue';
+export const WORKFLOW_JOB_NAME = 'execute-workflow';
 
 const DEFAULT_REDIS_PORT = 6379;
 const TLS_REDIS_PORT = 6380;
@@ -45,6 +46,18 @@ function isTcpRedisUrl(rawUrl: string | undefined): boolean {
   }
 }
 
+function applyRedisUrlCredentials(
+  options: QueueRedisConnectionOptions,
+  parsed: URL,
+  rejectUnauthorized: boolean
+): void {
+  if (parsed.password) options.password = decodeURIComponent(parsed.password);
+  if (parsed.username && parsed.username !== 'default') options.username = parsed.username;
+  if (parsed.protocol === 'rediss:' || parsed.hostname.includes(UPSTASH_HOST_MARKER)) {
+    options.tls = { rejectUnauthorized };
+  }
+}
+
 function fromRedisUrl(
   redisUrl: string,
   base: QueueRedisConnectionOptions,
@@ -60,11 +73,7 @@ function fromRedisUrl(
       host: parsed.hostname,
       port: parsePort(parsed.port),
     };
-    if (parsed.password) options.password = decodeURIComponent(parsed.password);
-    if (parsed.username && parsed.username !== 'default') options.username = parsed.username;
-    if (parsed.protocol === 'rediss:' || parsed.hostname.includes(UPSTASH_HOST_MARKER)) {
-      options.tls = { rejectUnauthorized };
-    }
+    applyRedisUrlCredentials(options, parsed, rejectUnauthorized);
     return options;
   } catch {
     // Malformed URL: fall back to discrete REDIS_HOST/REDIS_PORT env vars.
@@ -81,6 +90,27 @@ export function hasTcpQueueRedisConfig(): boolean {
   );
 }
 
+function fromEnvVars(rejectUnauthorized: boolean): QueueRedisConnectionOptions {
+  const host = process.env.REDIS_HOST?.trim() || 'localhost';
+  const port = parsePort(process.env.REDIS_PORT);
+  const options: QueueRedisConnectionOptions = {
+    maxRetriesPerRequest: null,
+    enableOfflineQueue: false,
+    lazyConnect: true,
+    host,
+    port,
+    password: process.env.REDIS_PASSWORD || '',
+  };
+  if (
+    process.env.REDIS_TLS === 'true' ||
+    host.includes(UPSTASH_HOST_MARKER) ||
+    port === TLS_REDIS_PORT
+  ) {
+    options.tls = { rejectUnauthorized };
+  }
+  return options;
+}
+
 /** BullMQ connection options shared by workflow dispatch + job-status routes. */
 export function getQueueRedisConnectionOptions(): QueueRedisConnectionOptions {
   const rejectUnauthorized = process.env.REDIS_TLS_INSECURE !== 'true';
@@ -95,22 +125,7 @@ export function getQueueRedisConnectionOptions(): QueueRedisConnectionOptions {
     if (fromUrl) return fromUrl;
   }
 
-  const host = process.env.REDIS_HOST?.trim() || 'localhost';
-  const port = parsePort(process.env.REDIS_PORT);
-  const options: QueueRedisConnectionOptions = {
-    ...base,
-    host,
-    port,
-    password: process.env.REDIS_PASSWORD || '',
-  };
-  if (
-    process.env.REDIS_TLS === 'true' ||
-    host.includes(UPSTASH_HOST_MARKER) ||
-    port === TLS_REDIS_PORT
-  ) {
-    options.tls = { rejectUnauthorized };
-  }
-  return options;
+  return fromEnvVars(rejectUnauthorized);
 }
 
 let workflowQueue: Queue | null = null;

@@ -10,12 +10,16 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
+import { getProductionPerformanceData } from './actions';
 import { ProductionPerformanceClient } from './ProductionPerformanceClient';
 import {
   DEFAULT_PRODUCTION_PLATFORM_TARGETS,
   type ProductionPerformanceData,
 } from './production-types';
+
+jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 jest.mock('./actions', () => ({
   getProductionPerformanceData: jest.fn(),
@@ -199,10 +203,42 @@ describe('ProductionPerformanceClient', () => {
     const revokeObjectURL = jest.fn();
     global.URL.createObjectURL = createObjectURL;
     global.URL.revokeObjectURL = revokeObjectURL;
+    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
 
     render(<ProductionPerformanceClient initialData={mockPerformanceData} deptId="dept-prod" />);
     fireEvent.click(screen.getByRole('button', { name: /CSV/i }));
 
     expect(createObjectURL).toHaveBeenCalled();
+    jest.restoreAllMocks();
+  });
+
+  it('switches months using ProductionMonthDropdown and rolls back on failure', async () => {
+    const octData: ProductionPerformanceData = {
+      ...mockPerformanceData,
+      selectedMonth: '2026-10',
+      monthLabel: 'October 2026',
+    };
+    (getProductionPerformanceData as jest.Mock).mockResolvedValueOnce(octData);
+
+    render(<ProductionPerformanceClient initialData={mockPerformanceData} deptId="dept-prod" />);
+
+    const trigger = screen.getByRole('button', { name: 'Select performance month' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: /October 2026/i }));
+
+    await waitFor(() => {
+      expect(getProductionPerformanceData).toHaveBeenCalledWith('2026-10', 'dept-prod');
+      expect(screen.getAllByText('October 2026').length).toBeGreaterThanOrEqual(2);
+      expect(trigger).not.toBeDisabled();
+    });
+
+    (getProductionPerformanceData as jest.Mock).mockRejectedValueOnce(new Error('Fetch failed'));
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: /November 2026/i }));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Fetch failed');
+      expect(trigger).toHaveTextContent('October 2026');
+    });
   });
 });

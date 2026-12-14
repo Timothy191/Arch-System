@@ -19,7 +19,7 @@ describe('GlassCard', () => {
     expect(container.firstChild).toHaveClass(
       'liquid-glass-light',
       'border-white/20',
-      'shadow-window',
+      'shadow-panel',
       'gold-steel-border',
       'gold-steel-border-slim',
       'liquid-glass-interactive'

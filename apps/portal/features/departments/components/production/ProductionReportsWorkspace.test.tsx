@@ -13,6 +13,7 @@ import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type React from 'react';
 import { toast } from 'sonner';
+import { getProductionPerformanceData } from './actions';
 import { ProductionForemanPdfDocument } from './ProductionForemanPdfDocument';
 import { ProductionReportsWorkspace } from './ProductionReportsWorkspace';
 import {
@@ -50,7 +51,10 @@ const { pdf: mockedPdf } = jest.requireMock<{ pdf: jest.Mock }>('@react-pdf/rend
 const mockPerformanceData: ProductionPerformanceData = {
   selectedMonth: '2026-11',
   monthLabel: 'November 2026',
-  availableMonths: [{ value: '2026-11', label: 'November 2026 (Current MTD)', isPastMonth: false }],
+  availableMonths: [
+    { value: '2026-11', label: 'November 2026 (Current MTD)', isPastMonth: false },
+    { value: '2026-10', label: 'October 2026 (Passed Month)', isPastMonth: true },
+  ],
   targets: DEFAULT_PRODUCTION_PLATFORM_TARGETS,
   shiftRows: [],
   dailyRows: [
@@ -232,5 +236,35 @@ describe('ProductionReportsWorkspace & Foreman PDF', () => {
     expect(screen.getByText('Monthly Production vs Delays Summary')).toBeInTheDocument();
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
     expect(screen.queryByText(/Machine SMU/i)).not.toBeInTheDocument();
+  });
+
+  it('switches report months via ProductionMonthDropdown and rolls back on fetch failure', async () => {
+    const octData: ProductionPerformanceData = {
+      ...mockPerformanceData,
+      selectedMonth: '2026-10',
+      monthLabel: 'October 2026',
+    };
+    (getProductionPerformanceData as jest.Mock).mockResolvedValueOnce(octData);
+
+    render(<ProductionReportsWorkspace initialData={mockPerformanceData} deptId="dept-prod" />);
+
+    const trigger = screen.getByRole('button', { name: 'Select report month' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: /October 2026/i }));
+
+    await waitFor(() => {
+      expect(getProductionPerformanceData).toHaveBeenCalledWith('2026-10', 'dept-prod');
+      expect(screen.getAllByText('October 2026').length).toBeGreaterThanOrEqual(2);
+      expect(trigger).not.toBeDisabled();
+    });
+
+    (getProductionPerformanceData as jest.Mock).mockRejectedValueOnce(new Error('Report error'));
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: /November 2026/i }));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Report error');
+      expect(trigger).toHaveTextContent('October 2026');
+    });
   });
 });

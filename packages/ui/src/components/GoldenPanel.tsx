@@ -21,11 +21,10 @@ const goldenPanelVariants = cva(
   {
     variants: {
       variant: {
-        default: 'shadow-diffusion-sm bg-white/60',
-        elevated: 'shadow-glass-depth bg-white/60',
-        interactive:
-          'shadow-diffusion-sm hover:shadow-card-hover bg-white/60 hover:-translate-y-0.5',
-        subtle: 'shadow-card bg-white/60',
+        default: 'shadow-panel bg-white/60',
+        elevated: 'shadow-panel-lg bg-white/60',
+        interactive: 'shadow-panel hover:shadow-panel-hover bg-white/60 hover:-translate-y-0.5',
+        subtle: 'shadow-panel-sm bg-white/60',
       },
     },
     defaultVariants: {

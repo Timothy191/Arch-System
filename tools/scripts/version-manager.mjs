@@ -43,7 +43,10 @@ function getGitInfo() {
   try {
     const full = execSync('git rev-parse HEAD', opts).trim();
     const short = execSync('git rev-parse --short HEAD', opts).trim();
-    const branch = execSync('git branch --show-current', opts).trim() || 'main';
+    // Vercel's build clone can report a default local branch name (master) for a
+    // detached checkout; the triggering ref is authoritative when present.
+    const envRef = process.env.VERCEL_GIT_COMMIT_REF?.trim();
+    const branch = envRef || execSync('git branch --show-current', opts).trim() || 'main';
     return { full, short, branch };
   } catch {
     const envSha = process.env.VERCEL_GIT_COMMIT_SHA;

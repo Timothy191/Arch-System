@@ -14,7 +14,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import DatabaseError from './error';
 import DatabaseLayout from './layout';
 import DatabaseLoading from './loading';
-import DatabaseDashboardPage from './page';
+import DatabaseDashboardPage, { DatabaseDashboardContent } from './page';
 import { parsePrometheusMetrics } from './supabase-telemetry';
 
 const mockFrom = jest.fn();
@@ -78,7 +78,7 @@ describe('Database Admin Department Route Module', () => {
         from: (tableName: string) => mockFrom(tableName),
       });
 
-      const jsx = await DatabaseDashboardPage();
+      const jsx = await DatabaseDashboardContent();
       render(jsx);
 
       expect(screen.getByText('Supabase PostgreSQL 17 Operations Dashboard')).toBeInTheDocument();
@@ -101,7 +101,7 @@ describe('Database Admin Department Route Module', () => {
       mockRequest.host = 'app.example.com';
       mockCreateReadReplicaClient.mockRejectedValue(new Error('Replica offline'));
 
-      const jsx = await DatabaseDashboardPage();
+      const jsx = await DatabaseDashboardContent();
       const { container } = render(jsx);
 
       expect(container.querySelectorAll('a[href*="localhost"]')).toHaveLength(0);
@@ -111,12 +111,18 @@ describe('Database Admin Department Route Module', () => {
       expect(screen.getByText(/GRAFANA_PUBLIC_URL/)).toBeInTheDocument();
     });
 
+    it('wraps DatabaseDashboardContent in Suspense via default export', () => {
+      const jsx = DatabaseDashboardPage();
+      expect(jsx).toBeTruthy();
+      expect(jsx.props.fallback).toBeTruthy();
+    });
+
     it('links the Grafana button to GRAFANA_PUBLIC_URL when configured', async () => {
       mockRequest.host = 'app.example.com';
       process.env.GRAFANA_PUBLIC_URL = 'https://grafana.example.com';
       mockCreateReadReplicaClient.mockRejectedValue(new Error('Replica offline'));
 
-      const jsx = await DatabaseDashboardPage();
+      const jsx = await DatabaseDashboardContent();
       render(jsx);
 
       expect(screen.getByRole('link', { name: /Open Grafana/ })).toHaveAttribute(
@@ -144,7 +150,7 @@ describe('Database Admin Department Route Module', () => {
     it('degrades gracefully to Supabase Standby when read replica connection throws or fails', async () => {
       mockCreateReadReplicaClient.mockRejectedValue(new Error('Replica offline'));
 
-      const jsx = await DatabaseDashboardPage();
+      const jsx = await DatabaseDashboardContent();
       render(jsx);
 
       expect(screen.getByText('Supabase Standby')).toBeInTheDocument();

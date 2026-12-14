@@ -47,6 +47,7 @@ health run; manual ledger edits are prohibited because they break the hash chain
   only the index files are auto-committed, path-scoped so concurrent agents' staged work is
   never included.
 - Review thresholds quarterly; raising the documentation threshold above 100 is invalid.
+- Audit root directives (`AGENTS.md`, `GEMINI.md`, symlinked `CLAUDE.md`/`.cursorrules`) and IDE mirrors (`.github/copilot-instructions.md`, `.cline/instructions.md`) against `package.json`, `apps/portal/jest.config.cjs`, and `.husky/` hooks whenever toolchain or gate invariants change.
 
 ## Recovery
 

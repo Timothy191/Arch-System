@@ -81,12 +81,14 @@
     "jest-environment-jsdom": "^30.2.0",
     "tailwindcss": "catalog:",
     "tailwindcss-animate": "^1.0.7",
+    "tsx": "^4.21.0",
     "typescript": "catalog:"
   },
   "private": true,
   "scripts": {
     "prebuild": "node ../../tools/scripts/version-manager.mjs sync && node ../../scripts/sync-assets-smart.cjs && node ../../scripts/patch-glass-css.mjs",
     "build": "node scripts/generate-openapi-spec.js && next build",
+    "postbuild": "node ../../tools/scripts/write-build-meta.mjs",
     "build:analyze": "ANALYZE=true next build",
     "analyze:turbopack": "next analyze --output --snapshot latest && next analyze export --snapshot latest > ../../.ci-local/bundle-graph.jsonl",
     "dev": "next dev -H ${HOST:-127.0.0.1} --turbopack",
@@ -99,7 +101,8 @@
     "test:integration": "jest --config jest.integration.config.cjs --runInBand",
     "test:speed-insights": "jest --passWithNoTests --runInBand lib/observability/speed-insights.test.ts",
     "type-check": "tsc --noEmit",
-    "generate-openapi-spec": "node scripts/generate-openapi-spec.js"
+    "generate-openapi-spec": "node scripts/generate-openapi-spec.js",
+    "worker:workflows": "tsx scripts/workflow-worker.ts"
   },
   "license": "SEE LICENSE IN ../../LICENSE",
   "author": "Timothy Angelo O'Neil"

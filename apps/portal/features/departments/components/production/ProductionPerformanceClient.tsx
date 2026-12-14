@@ -14,9 +14,11 @@ import { Badge } from '@repo/ui/components/ui/badge';
 import { Button } from '@repo/ui/components/ui/button';
 import { GlassCard } from '@repo/ui/GlassCard';
 import { BarChart3, Download, FileText, Printer, RefreshCw } from 'lucide-react';
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import { toast } from 'sonner';
+import { sanitizeCsvCell } from '@/lib/api/csv-utils';
 import { getProductionPerformanceData } from './actions';
+import { ProductionMonthDropdown } from './ProductionMonthDropdown';
 import type { ProductionPerformanceData } from './production-types';
 
 export interface ProductionPerformanceClientProps {
@@ -62,14 +64,21 @@ export function ProductionPerformanceClient({
   const [activeTab, setActiveTab] = useState<PerformanceTab>('shift');
   const [selectedMonth, setSelectedMonth] = useState<string>(initialData.selectedMonth);
   const [isPending, startTransition] = useTransition();
+  const monthRequestSeqRef = useRef(0);
 
   const handleMonthChange = (nextMonth: string) => {
+    const requestSeq = ++monthRequestSeqRef.current;
+    const previousMonth = data.selectedMonth;
     setSelectedMonth(nextMonth);
     startTransition(async () => {
       try {
         const nextData = await getProductionPerformanceData(nextMonth, deptId);
+        if (requestSeq !== monthRequestSeqRef.current) return;
         setData(nextData);
+        setSelectedMonth(nextData.selectedMonth);
       } catch (err) {
+        if (requestSeq !== monthRequestSeqRef.current) return;
+        setSelectedMonth(previousMonth);
         toast.error(
           err instanceof Error ? err.message : 'Failed to load production performance data'
         );
@@ -106,13 +115,18 @@ export function ProductionPerformanceClient({
       row.smrHours,
       row.combinedDelayHours,
     ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csv = [
+      headers.map((h) => sanitizeCsvCell(String(h))).join(','),
+      ...rows.map((r) => r.map((cell) => sanitizeCsvCell(String(cell))).join(',')),
+    ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `production-performance-${data.selectedMonth}.csv`;
+    document.body.appendChild(a);
     a.click();
+    a.remove();
     URL.revokeObjectURL(url);
     toast.success(`Exported ${data.monthLabel} Performance CSV`);
   };
@@ -121,7 +135,7 @@ export function ProductionPerformanceClient({
   const monthlySummary = data.monthlyRows[0];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" aria-busy={isPending}>
       <GlassCard className="p-5">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div>
@@ -141,19 +155,13 @@ export function ProductionPerformanceClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Select performance month"
-              value={selectedMonth}
-              onChange={(e) => handleMonthChange(e.target.value)}
+            <ProductionMonthDropdown
+              options={data.availableMonths}
+              selectedMonth={selectedMonth}
+              onSelectMonth={handleMonthChange}
               disabled={isPending}
-              className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] px-3 py-1.5 font-medium text-[var(--text-heading)] text-xs"
-            >
-              {data.availableMonths.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+              ariaLabel="Select performance month"
+            />
 
             <Button
               type="button"

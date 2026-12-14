@@ -1,5 +1,6 @@
 {
   "name": "@repo/redis",
+  "type": "module",
   "description": "Redis client, caching helpers, cache statistics, TTL registry, sessions with privilege revocation, streams, distributed locks, analytics counters, RediSearch vector search and capability probing",
   "version": "1.0.0",
   "dependencies": {

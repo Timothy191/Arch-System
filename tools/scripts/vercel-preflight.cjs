@@ -19,6 +19,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const https = require('node:https');
+const {
+  checkBuildMeta,
+  checkRequiredFiles,
+  checkRuntimeVersions,
+  checkVercelEnvScopes,
+  loadMergedLocalEnv,
+  resolveCurrentHeadSha,
+  resolveRunningPnpmVersion,
+  validateEnvValues,
+} = require('./vercel-preflight-helpers.cjs');
 
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const PORTAL_DIR = path.join(ROOT_DIR, 'apps/portal');
@@ -27,6 +37,8 @@ const PORTAL_DIR = path.join(ROOT_DIR, 'apps/portal');
 const args = process.argv.slice(2);
 let targetEnv = 'preview';
 let _runBuildCheck = false;
+let checkEnvScopes = false;
+let allowDirty = false;
 
 for (const arg of args) {
   if (arg === '--prod' || arg === '--production' || arg === '--env=production') {
@@ -37,6 +49,10 @@ for (const arg of args) {
     targetEnv = 'ci';
   } else if (arg === '--check-build' || arg === '--verify-build') {
     _runBuildCheck = true;
+  } else if (arg === '--check-env-scopes') {
+    checkEnvScopes = true;
+  } else if (arg === '--allow-dirty') {
+    allowDirty = true;
   }
 }
 
@@ -52,6 +68,7 @@ const c = {
 
 let errors = 0;
 let warnings = 0;
+let passes = 0;
 
 console.log(
   c.bold(c.blue('======================================================================'))
@@ -79,12 +96,33 @@ function recordWarn(msg) {
 
 function recordPass(msg) {
   console.log(c.green(`  ✅ [PASS]  ${msg}`));
+  passes++;
 }
 
 // -----------------------------------------------------------------------------
 // TIER 1: vercel.json & Monorepo Topology
 // -----------------------------------------------------------------------------
 console.log(c.bold(c.cyan('\n[Tier 1: Configuration & Workspace Boundaries]')));
+
+for (const fileCheck of checkRequiredFiles(ROOT_DIR)) {
+  if (fileCheck.ok) {
+    recordPass(fileCheck.message);
+  } else {
+    recordError(fileCheck.message);
+  }
+}
+
+for (const verCheck of checkRuntimeVersions({
+  rootDir: ROOT_DIR,
+  runningNodeVersion: process.version,
+  runningPnpmVersion: resolveRunningPnpmVersion(ROOT_DIR),
+})) {
+  if (verCheck.ok) {
+    recordPass(verCheck.message);
+  } else {
+    recordError(verCheck.message);
+  }
+}
 
 function resolveBuildCommand(command) {
   const match = command.match(/^(?:pnpm|npm|yarn)\s+(?:run\s+)?([\w:.-]+)$/);
@@ -225,6 +263,7 @@ console.log(
 
 // Load local .env files if present to populate process.env for local auditing
 const envFiles = [
+  path.join(PORTAL_DIR, '.env.local'),
   path.join(PORTAL_DIR, '.env'),
   path.join(ROOT_DIR, '.env.vercel.prod'),
   path.join(ROOT_DIR, '.env.development.local'),
@@ -260,6 +299,34 @@ for (const envFile of envFiles) {
 }
 
 const requiredPublicVars = ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY'];
+
+const localMergedEnv = loadMergedLocalEnv([
+  path.join(ROOT_DIR, '.env'),
+  path.join(PORTAL_DIR, '.env'),
+  path.join(PORTAL_DIR, '.env.local'),
+]);
+const valueCheckSource = {
+  NEXT_PUBLIC_SUPABASE_URL:
+    localMergedEnv.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '',
+  DATABASE_POOLER_URL: localMergedEnv.DATABASE_POOLER_URL || process.env.DATABASE_POOLER_URL || '',
+};
+for (const envValCheck of validateEnvValues(valueCheckSource)) {
+  if (envValCheck.ok) {
+    recordPass(envValCheck.message);
+  } else {
+    recordError(envValCheck.message);
+  }
+}
+
+if (checkEnvScopes) {
+  for (const scopeCheck of checkVercelEnvScopes(ROOT_DIR)) {
+    if (scopeCheck.ok) {
+      recordPass(scopeCheck.message);
+    } else {
+      recordError(scopeCheck.message);
+    }
+  }
+}
 
 for (const v of requiredPublicVars) {
   const val = process.env[v];
@@ -403,6 +470,21 @@ console.log(c.bold(c.cyan('\n[Tier 4: Build Artifacts & Budget Safeguards]')));
 
 const nextBuildDir = path.join(PORTAL_DIR, '.next');
 const reqServerFiles = path.join(nextBuildDir, 'required-server-files.json');
+const buildMetaPath = path.join(nextBuildDir, 'build-meta.json');
+const headSha = resolveCurrentHeadSha(ROOT_DIR);
+
+const buildMetaCheck = checkBuildMeta({
+  buildMetaPath,
+  headSha,
+  allowDirty: allowDirty || process.env.PREFLIGHT_ALLOW_DIRTY === '1',
+});
+if (!buildMetaCheck.ok) {
+  recordError(buildMetaCheck.message);
+} else if (buildMetaCheck.warn) {
+  recordWarn(buildMetaCheck.message);
+} else {
+  recordPass(buildMetaCheck.message);
+}
 
 if (fs.existsSync(reqServerFiles)) {
   recordPass('Previous build artifact found (.next/required-server-files.json)');
@@ -531,7 +613,7 @@ async function run() {
   if (errors > 0) {
     console.log(
       c.red(
-        c.bold(`❌ Preflight FAILED with ${errors} blocking error(s) and ${warnings} warning(s).`)
+        c.bold(`❌ Preflight FAILED: ${passes} passed, ${errors} failed, ${warnings} warning(s).`)
       )
     );
     console.log(c.red('   Resolve all blocking errors before deploying to Vercel.'));
@@ -540,7 +622,7 @@ async function run() {
     console.log(
       c.green(
         c.bold(
-          `✅ Preflight 100% PASSED with ${warnings} non-blocking warning(s).\n` +
+          `✅ Preflight 100% PASSED: ${passes} passed, 0 failed, ${warnings} non-blocking warning(s).\n` +
             `   Monorepo is fully certified and guaranteed ready for Vercel ${targetEnv.toUpperCase()} deployment.`
         )
       )

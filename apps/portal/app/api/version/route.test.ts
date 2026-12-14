@@ -27,5 +27,6 @@ describe('/api/version GET', () => {
     expect(typeof data.commit).toBe('string');
     expect(typeof data.buildTimestamp).toBe('string');
     expect(response.headers.get('X-App-Version')).toBe(data.version);
+    expect(response.headers.get('Cache-Control')).toContain('no-store');
   });
 });

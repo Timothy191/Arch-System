@@ -1,5 +1,6 @@
 {
   "name": "@repo/utils",
+  "type": "module",
   "description": "Utility functions for third-party integrations including Novu notifications, Inngest workflows, and Excel exports",
   "version": "1.0.0",
   "dependencies": {
@@ -38,7 +39,7 @@
     "clean": "rm -rf dist .turbo",
     "lint": "biome check .",
     "lint:ci": "biome ci .",
-    "test": "jest --config jest.config.js --passWithNoTests --runInBand",
+    "test": "jest --config jest.config.cjs --passWithNoTests --runInBand",
     "type-check": "tsc --noEmit"
   },
   "license": "SEE LICENSE IN ../../LICENSE",

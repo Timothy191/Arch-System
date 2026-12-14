@@ -315,19 +315,22 @@ function capabilityUnauthorizedMerge() {
     );
   }
 
-  const appImportsInternal = countMatches(
-    '@repo/database-internal',
-    ['apps/**/*.ts', 'apps/**/*.tsx'],
-    ['**/node_modules/**', '**/.next/**', '**/dist/**']
-  );
+  // Match module imports only; documentation strings that mention the package
+  // name (e.g. the architecture overview) are not boundary violations.
+  const appImportsInternal =
+    Number.parseInt(
+      sh(
+        `rg -l --glob 'apps/**/*.ts' --glob 'apps/**/*.tsx' --glob '!**/node_modules/**' --glob '!**/.next/**' --glob '!**/dist/**' ` +
+          `-e "from ['\\"]@repo/database" -e "require\\(['\\"]@repo/database" -e "import\\(['\\"]@repo/database" 2>/dev/null | wc -l`
+      ),
+      10
+    ) || 0;
   checks.push(
     result(
       'UM-3',
-      'Apps never import @repo/database-internal',
+      'Apps never import @repo/database',
       appImportsInternal === 0,
-      appImportsInternal === 0
-        ? 'clean'
-        : `${appImportsInternal} app file(s) import database-internal`
+      appImportsInternal === 0 ? 'clean' : `${appImportsInternal} app file(s) import @repo/database`
     )
   );
 
