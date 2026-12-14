@@ -23,7 +23,9 @@ import {
   getMusterRollCall,
   getRecentAccessActivity,
 } from './actions';
+import { getAccessControlOperatorRoster } from './actions/operator-roster';
 import { HeadcountMusterBanner } from './components/HeadcountMusterBanner';
+import { OperatorRosterPanel } from './components/OperatorRosterPanel';
 import { PerimeterGateHUD } from './components/PerimeterGateHUD';
 import { QuickActionHub } from './components/QuickActionHub';
 
@@ -40,12 +42,41 @@ const DashboardEntityStatus = nextDynamic(() => import('./components/DashboardEn
   loading: () => <Skeleton className="h-[360px] w-full" />,
 });
 
+async function loadAccessControlDashboardData(deptId: string, today: string) {
+  return Promise.all([
+    getAccessControlMetrics(deptId),
+    getRecentAccessActivity(deptId, 10),
+    getEntityBadgeStatus(deptId),
+    getHourlyAccessStats(deptId, today),
+    getBadgeStatusDistribution(deptId),
+    getLivePerimeterGates(),
+    getMusterRollCall(deptId),
+    getAccessControlOperatorRoster(deptId),
+  ]);
+}
+
+function buildMusterBannerProps(
+  musterSummary: Awaited<ReturnType<typeof getMusterRollCall>>,
+  entityStatus: Awaited<ReturnType<typeof getEntityBadgeStatus>>
+) {
+  return {
+    totalSouls: musterSummary.totalSoulsOnSite,
+    employeesCount: musterSummary.records.filter(
+      (r) => r.entityType === 'personnel' && r.company === 'Plantcor Operations'
+    ).length,
+    contractorsCount: musterSummary.records.filter(
+      (r) => r.entityType === 'personnel' && r.company !== 'Plantcor Operations'
+    ).length,
+    visitorsCount: musterSummary.records.filter((r) => r.entityType === 'visitor').length,
+    vehiclesCount: entityStatus.find((e) => e.type === 'Vehicles')?.active ?? 0,
+    blastStatus: musterSummary.blastStatus,
+    siteName: 'Active Site Perimeter',
+  };
+}
+
 export default async function AccessControlDashboardPage() {
   await connection();
-  const { deptId, today } = await getDepartmentContext({
-    department: 'access-control',
-  });
-
+  const { deptId, today } = await getDepartmentContext({ department: 'access-control' });
   const [
     metrics,
     activity,
@@ -54,52 +85,18 @@ export default async function AccessControlDashboardPage() {
     distribution,
     perimeterGates,
     musterSummary,
-  ] = await Promise.all([
-    getAccessControlMetrics(deptId),
-    getRecentAccessActivity(deptId, 10),
-    getEntityBadgeStatus(deptId),
-    getHourlyAccessStats(deptId, today),
-    getBadgeStatusDistribution(deptId),
-    getLivePerimeterGates(),
-    getMusterRollCall(deptId),
-  ]);
+    operatorRoster,
+  ] = await loadAccessControlDashboardData(deptId, today);
 
   return (
     <div className="space-y-6">
-      {/* 1. Real-Time Headcount & Emergency Blast/Muster Command Strip */}
-      <HeadcountMusterBanner
-        totalSouls={musterSummary.totalSoulsOnSite}
-        employeesCount={
-          musterSummary.records.filter(
-            (r) => r.entityType === 'personnel' && r.company === 'Plantcor Operations'
-          ).length
-        }
-        contractorsCount={
-          musterSummary.records.filter(
-            (r) => r.entityType === 'personnel' && r.company !== 'Plantcor Operations'
-          ).length
-        }
-        visitorsCount={musterSummary.records.filter((r) => r.entityType === 'visitor').length}
-        vehiclesCount={entityStatus.find((e) => e.type === 'Vehicles')?.active ?? 0}
-        blastStatus={musterSummary.blastStatus}
-        siteName="Active Site Perimeter"
-      />
-
-      {/* 2. Rapid Operational Action Center */}
+      <HeadcountMusterBanner {...buildMusterBannerProps(musterSummary, entityStatus)} />
       <QuickActionHub />
-
-      {/* 3. Perimeter Barriers & Gate Telemetry HUD */}
       <PerimeterGateHUD initialGates={perimeterGates} />
-
+      <OperatorRosterPanel deptId={deptId} initialSummary={operatorRoster} />
       <Divider variant="dotted" label="CREDENTIAL METRICS & ZONE SURVEILLANCE" />
-
-      {/* 4. KPI Bento Matrix */}
       <DashboardKPIGrid metrics={metrics} />
-
-      {/* 5. Hourly Throughput & Badge Lifecycle Analytics */}
       <DashboardChartsRow hourlyStats={hourlyStats} distribution={distribution} />
-
-      {/* 6. Live Audit Stream & Entity Coverage Breakdown */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
         <div className="xl:col-span-2">
           <DashboardActivityFeed activity={activity} />
