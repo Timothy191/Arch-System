@@ -595,5 +595,17 @@ describe('production/actions.ts', () => {
     expect(dayRow?.totalCoalTonnes).toBe(0);
     expect(dayRow?.totalWasteTonnes).toBe(0);
     expect(dayRow?.totalBcm).toBe(1000);
+    expect(report.referenceDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('falls back to current operational month when monthStr is malformed', async () => {
+    (createServerSupabaseClient as jest.Mock).mockResolvedValue({
+      from: jest.fn(() => makeSupabaseQuery({ data: [], error: null })),
+    });
+
+    const report = await getProductionDepartmentData('invalid-month', 'uuid-prod');
+    expect(report.selectedMonth).toMatch(/^\d{4}-\d{2}$/);
+    expect(report.selectedMonth).toBe(report.availableMonths[0]?.value);
+    expect(report.referenceDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });

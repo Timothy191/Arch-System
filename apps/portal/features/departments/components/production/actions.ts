@@ -15,6 +15,7 @@ import { FixedWindowStrategy, MemoryStore, RateLimiter } from '@repo/rate-limite
 import { CacheCategory, cacheInvalidateTags } from '@repo/redis';
 import { type AuthenticatedPrincipal, getAuthenticatedEmployee } from '@repo/supabase';
 import { createServerSupabaseClient } from '@repo/supabase/server';
+import { getOperationalToday } from '@repo/utils';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { withCache } from '@/lib/cache-utils';
@@ -159,10 +160,22 @@ function getMonthDateBounds(monthStr: string): {
   return { startDate, endDate, totalDays, monthLabel };
 }
 
-function buildAvailableMonths(): Array<{ value: string; label: string; isPastMonth: boolean }> {
+const MONTH_PARAM_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+function resolveSelectedMonth(monthStr: string | undefined, fallbackMonth: string): string {
+  if (monthStr && MONTH_PARAM_PATTERN.test(monthStr)) {
+    return monthStr;
+  }
+  return fallbackMonth;
+}
+
+function buildAvailableMonths(
+  referenceDate: string = getOperationalToday()
+): Array<{ value: string; label: string; isPastMonth: boolean }> {
+  const [refYearStr, refMonthStr] = referenceDate.split('-');
   const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth();
+  const currentYear = Number(refYearStr) || now.getUTCFullYear();
+  const currentMonth = (Number(refMonthStr) || now.getUTCMonth() + 1) - 1;
   const list: Array<{ value: string; label: string; isPastMonth: boolean }> = [];
 
   for (let offset = 0; offset <= 5; offset++) {
@@ -1252,6 +1265,7 @@ async function computeProductionDepartmentReport(
   return {
     selectedMonth,
     monthLabel,
+    referenceDate: getOperationalToday(),
     availableMonths,
     target,
     totals,
@@ -1267,19 +1281,32 @@ export async function getProductionDepartmentData(
   monthStr?: string,
   _deptId?: string
 ): Promise<ProductionMonthReportData> {
-  const availableMonths = buildAvailableMonths();
-  const selectedMonth = monthStr || availableMonths[0]!.value;
+  const referenceDate = getOperationalToday();
+  const availableMonths = buildAvailableMonths(referenceDate);
+  const selectedMonth = resolveSelectedMonth(monthStr, availableMonths[0]!.value);
 
-  return withCache(() => computeProductionDepartmentReport(selectedMonth, availableMonths), {
-    category: CacheCategory.METRICS,
-    keyParts: ['production', 'monthly-report-v3', selectedMonth],
-    tags: [
-      'table:production_logs',
-      'table:daily_logs',
-      'table:hourly_loads',
-      'table:machine_operations',
-    ],
-  });
+  const cached = await withCache(
+    () => computeProductionDepartmentReport(selectedMonth, availableMonths),
+    {
+      category: CacheCategory.METRICS,
+      keyParts: ['production', 'monthly-report-v3', selectedMonth],
+      tags: [
+        'table:production_logs',
+        'table:production_monthly_targets',
+        'table:daily_logs',
+        'table:hourly_loads',
+        'table:excavator_dumper_assignments',
+        'table:dozer_rolls',
+        'table:machine_operations',
+      ],
+    }
+  );
+
+  return {
+    ...cached,
+    referenceDate,
+    availableMonths,
+  };
 }
 
 // ─── Item 3: Production Machines Target Compliance ──────────────────────────
@@ -2340,7 +2367,7 @@ export async function getProductionPerformanceData(
   deptId?: string
 ): Promise<ProductionPerformanceData> {
   const availableMonths = buildAvailableMonths();
-  const selectedMonth = monthStr || availableMonths[0]!.value;
+  const selectedMonth = resolveSelectedMonth(monthStr, availableMonths[0]!.value);
   const { startDate, endDate, totalDays, monthLabel } = getMonthDateBounds(selectedMonth);
 
   const supabase = await createServerSupabaseClient();

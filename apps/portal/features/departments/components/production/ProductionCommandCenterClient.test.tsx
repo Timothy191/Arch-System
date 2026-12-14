@@ -11,9 +11,28 @@
 
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
 import { createDailyLog } from '@/app/(departments)/[department]/daily-log/actions';
-import { getProductionDepartmentData, type ProductionMonthReportData } from './actions';
+import {
+  getProductionDepartmentData,
+  type ProductionMonthReportData,
+  upsertMonthlyProductionTarget,
+} from './actions';
 import { ProductionCommandCenterClient } from './ProductionCommandCenterClient';
+
+jest.mock('sonner', () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
+
+jest.mock('recharts', () => {
+  const actual = jest.requireActual('recharts');
+  return {
+    ...actual,
+    ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
+      <div style={{ width: 640, height: 280 }}>{children}</div>
+    ),
+  };
+});
 
 jest.mock('./actions', () => ({
   getProductionDepartmentData: jest.fn(),
@@ -28,8 +47,8 @@ const mockReportData: ProductionMonthReportData = {
   selectedMonth: '2026-03',
   monthLabel: 'March 2026',
   availableMonths: [
-    { value: '2026-03', label: 'March 2026', isPastMonth: false },
-    { value: '2026-02', label: 'February 2026', isPastMonth: true },
+    { value: '2026-03', label: 'March 2026 (Current MTD)', isPastMonth: false },
+    { value: '2026-02', label: 'February 2026 (Passed Month)', isPastMonth: true },
   ],
   target: {
     target_month: '2026-03',
@@ -102,12 +121,32 @@ const mockReportData: ProductionMonthReportData = {
   ],
 };
 
+const mockFebReportData: ProductionMonthReportData = {
+  ...mockReportData,
+  selectedMonth: '2026-02',
+  monthLabel: 'February 2026',
+  target: {
+    ...mockReportData.target,
+    target_month: '2026-02',
+    coal_target_tonnes: 95000,
+  },
+  totals: {
+    ...mockReportData.totals,
+    totalDaysInMonth: 28,
+  },
+};
+
 describe('ProductionCommandCenterClient', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
   });
 
-  it('renders full-month calendar ledger, Pit BCM upstream tiles, and zero weighbridge references', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('renders full-month calendar ledger, Pit BCM upstream tiles, progress bars, and zero weighbridge references', () => {
     render(<ProductionCommandCenterClient initialData={mockReportData} deptId="dept-prod-01" />);
 
     expect(screen.getByText('Production Command & Pit BCM Ledger')).toBeInTheDocument();
@@ -124,6 +163,7 @@ describe('ProductionCommandCenterClient', () => {
     expect(screen.getByText('2. Excavator Pit BCM')).toBeInTheDocument();
     expect(screen.getByText('3. Dozer Rollover Pit BCM')).toBeInTheDocument();
     expect(screen.getByText('4. Fleet SMR Ops')).toBeInTheDocument();
+    expect(screen.getAllByRole('progressbar')).toHaveLength(3);
 
     expect(screen.getByRole('link', { name: 'Production Targets' })).toHaveAttribute(
       'href',
@@ -145,6 +185,89 @@ describe('ProductionCommandCenterClient', () => {
     expect(screen.getAllByText('4,000').length).toBeGreaterThan(0);
     expect(screen.getAllByText('85,000 t').length).toBeGreaterThan(0);
     expect(screen.getAllByText('250,000 t').length).toBeGreaterThan(0);
+  });
+
+  it('switches months via ProductionMonthDropdown and rolls back selectedMonth on fetch error', async () => {
+    (getProductionDepartmentData as jest.Mock).mockResolvedValueOnce(mockFebReportData);
+
+    render(<ProductionCommandCenterClient initialData={mockReportData} deptId="dept-prod-01" />);
+
+    const trigger = screen.getByRole('button', { name: 'Select production report month' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: /February 2026/i }));
+
+    await waitFor(() => {
+      expect(getProductionDepartmentData).toHaveBeenCalledWith('2026-02', 'dept-prod-01');
+      expect(
+        screen.getByText('February 2026 — Automated Daily Production & Stripping Ledger')
+      ).toBeInTheDocument();
+      expect(trigger).not.toBeDisabled();
+    });
+
+    (getProductionDepartmentData as jest.Mock).mockRejectedValueOnce(new Error('Network offline'));
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: /March 2026/i }));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Network offline');
+      expect(trigger).toHaveTextContent('February 2026');
+    });
+  });
+
+  it('switches to passed month via quick-action button and toggles trend chart mode', async () => {
+    (getProductionDepartmentData as jest.Mock).mockResolvedValueOnce(mockFebReportData);
+
+    render(<ProductionCommandCenterClient initialData={mockReportData} deptId="dept-prod-01" />);
+
+    const cumulativeBtn = screen.getByRole('button', { name: 'Cumulative MTD' });
+    fireEvent.click(cumulativeBtn);
+    expect(cumulativeBtn).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: /Passed Month Report \(2026-02\)/i }));
+
+    await waitFor(() => {
+      expect(getProductionDepartmentData).toHaveBeenCalledWith('2026-02', 'dept-prod-01');
+    });
+  });
+
+  it('opens Set Monthly Target drawer and saves updated targets via upsertMonthlyProductionTarget', async () => {
+    (upsertMonthlyProductionTarget as jest.Mock).mockResolvedValueOnce(undefined);
+    (getProductionDepartmentData as jest.Mock).mockResolvedValueOnce(mockReportData);
+
+    render(<ProductionCommandCenterClient initialData={mockReportData} deptId="dept-prod-01" />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Set Monthly Target/i }));
+
+    fireEvent.change(screen.getByLabelText(/Monthly Coal Target/i), {
+      target: { value: '120000' },
+    });
+    fireEvent.change(screen.getByLabelText(/Monthly Waste Target/i), {
+      target: { value: '320000' },
+    });
+    fireEvent.change(screen.getByLabelText(/Monthly Pit BCM Target/i), {
+      target: { value: '165000' },
+    });
+    fireEvent.change(screen.getByLabelText(/Target Notes/i), {
+      target: { value: 'Revised Seam 4 target' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Save & Broadcast Monthly Target/i }));
+
+    await waitFor(() => {
+      expect(upsertMonthlyProductionTarget).toHaveBeenCalledWith({
+        target_month: '2026-03',
+        coal_target_tonnes: 120000,
+        waste_target_tonnes: 320000,
+        bcm_target: 165000,
+        notes: 'Revised Seam 4 target',
+      });
+    });
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith(
+        expect.stringContaining('Monthly Coal & Waste targets updated for March 2026')
+      );
+    });
   });
 
   it('renders empty state message when dailyRows is empty', () => {
@@ -173,6 +296,7 @@ describe('ProductionCommandCenterClient', () => {
     fireEvent.click(csvButton);
 
     expect(createObjectURLMock).toHaveBeenCalled();
+    expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:mock-url');
   });
 
   it('opens Log Shift Tonnage drawer and submits shift coal & waste tonnes via createDailyLog', async () => {

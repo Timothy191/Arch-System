@@ -10,6 +10,7 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
+import { getOperationalToday } from '@repo/utils';
 import { useMemo, useState } from 'react';
 import {
   CartesianGrid,
@@ -34,6 +35,7 @@ export interface MonthlyProductionPoint {
   coalTonnes: number;
   wasteTonnes: number;
   haulTruckLoads: number;
+  hasData: boolean;
   isActual: boolean;
   isTransition: boolean;
 }
@@ -57,34 +59,70 @@ const TOOLTIP_CARD_CLASS =
   'rounded-xl border border-[var(--border-default)] bg-[var(--bg-primary)] p-3 text-xs shadow-window';
 
 function formatCompactBcm(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${Math.round(value / 1_000)}k`;
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${Math.round(value / 1_000)}k`;
   return String(value);
 }
 
-function resolveTransitionState(selectedMonth: string, totalDays: number, referenceDate: Date) {
+function parseReferenceDateParts(referenceDate: Date | string): {
+  year: number;
+  month: number;
+  day: number;
+} {
+  if (typeof referenceDate === 'string') {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(referenceDate.trim());
+    if (match) {
+      return {
+        year: Number(match[1]),
+        month: Number(match[2]),
+        day: Number(match[3]),
+      };
+    }
+    const parsed = new Date(referenceDate);
+    if (!Number.isNaN(parsed.getTime())) {
+      return {
+        year: parsed.getUTCFullYear(),
+        month: parsed.getUTCMonth() + 1,
+        day: parsed.getUTCDate(),
+      };
+    }
+  } else {
+    return {
+      year: referenceDate.getUTCFullYear(),
+      month: referenceDate.getUTCMonth() + 1,
+      day: referenceDate.getUTCDate(),
+    };
+  }
+  const today = getOperationalToday();
+  const [y, m, d] = today.split('-').map(Number);
+  return { year: y || 2026, month: m || 1, day: d || 1 };
+}
+
+function resolveTransitionState(
+  selectedMonth: string,
+  totalDays: number,
+  referenceDate: Date | string
+) {
+  const ref = parseReferenceDateParts(referenceDate);
   const [yearStr, monthStr] = selectedMonth.split('-');
-  const selectedYear = Number(yearStr) || referenceDate.getFullYear();
-  const selectedMonthNum = Number(monthStr) || referenceDate.getMonth() + 1;
-  const refYear = referenceDate.getFullYear();
-  const refMonth = referenceDate.getMonth() + 1;
+  const selectedYear = Number(yearStr) || ref.year;
+  const selectedMonthNum = Number(monthStr) || ref.month;
 
-  const isPastMonth =
-    selectedYear < refYear || (selectedYear === refYear && selectedMonthNum < refMonth);
-  const isFutureMonth =
-    selectedYear > refYear || (selectedYear === refYear && selectedMonthNum > refMonth);
-  const isCurrentMonth = !isPastMonth && !isFutureMonth;
-
-  const transitionDay = isPastMonth
-    ? totalDays
-    : isFutureMonth
-      ? 0
-      : Math.min(referenceDate.getDate(), totalDays);
+  const monthDiff = selectedYear * 12 + selectedMonthNum - (ref.year * 12 + ref.month);
+  const isCurrentMonth = monthDiff === 0;
+  const transitionDay =
+    monthDiff < 0 ? totalDays : monthDiff > 0 ? 0 : Math.min(ref.day, totalDays);
 
   return { transitionDay, isCurrentMonth };
 }
 
 function resolveDailyProjectedBcm(report: ProductionMonthReportData, totalDays: number): number {
+  const bcmRows = report.dailyRows.filter((row) => row.totalBcm > 0);
+  const dailyRowsBcmSum = bcmRows.reduce((acc, row) => acc + row.totalBcm, 0);
+  if (bcmRows.length > 0 && dailyRowsBcmSum === report.totals.totalBcm) {
+    return Math.round(dailyRowsBcmSum / bcmRows.length);
+  }
   if (report.totals.daysLogged > 0 && report.totals.totalBcm > 0) {
     return Math.round(report.totals.totalBcm / report.totals.daysLogged);
   }
@@ -120,6 +158,7 @@ function buildSeriesPoint(
     coalTonnes: row?.totalCoalTonnes ?? 0,
     wasteTonnes: row?.totalWasteTonnes ?? 0,
     haulTruckLoads: row?.haulTruckLoads ?? 0,
+    hasData: row?.hasData ?? recordedBcm > 0,
     isActual,
     isTransition,
   };
@@ -131,7 +170,7 @@ function buildSeriesPoint(
  */
 export function buildMonthlyProductionSeries(
   report: ProductionMonthReportData,
-  referenceDate: Date = new Date()
+  referenceDate: Date | string = report.referenceDate ?? getOperationalToday()
 ): MonthlyProductionSeriesResult {
   const totalDays = Math.max(1, report.totals.totalDaysInMonth || 30);
   const { transitionDay, isCurrentMonth } = resolveTransitionState(
@@ -181,9 +220,15 @@ interface CustomTooltipProps {
   active?: boolean;
   payload?: Array<{ payload: MonthlyProductionPoint }>;
   mode: ChartMode;
+  dailyProjectedBcm: number;
 }
 
-function ProductionChartTooltip({ active, payload, mode }: CustomTooltipProps) {
+export function ProductionChartTooltip({
+  active,
+  payload,
+  mode,
+  dailyProjectedBcm,
+}: CustomTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const point = payload[0]?.payload;
   if (!point) return null;
@@ -193,32 +238,49 @@ function ProductionChartTooltip({ active, payload, mode }: CustomTooltipProps) {
       ? (point.actualDailyBcm ?? point.estimatedDailyBcm ?? 0)
       : (point.actualCumulativeBcm ?? point.estimatedCumulativeBcm ?? 0);
 
+  const badgeLabel = point.isTransition
+    ? 'Transition (Actual → Est.)'
+    : point.isActual
+      ? point.hasData
+        ? 'Actual Recorded'
+        : 'No data captured'
+      : 'Estimated Projection';
+
+  const badgeClass = point.isActual
+    ? point.hasData || point.isTransition
+      ? 'rounded-full bg-[var(--accent-blue)]/10 px-2 py-0.5 font-medium text-[10px] text-[var(--accent-blue)]'
+      : 'rounded-full bg-[var(--bg-secondary)] px-2 py-0.5 font-medium text-[10px] text-[var(--text-muted)]'
+    : 'rounded-full bg-[var(--accent-amber)]/15 px-2 py-0.5 font-medium text-[10px] text-[var(--accent-amber)]';
+
+  const metricPrefix = mode === 'cumulative' ? 'Day ' : '';
+
   return (
     <div className={TOOLTIP_CARD_CLASS}>
       <div className="flex items-center justify-between gap-3">
         <span className="font-mono font-semibold text-[var(--text-heading)]">{point.date}</span>
-        <span
-          className={
-            point.isActual
-              ? 'rounded-full bg-[var(--accent-blue)]/10 px-2 py-0.5 font-medium text-[10px] text-[var(--accent-blue)]'
-              : 'rounded-full bg-[var(--accent-amber)]/15 px-2 py-0.5 font-medium text-[10px] text-[var(--accent-amber)]'
-          }
-        >
-          {point.isTransition
-            ? 'Transition (Actual → Est.)'
-            : point.isActual
-              ? 'Actual Recorded'
-              : 'Estimated Projection'}
-        </span>
+        <span className={badgeClass}>{badgeLabel}</span>
       </div>
       <p className="mt-1.5 font-bold font-mono text-[var(--text-heading)] text-sm">
         {value.toLocaleString('en-US')} BCM
       </p>
-      {point.isActual && (
+      <p className="text-[10px] text-[var(--text-muted)]">
+        {mode === 'daily' ? 'Daily Pit BCM' : 'Cumulative MTD Pit BCM'}
+      </p>
+      {point.isActual ? (
         <div className="mt-1.5 space-y-0.5 border-[var(--border-subtle)] border-t pt-1.5 text-[11px] text-[var(--text-secondary)]">
-          <p>Coal: {point.coalTonnes.toLocaleString('en-US')} t</p>
-          <p>Waste: {point.wasteTonnes.toLocaleString('en-US')} t</p>
-          <p>Haul Loads: {point.haulTruckLoads.toLocaleString('en-US')}</p>
+          <p>
+            {metricPrefix}Coal: {point.coalTonnes.toLocaleString('en-US')} t
+          </p>
+          <p>
+            {metricPrefix}Waste: {point.wasteTonnes.toLocaleString('en-US')} t
+          </p>
+          <p>
+            {metricPrefix}Haul Loads: {point.haulTruckLoads.toLocaleString('en-US')}
+          </p>
+        </div>
+      ) : (
+        <div className="mt-1.5 border-[var(--border-subtle)] border-t pt-1.5 text-[11px] text-[var(--text-secondary)]">
+          <p>Projected pace: {dailyProjectedBcm.toLocaleString('en-US')} BCM/day</p>
         </div>
       )}
     </div>
@@ -227,16 +289,24 @@ function ProductionChartTooltip({ active, payload, mode }: CustomTooltipProps) {
 
 interface ProductionMonthlyTrendChartProps {
   report: ProductionMonthReportData;
+  referenceDate?: Date | string;
 }
 
-export function ProductionMonthlyTrendChart({ report }: ProductionMonthlyTrendChartProps) {
+export function ProductionMonthlyTrendChart({
+  report,
+  referenceDate,
+}: ProductionMonthlyTrendChartProps) {
   const [mode, setMode] = useState<ChartMode>('daily');
 
-  const series = useMemo(() => buildMonthlyProductionSeries(report), [report]);
+  const series = useMemo(
+    () => buildMonthlyProductionSeries(report, referenceDate),
+    [report, referenceDate]
+  );
   const { totals } = report;
 
   const actualKey = mode === 'daily' ? 'actualDailyBcm' : 'actualCumulativeBcm';
   const estimatedKey = mode === 'daily' ? 'estimatedDailyBcm' : 'estimatedCumulativeBcm';
+  const hasTransition = series.transitionDateLabel !== null;
 
   const transitionPoint = series.points.find((p) => p.isTransition);
   const transitionY = transitionPoint
@@ -255,12 +325,12 @@ export function ProductionMonthlyTrendChart({ report }: ProductionMonthlyTrendCh
           </span>
           <span className="inline-flex items-center gap-2 font-medium text-[var(--text-heading)]">
             <span
-              className="inline-block h-0.5 w-5 border-[var(--accent-amber)] border-t-2 border-dashed"
+              className="inline-block h-0.5 w-5 border-[var(--accent-amber)] border-t-2 border-dotted"
               aria-hidden="true"
             />
             Estimated Projection
           </span>
-          {series.transitionDay > 0 && series.transitionDay < totals.totalDaysInMonth && (
+          {hasTransition && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-gold)]/40 bg-[var(--accent-gold)]/10 px-2.5 py-0.5 font-mono text-[11px] text-[var(--text-heading)]">
               <span
                 className="inline-block h-2 w-2 rounded-full bg-[var(--accent-gold)]"
@@ -296,8 +366,8 @@ export function ProductionMonthlyTrendChart({ report }: ProductionMonthlyTrendCh
       </div>
 
       <div className="h-[280px] w-full min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3">
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={series.points} margin={{ top: 18, right: 16, left: 8, bottom: 20 }}>
+        <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={240}>
+          <LineChart data={series.points} margin={{ top: 18, right: 16, left: 10, bottom: 20 }}>
             <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
             <XAxis
               dataKey="day"
@@ -317,16 +387,22 @@ export function ProductionMonthlyTrendChart({ report }: ProductionMonthlyTrendCh
               tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
               tickLine={false}
               axisLine={{ stroke: 'var(--border-default)' }}
-              width={54}
+              width={68}
               label={{
                 value: 'Production Volume (BCM)',
                 angle: -90,
                 position: 'insideLeft',
+                offset: 4,
+                style: { textAnchor: 'middle' },
                 fill: 'var(--text-secondary)',
                 fontSize: 11,
               }}
             />
-            <Tooltip content={<ProductionChartTooltip mode={mode} />} />
+            <Tooltip
+              content={
+                <ProductionChartTooltip mode={mode} dailyProjectedBcm={series.dailyProjectedBcm} />
+              }
+            />
             <Line
               type="monotone"
               dataKey={actualKey}
@@ -344,13 +420,14 @@ export function ProductionMonthlyTrendChart({ report }: ProductionMonthlyTrendCh
               name="Estimated Projection"
               stroke="var(--accent-amber)"
               strokeWidth={2.5}
-              strokeDasharray="4 4"
+              strokeDasharray="2 5"
+              strokeLinecap="round"
               dot={{ r: 2, fill: 'var(--accent-amber)' }}
               activeDot={{ r: 5 }}
               connectNulls={false}
               isAnimationActive={false}
             />
-            {series.transitionDay > 0 && series.transitionDay < totals.totalDaysInMonth && (
+            {hasTransition && (
               <ReferenceLine
                 x={series.transitionDay}
                 stroke="var(--accent-gold)"
@@ -363,7 +440,7 @@ export function ProductionMonthlyTrendChart({ report }: ProductionMonthlyTrendCh
                 }}
               />
             )}
-            {transitionPoint && transitionY !== null && (
+            {hasTransition && transitionPoint && transitionY !== null && (
               <ReferenceDot
                 x={transitionPoint.day}
                 y={transitionY}
@@ -376,6 +453,12 @@ export function ProductionMonthlyTrendChart({ report }: ProductionMonthlyTrendCh
           </LineChart>
         </ResponsiveContainer>
       </div>
+
+      {totals.totalBcm === 0 && report.target.bcm_target === 0 && (
+        <p className="text-center text-[var(--text-muted)] text-xs">
+          No Pit BCM production or monthly target has been recorded for {report.monthLabel} yet.
+        </p>
+      )}
 
       <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
         <div className={SOURCE_TILE_CLASS}>

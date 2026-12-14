@@ -162,7 +162,7 @@ export default async function DepartmentDashboard({
   searchParams,
 }: {
   params: Promise<{ department: string }>;
-  searchParams?: Promise<{ from?: string; to?: string; tab?: string }>;
+  searchParams?: Promise<{ from?: string; to?: string; tab?: string; month?: string }>;
 }) {
   await connection();
   const { department: deptSlug } = await params;
@@ -224,6 +224,7 @@ export default async function DepartmentDashboard({
   }
 
   if (deptSlug === 'production') {
+    const resolvedSearchParams = searchParams ? await searchParams : undefined;
     return (
       <Suspense
         fallback={
@@ -232,7 +233,7 @@ export default async function DepartmentDashboard({
           </div>
         }
       >
-        <ProductionDashboard deptId={deptId} />
+        <ProductionDashboard deptId={deptId} month={resolvedSearchParams?.month} />
       </Suspense>
     );
   }

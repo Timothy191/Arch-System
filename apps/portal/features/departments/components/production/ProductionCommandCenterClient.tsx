@@ -25,9 +25,10 @@ import {
   Target,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useState, useTransition } from 'react';
+import { useMemo, useRef, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { createDailyLog } from '@/app/(departments)/[department]/daily-log/actions';
+import { sanitizeCsvCell } from '@/lib/api/csv-utils';
 import type { ProductionMonthReportData } from './actions';
 import { getProductionDepartmentData, upsertMonthlyProductionTarget } from './actions';
 import { ProductionMonthDropdown } from './ProductionMonthDropdown';
@@ -47,6 +48,25 @@ const INPUT_TEXT_CLASS =
   'w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-primary)] px-3 py-2 text-[var(--text-heading)] text-sm';
 const INPUT_MONO_CLASS = `${INPUT_TEXT_CLASS} font-mono`;
 
+function resolveDefaultShiftLogDate(data: ProductionMonthReportData): string {
+  if (data.referenceDate?.startsWith(`${data.selectedMonth}-`)) {
+    return data.referenceDate;
+  }
+  const latestCaptured = data.dailyRows.find((row) => row.hasData);
+  return latestCaptured?.date ?? data.dailyRows[0]?.date ?? `${data.selectedMonth}-01`;
+}
+
+function syncMonthSearchParam(month: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('month', month);
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // Ignore history errors in restricted environments
+  }
+}
+
 export function ProductionCommandCenterClient({
   initialData,
   deptId,
@@ -56,6 +76,7 @@ export function ProductionCommandCenterClient({
   const [showTargetEditor, setShowTargetEditor] = useState(false);
   const [showShiftLogEditor, setShowShiftLogEditor] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const monthRequestSeqRef = useRef(0);
 
   const [targetForm, setTargetForm] = useState({
     coal_target_tonnes: initialData.target.coal_target_tonnes,
@@ -65,7 +86,7 @@ export function ProductionCommandCenterClient({
   });
 
   const [shiftLogForm, setShiftLogForm] = useState({
-    logDate: initialData.dailyRows[0]?.date ?? `${initialData.selectedMonth}-01`,
+    logDate: resolveDefaultShiftLogDate(initialData),
     shift: 'day' as 'day' | 'night',
     actualCoalTonnes: 0,
     actualWasteTonnes: 0,
@@ -73,11 +94,16 @@ export function ProductionCommandCenterClient({
   });
 
   const handleMonthChange = (nextMonth: string) => {
+    const requestSeq = ++monthRequestSeqRef.current;
+    const previousMonth = report.selectedMonth;
     setSelectedMonth(nextMonth);
     startTransition(async () => {
       try {
         const nextData = await getProductionDepartmentData(nextMonth, deptId);
+        if (requestSeq !== monthRequestSeqRef.current) return;
         setReport(nextData);
+        setSelectedMonth(nextData.selectedMonth);
+        syncMonthSearchParam(nextData.selectedMonth);
         setTargetForm({
           coal_target_tonnes: nextData.target.coal_target_tonnes,
           waste_target_tonnes: nextData.target.waste_target_tonnes,
@@ -86,9 +112,11 @@ export function ProductionCommandCenterClient({
         });
         setShiftLogForm((prev) => ({
           ...prev,
-          logDate: nextData.dailyRows[0]?.date ?? `${nextMonth}-01`,
+          logDate: resolveDefaultShiftLogDate(nextData),
         }));
       } catch (err) {
+        if (requestSeq !== monthRequestSeqRef.current) return;
+        setSelectedMonth(previousMonth);
         toast.error(
           err instanceof Error ? err.message : 'Failed to load monthly production report'
         );
@@ -183,13 +211,18 @@ export function ProductionCommandCenterClient({
       r.fleetOperatingHours,
       r.stripRatio,
     ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csv = [
+      headers.map((h) => sanitizeCsvCell(String(h))).join(','),
+      ...rows.map((r) => r.map((cell) => sanitizeCsvCell(String(cell))).join(',')),
+    ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `production-report-${report.selectedMonth}.csv`;
+    document.body.appendChild(a);
     a.click();
+    a.remove();
     URL.revokeObjectURL(url);
     toast.success(`Exported ${report.monthLabel} Production Report CSV`);
   };
@@ -208,7 +241,7 @@ export function ProductionCommandCenterClient({
   }, [report.dailyRows]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" aria-busy={isPending}>
       {/* ── Top Header: Month Switcher, Passed Month Quick-View, & Target Editor Trigger ── */}
       <GlassCard className="p-5">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
@@ -318,10 +351,14 @@ export function ProductionCommandCenterClient({
 
           <form onSubmit={handleSaveTarget} className="grid grid-cols-1 gap-4 md:grid-cols-4">
             <div>
-              <label className="mb-1 block font-medium text-[var(--text-secondary)] text-xs">
+              <label
+                htmlFor="prod-target-coal"
+                className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
+              >
                 Monthly Coal Target (Tonnes) *
               </label>
               <input
+                id="prod-target-coal"
                 type="number"
                 min={0}
                 step={500}
@@ -333,15 +370,19 @@ export function ProductionCommandCenterClient({
                     coal_target_tonnes: Number(e.target.value),
                   }))
                 }
-                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-primary)] px-3 py-2 font-mono text-[var(--text-heading)] text-sm"
+                className={INPUT_MONO_CLASS}
               />
             </div>
 
             <div>
-              <label className="mb-1 block font-medium text-[var(--text-secondary)] text-xs">
+              <label
+                htmlFor="prod-target-waste"
+                className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
+              >
                 Monthly Waste Target (Tonnes) *
               </label>
               <input
+                id="prod-target-waste"
                 type="number"
                 min={0}
                 step={1000}
@@ -353,15 +394,19 @@ export function ProductionCommandCenterClient({
                     waste_target_tonnes: Number(e.target.value),
                   }))
                 }
-                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-primary)] px-3 py-2 font-mono text-[var(--text-heading)] text-sm"
+                className={INPUT_MONO_CLASS}
               />
             </div>
 
             <div>
-              <label className="mb-1 block font-medium text-[var(--text-secondary)] text-xs">
+              <label
+                htmlFor="prod-target-bcm"
+                className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
+              >
                 Monthly Pit BCM Target *
               </label>
               <input
+                id="prod-target-bcm"
                 type="number"
                 min={0}
                 step={1000}
@@ -373,20 +418,24 @@ export function ProductionCommandCenterClient({
                     bcm_target: Number(e.target.value),
                   }))
                 }
-                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-primary)] px-3 py-2 font-mono text-[var(--text-heading)] text-sm"
+                className={INPUT_MONO_CLASS}
               />
             </div>
 
             <div>
-              <label className="mb-1 block font-medium text-[var(--text-secondary)] text-xs">
+              <label
+                htmlFor="prod-target-notes"
+                className="mb-1 block font-medium text-[var(--text-secondary)] text-xs"
+              >
                 Target Notes / Seam Reference
               </label>
               <input
+                id="prod-target-notes"
                 type="text"
                 value={targetForm.notes}
                 onChange={(e) => setTargetForm((prev) => ({ ...prev, notes: e.target.value }))}
                 placeholder="e.g. Seam 2 & 4 ROM Plan"
-                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-primary)] px-3 py-2 text-[var(--text-heading)] text-sm"
+                className={INPUT_TEXT_CLASS}
               />
             </div>
 
@@ -583,7 +632,14 @@ export function ProductionCommandCenterClient({
               · Rem: {totals.remainingCoalTonnes.toLocaleString('en-US')} t
             </p>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-tertiary)]">
+          <div
+            role="progressbar"
+            aria-label="ROM Coal target progress"
+            aria-valuenow={Math.min(100, Math.round(totals.coalTargetProgressPct))}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-tertiary)]"
+          >
             <div
               className="h-full rounded-full bg-emerald-600 transition-all"
               style={{ width: `${Math.min(100, totals.coalTargetProgressPct)}%` }}
@@ -615,7 +671,14 @@ export function ProductionCommandCenterClient({
               · Rem: {totals.remainingWasteTonnes.toLocaleString('en-US')} t
             </p>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-tertiary)]">
+          <div
+            role="progressbar"
+            aria-label="Waste stripping target progress"
+            aria-valuenow={Math.min(100, Math.round(totals.wasteTargetProgressPct))}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-tertiary)]"
+          >
             <div
               className="h-full rounded-full bg-blue-600 transition-all"
               style={{ width: `${Math.min(100, totals.wasteTargetProgressPct)}%` }}
@@ -647,7 +710,14 @@ export function ProductionCommandCenterClient({
               · {totals.haulTruckLoads.toLocaleString('en-US')} Haul Loads
             </p>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-tertiary)]">
+          <div
+            role="progressbar"
+            aria-label="Pit BCM plan progress"
+            aria-valuenow={Math.min(100, Math.round(totals.bcmTargetProgressPct))}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-tertiary)]"
+          >
             <div
               className="h-full rounded-full bg-indigo-600 transition-all"
               style={{ width: `${Math.min(100, totals.bcmTargetProgressPct)}%` }}
