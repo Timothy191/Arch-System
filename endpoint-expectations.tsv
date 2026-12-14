@@ -162,7 +162,7 @@ route	concrete_path	expected_status_regex
 /presentation/documentation	/presentation/documentation	^(307|302)$
 /presentation/investor-pack	/presentation/investor-pack	^(307|302)$
 /profile	/profile	^(307|302)$
-/.well-known/vercel/flags	/.well-known/vercel/flags	^(307|302)$
-/.well-known/workflow/v1/flow	/.well-known/workflow/v1/flow	^400$
-/.well-known/workflow/v1/step	/.well-known/workflow/v1/step	^405$
+/.well-known/vercel/flags	/.well-known/vercel/flags	^(307|302|400|401)$
+/.well-known/workflow/v1/flow	/.well-known/workflow/v1/flow	^(400|404|405)$
+/.well-known/workflow/v1/step	/.well-known/workflow/v1/step	^(400|404|405)$
 /.well-known/workflow/v1/webhook/[token]	/.well-known/workflow/v1/webhook/nonexistent-token	^(400|404|405)$

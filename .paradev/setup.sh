@@ -6,6 +6,13 @@ set -euo pipefail
 WORKSPACE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$WORKSPACE_ROOT"
 
+# Node 24 + pnpm on PATH (same resolution as install.sh / scripts/dev.sh).
+for d in \
+  "$HOME/.local/share/mise/installs/node/24.15.0/bin" \
+  "$HOME/.local/share/mise/installs/node/24/bin"; do
+  [ -x "$d/node" ] && export PATH="$d:$PATH"
+done
+
 # ── Copy untracked env files from the main checkout ──────────────────────────
 if [ -n "${SUPERSET_ROOT_PATH:-}" ] && [ -d "$SUPERSET_ROOT_PATH" ]; then
   copy_env() {
@@ -43,4 +50,16 @@ if [ "${SUPERSET_ENV:-local}" != "cloud" ]; then
 PORT=$PORT
 OVERVIEW_PORT=$OVERVIEW_PORT
 EOF
+fi
+
+# ── Fail loudly if env is unusable (missing .env and no injected vars) ────────
+# env:check merges process.env, so cloud workspaces with injected secrets pass.
+if command -v pnpm >/dev/null 2>&1; then
+  pnpm env:check || {
+    echo "[setup] ERROR: environment check failed — this workspace cannot run the portal." >&2
+    echo "[setup] Ensure apps/portal/.env exists in the main checkout (copied above) or that env vars are injected." >&2
+    exit 1
+  }
+else
+  echo "[setup] WARNING: pnpm not on PATH; skipped env:check" >&2
 fi
