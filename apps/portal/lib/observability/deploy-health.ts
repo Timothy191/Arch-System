@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { getRedisClient } from '@repo/redis';
 import { createServerSupabaseClient } from '@repo/supabase/server';
+import { BUILD_TIMESTAMP, GIT_COMMIT_FULL } from '@/lib/version';
 
 export type DeployCheckState = 'ok' | 'fail' | 'timeout';
 
@@ -32,6 +33,17 @@ export interface DeployHealthPayload {
 }
 
 const DEFAULT_TIMEOUT_MS = 3000;
+
+function resolveFallbackBuildMeta(): DeployBuildMeta {
+  const fallbackSha =
+    process.env.VERCEL_GIT_COMMIT_SHA?.trim() ||
+    (GIT_COMMIT_FULL && GIT_COMMIT_FULL !== 'dev' ? GIT_COMMIT_FULL : '');
+  const fallbackBuiltAt = BUILD_TIMESTAMP?.trim() || '';
+  return {
+    gitSha: fallbackSha || 'unknown',
+    builtAt: fallbackBuiltAt || 'unknown',
+  };
+}
 
 export function readDeployBuildMeta(): DeployBuildMeta {
   const candidates = [
@@ -57,11 +69,11 @@ export function readDeployBuildMeta(): DeployBuildMeta {
             : 'unknown',
       };
     } catch {
-      // Fall through to next candidate or unknown
+      // Fall through to next candidate or fallback
     }
   }
 
-  return { gitSha: 'unknown', builtAt: 'unknown' };
+  return resolveFallbackBuildMeta();
 }
 
 export async function withCheckTimeout(

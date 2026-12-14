@@ -646,3 +646,205 @@ export async function batchHydrateExcavatorShiftDrafts(
     hydratedCount,
   };
 }
+
+const relocateEquipmentToPlantSchema = z.object({
+  departmentId: z.string().uuid(),
+  machineIds: z.array(z.string().uuid()).min(1, 'Select at least one machine to relocate'),
+  loadDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid load date'),
+  shiftType: z.enum(['day', 'night']),
+  equipmentCondition: z.enum(['non_functional_pit', 'degraded', 'critical_failure']),
+  issueType: z.enum(['mechanical', 'electrical', 'hydraulic', 'structural', 'other']),
+  severity: z.enum(['low', 'medium', 'high', 'critical']),
+  failureDetails: z.string().trim().min(5, 'Failure details must be at least 5 characters'),
+  diagnosticNotes: z.string().trim().max(1000).optional(),
+  requiredRepairActions: z
+    .string()
+    .trim()
+    .min(5, 'Required repair actions must be at least 5 characters'),
+  transportLogistics: z.string().trim().min(3, 'Transport logistics are required'),
+  safetyHandlingConfirmed: z
+    .boolean()
+    .refine((v) => v === true, 'Confirm safe handling and relocation procedures'),
+});
+
+export type RelocateEquipmentToPlantInput = z.infer<typeof relocateEquipmentToPlantSchema>;
+
+export interface RelocateEquipmentToPlantResult {
+  success: boolean;
+  relocatedMachineIds: string[];
+  plantDepartmentId: string;
+  breakdownIds: string[];
+  noteIds: string[];
+}
+
+async function resolvePlantDepartmentId(
+  serviceClient: ReturnType<typeof createServiceRoleClient>
+): Promise<string> {
+  const { data, error } = await serviceClient
+    .from('departments')
+    .select('id')
+    .eq('name', 'plant-processing')
+    .maybeSingle();
+  if (error) throw error;
+  if (!data?.id) {
+    throw new ValidationError('Plant Department (plant-processing) not found');
+  }
+  return data.id;
+}
+
+function buildRelocationNoteDescription(
+  machineName: string,
+  data: RelocateEquipmentToPlantInput
+): string {
+  const lines = [
+    `[Plant Relocation & Maintenance Report] Machine: ${machineName}`,
+    `Condition: ${data.equipmentCondition}`,
+    `Operational Failure: ${data.failureDetails}`,
+    `Transport Logistics: ${data.transportLogistics}`,
+  ];
+  if (data.diagnosticNotes) {
+    lines.push(`Diagnostics: ${data.diagnosticNotes}`);
+  }
+  lines.push('Safe Handling Confirmed: Yes');
+  return lines.join('\n');
+}
+
+async function relocateSingleMachineToPlant(params: {
+  serviceClient: ReturnType<typeof createServiceRoleClient>;
+  machine: { id: string; name: string; machine_type: string };
+  plantDepartmentId: string;
+  data: RelocateEquipmentToPlantInput;
+  timeIn: string;
+  employeeId: string;
+}): Promise<{ breakdownId?: string; noteId?: string }> {
+  const { serviceClient, machine, plantDepartmentId, data, timeIn, employeeId } = params;
+  const { error: updateErr } = await serviceClient
+    .from('machines')
+    .update({ department_id: plantDepartmentId })
+    .eq('id', machine.id);
+  if (updateErr) throw updateErr;
+
+  const { data: bd, error: bdErr } = await serviceClient
+    .from('breakdowns')
+    .insert({
+      department_id: plantDepartmentId,
+      machine_id: machine.id,
+      fleet_id: machine.name,
+      machine_name: machine.name,
+      machine_type: machine.machine_type,
+      date_in: data.loadDate,
+      time_in: timeIn,
+      reason: `${data.equipmentCondition}: ${data.failureDetails} (Logistics: ${data.transportLogistics})`,
+      status: 'active',
+      missing_book_in: false,
+      shared_with_departments: ['control-room', 'engineering', 'plant-processing'],
+      created_by: employeeId,
+    })
+    .select('id')
+    .single();
+  if (bdErr) throw bdErr;
+
+  const { data: note, error: noteErr } = await serviceClient
+    .from('engineering_notes')
+    .insert({
+      department_id: data.departmentId,
+      note_date: data.loadDate,
+      shift_type: data.shiftType,
+      issue_type: data.issueType,
+      severity: data.severity,
+      machine_id: machine.id,
+      description: buildRelocationNoteDescription(machine.name, data),
+      action_taken: data.requiredRepairActions,
+      requires_follow_up: true,
+      status: 'open',
+      created_by: employeeId,
+    })
+    .select('id')
+    .single();
+  if (noteErr) throw noteErr;
+
+  return { breakdownId: bd?.id, noteId: note?.id };
+}
+
+async function fetchAndAuthorizeRelocationMachines(
+  serviceClient: ReturnType<typeof createServiceRoleClient>,
+  employee: Parameters<typeof assertSiteWritable>[1],
+  machineIds: string[]
+) {
+  const { data: machines, error } = await serviceClient
+    .from('machines')
+    .select('id, name, machine_type, site_id, department_id')
+    .in('id', machineIds);
+  if (error) throw error;
+  if (!machines || machines.length === 0) {
+    throw new ValidationError('No matching machines found for relocation');
+  }
+  for (const machine of machines) {
+    await assertSiteWritable(serviceClient, employee, machine.site_id);
+  }
+  return machines;
+}
+
+/**
+ * Relocates non-pit equipment to the Plant Department, creates an active breakdown record,
+ * and files a formal engineering maintenance report.
+ */
+export async function relocateEquipmentToPlantAndReport(
+  rawInput: RelocateEquipmentToPlantInput
+): Promise<RelocateEquipmentToPlantResult> {
+  const principal = await getAuthenticatedEmployee();
+  const { actorKey, employee } = assertExcavatorTelemetryAccess(principal, rawInput.departmentId);
+
+  const parsed = relocateEquipmentToPlantSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues[0]?.message ?? 'Invalid plant relocation report payload'
+    );
+  }
+
+  const { allowed } = await excavatorTelemetryLimiter.check(actorKey);
+  if (!allowed) throw new RateLimitError('Too many requests. Please wait a moment.');
+
+  const data = parsed.data;
+  const serviceClient = createServiceRoleClient();
+  const plantDepartmentId = await resolvePlantDepartmentId(serviceClient);
+  const machines = await fetchAndAuthorizeRelocationMachines(
+    serviceClient,
+    employee,
+    data.machineIds
+  );
+
+  const now = new Date();
+  const timeIn = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const relocatedMachineIds: string[] = [];
+  const breakdownIds: string[] = [];
+  const noteIds: string[] = [];
+
+  for (const machine of machines) {
+    const res = await relocateSingleMachineToPlant({
+      serviceClient,
+      machine,
+      plantDepartmentId,
+      data,
+      timeIn,
+      employeeId: employee.id,
+    });
+    relocatedMachineIds.push(machine.id);
+    if (res.breakdownId) breakdownIds.push(res.breakdownId);
+    if (res.noteId) noteIds.push(res.noteId);
+  }
+
+  logger.info({
+    event: 'equipment_relocated_to_plant_with_report',
+    actorId: actorKey,
+    departmentId: data.departmentId,
+    plantDepartmentId,
+    relocatedMachineIds,
+    breakdownIds,
+    noteIds,
+  });
+
+  await invalidateExcavatorTelemetryCaches(data.departmentId);
+
+  return { success: true, relocatedMachineIds, plantDepartmentId, breakdownIds, noteIds };
+}

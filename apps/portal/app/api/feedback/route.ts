@@ -13,13 +13,15 @@ import { randomUUID } from 'node:crypto';
 import { submitFeedbackSchema } from '@repo/contract';
 import { serverLogger as logger } from '@repo/logger';
 import { NextResponse } from 'next/server';
+import { withRateLimit } from '@/lib/api/rate-limit-middleware';
 import { recordSystemLog } from '@/lib/logging/system-logs';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_INTERNAL_ERROR = 500;
 const TICKET_ID_SLICE_LEN = 8;
+const FEEDBACK_RATE_LIMIT = { windowMs: 60_000, maxRequests: 15 } as const;
 
-export async function POST(req: Request) {
+async function handlePost(req: Request): Promise<NextResponse> {
   try {
     const rawBody: unknown = await req.json();
     const parsed = submitFeedbackSchema.safeParse(rawBody);
@@ -59,4 +61,8 @@ export async function POST(req: Request) {
     logger.error({ error }, 'Failed to process feedback submission');
     return NextResponse.json({ success: false }, { status: HTTP_INTERNAL_ERROR });
   }
+}
+
+export async function POST(req: Request): Promise<NextResponse> {
+  return withRateLimit(req, () => handlePost(req), { customLimit: FEEDBACK_RATE_LIMIT });
 }

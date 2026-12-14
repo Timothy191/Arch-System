@@ -12,7 +12,7 @@
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
-import { runDeployHealthChecks } from '@/lib/observability/deploy-health';
+import { readDeployBuildMeta, runDeployHealthChecks } from '@/lib/observability/deploy-health';
 import { GET } from './route';
 
 jest.mock('@repo/supabase/server', () => ({
@@ -88,5 +88,24 @@ describe('GET /api/health/deploy', () => {
     const payload = await runDeployHealthChecks(25);
     expect(payload.status).toBe('fail');
     expect(payload.checks).toEqual({ supabase: 'timeout', redis: 'ok' });
+  });
+
+  it('falls back to VERCEL_GIT_COMMIT_SHA and BUILD_TIMESTAMP when build-meta.json is absent', () => {
+    const prevVercelSha = process.env.VERCEL_GIT_COMMIT_SHA;
+    const cwdSpy = jest.spyOn(process, 'cwd').mockReturnValue('/nonexistent-cwd-for-test');
+    process.env.VERCEL_GIT_COMMIT_SHA = '1234567890abcdef1234567890abcdef12345678';
+
+    try {
+      const meta = readDeployBuildMeta();
+      expect(meta.gitSha).toBe('1234567890abcdef1234567890abcdef12345678');
+      expect(meta.builtAt).not.toBe('unknown');
+    } finally {
+      cwdSpy.mockRestore();
+      if (prevVercelSha === undefined) {
+        delete process.env.VERCEL_GIT_COMMIT_SHA;
+      } else {
+        process.env.VERCEL_GIT_COMMIT_SHA = prevVercelSha;
+      }
+    }
   });
 });

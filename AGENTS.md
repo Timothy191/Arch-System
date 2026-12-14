@@ -71,6 +71,7 @@ Use the full surface: CodeGraph (`codemap`) for structure, skills via the Skill 
 - **Agent-content change sync.** Editing any agent-content file (`AGENTS.md`, `GEMINI.md`, `.agents/*`, `.qoder/*`, `.cursor/rules/*`, `AGENT_TRACER.md`) triggers Gate 29 (`docs.change-sync`): include a companion update under `docs/agents/agentic-engineer/` or `documentation/07-agentic-systems/` (or run `pnpm agent:engineer:docs --write`).
 - **Single tracer.** `AGENT_TRACER.md` is a single consolidated root file — never create per-package `*/AGENT_TRACER.md` files (`pnpm audit:agents:check`).
 - **Pre-commit hook.** `.husky/pre-commit` runs `node tools/scripts/quality-gate-pre-commit.cjs` (QG-1), not just `lint-staged`.
+- **Paradev workspaces.** Each workspace is a git worktree with `.paradev/` lifecycle scripts; `pnpm dev:quick` (the `.paradev/run.sh` command) is the only dev server to use there — `pnpm dev` starts local Redis/Docker on fixed ports that collide across workspaces. Per-workspace `PORT`/`OVERVIEW_PORT` come from `.paradev/ports.env`, written by `setup.sh`.
 
 ## Where the detail lives
 
