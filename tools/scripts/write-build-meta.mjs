@@ -25,9 +25,6 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '../..');
-const PORTAL_DIR = path.join(REPO_ROOT, 'apps/portal');
-const NEXT_DIR = path.join(PORTAL_DIR, '.next');
-const OUTPUT_PATH = path.join(NEXT_DIR, 'build-meta.json');
 
 const PREBUILD_STAMP_PATHS = new Set(['version.json', 'apps/portal/lib/version.generated.ts']);
 
