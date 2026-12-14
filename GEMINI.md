@@ -10,5 +10,5 @@ Non-negotiable:
 
 - Run every command from this repo root, with `pnpm` only.
 - `pnpm agent:verify` must pass before claiming work is complete.
-- After `pnpm agent:verify` passes, autonomously merge to `main` (`--ff-only`), push to `origin/main`, and deploy via `pnpm deploy:vercel:prod`.
+- Passing `pnpm agent:verify` is evidence only. Commit to an isolated task branch, open/update a PR, and wait for explicit project-owner approval before merging to `main`, pushing to `origin/main`, or deploying to production (see `.agents/command/CHARTER.md`).
 - Domain rules live in `.agents/rules/`; repeatable workflows in `.qoder/skills/`.

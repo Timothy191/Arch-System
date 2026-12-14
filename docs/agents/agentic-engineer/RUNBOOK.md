@@ -3,7 +3,9 @@
 ## Health Checks
 
 Run `pnpm agent:engineer:health` before merging agent-content work and at the start of any
-coordination-heavy session. Expected output reports `healthy`, interoperability at 100%,
+coordination-heavy session. Per `.agents/command/CHARTER.md`, all code and governance changes
+deliver via isolated branch + pull request and require explicit project-owner approval before
+merging to `main`, pushing to `main`, or deploying to production. Expected output reports `healthy`, interoperability at 100%,
 documentation at 100%, and zero alerts. For a machine-readable snapshot use
 `pnpm agent:engineer -- health --json`; to refresh the published report use
 `pnpm agent:engineer -- health --write`. Verify the audit trail with
