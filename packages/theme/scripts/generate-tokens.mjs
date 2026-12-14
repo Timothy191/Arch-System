@@ -96,13 +96,16 @@ function extractTokens(cssText) {
     wave: {},
   };
 
-  const lines = cssText.split('\n');
-  for (const line of lines) {
-    const match = line.match(/^\s*(--[\w-]+)\s*:\s*([^;]+);/);
-    if (!match) continue;
-    const [, name, rawValue] = match;
-    const value = rawValue.trim();
-
+  const declPattern = /^\s*(--[\w-]+)\s*:\s*([^;]+);/gm;
+  const lines = [];
+  let declMatch = declPattern.exec(cssText);
+  while (declMatch) {
+    // Collapse wrapping whitespace so multi-line declarations (long shadow
+    // stacks) resolve to a single token value instead of being skipped.
+    lines.push([declMatch[1], declMatch[2].replace(/\s+/g, ' ').trim()]);
+    declMatch = declPattern.exec(cssText);
+  }
+  for (const [name, value] of lines) {
     // Capture primitives
     if (name.startsWith('--arch') || name === '--white') {
       const key = name.replace('--', '').replace(/-([a-z])/g, (_, c) => c.toUpperCase());
@@ -110,7 +113,7 @@ function extractTokens(cssText) {
       continue;
     }
 
-    // Categorise by name prefix
+    // Categorize by name prefix
     if (name.startsWith('--bg-')) {
       const key = name.replace('--bg-', '').replace(/-([a-z])/g, (_, c) => c.toUpperCase());
       tokens.color.bg[key] = `var(${name})`;
@@ -194,8 +197,8 @@ mkdirSync(dirname(OUT), { recursive: true });
 writeFileSync(OUT, output, 'utf8');
 
 // AGENT-TRACE: `renderObject` emits values via JSON.stringify, so the raw output uses
-// double quotes while the repository canonicalises on single quotes. Biome owns that
-// layout decision, so hand the file to it rather than hand-rolling a quote serialiser
+// double quotes while the repository canonicalizes on single quotes. Biome owns that
+// layout decision, so hand the file to it rather than hand-rolling a quote serializer
 // (which would have to re-implement escaping and line-width rules).
 // This script is the LAST writer in the `codegen` chain (sd.config.mjs && this), so the
 // format step must live here — adding OUT to sd.config.mjs's generatedFiles list would be

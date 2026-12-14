@@ -155,15 +155,15 @@ const generateDisplacementData = (
 };
 
 const ACCENT_COLORS = {
-  green: 'hover:border-[var(--accent-green)]/40 hover:shadow-card-hover',
-  blue: 'hover:border-[var(--accent-blue)]/40 hover:shadow-card-hover',
-  red: 'hover:border-[var(--accent-red)]/40 hover:shadow-card-hover',
-  cyan: 'hover:border-[var(--accent-blue)]/40 hover:shadow-card-hover',
-  indigo: 'hover:border-[var(--accent-blue)]/40 hover:shadow-card-hover',
-  violet: 'hover:border-[var(--accent-blue)]/40 hover:shadow-card-hover',
-  alert: 'hover:border-[var(--accent-red)]/40 hover:shadow-card-hover',
-  charcoal: 'hover:border-accent-charcoal/40 hover:shadow-card-hover',
-  none: 'hover:border-black/[0.12] hover:shadow-card-hover',
+  green: 'hover:border-[var(--accent-green)]/40 hover:shadow-panel-hover',
+  blue: 'hover:border-[var(--accent-blue)]/40 hover:shadow-panel-hover',
+  red: 'hover:border-[var(--accent-red)]/40 hover:shadow-panel-hover',
+  cyan: 'hover:border-[var(--accent-blue)]/40 hover:shadow-panel-hover',
+  indigo: 'hover:border-[var(--accent-blue)]/40 hover:shadow-panel-hover',
+  violet: 'hover:border-[var(--accent-blue)]/40 hover:shadow-panel-hover',
+  alert: 'hover:border-[var(--accent-red)]/40 hover:shadow-panel-hover',
+  charcoal: 'hover:border-accent-charcoal/40 hover:shadow-panel-hover',
+  none: 'hover:border-black/[0.12] hover:shadow-panel-hover',
 };
 
 const colorPresets: Record<string, string[]> = {
@@ -508,7 +508,7 @@ export function GlassCard({
       className={cn(
         // Base classes
         'relative isolate overflow-hidden',
-        'liquid-glass-light border border-white/20 shadow-window',
+        'liquid-glass-light border border-white/20 shadow-panel',
         'group gold-steel-border gold-steel-border-slim rounded-card',
         hover && 'liquid-glass-interactive',
 

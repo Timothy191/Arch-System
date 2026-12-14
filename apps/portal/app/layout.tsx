@@ -246,7 +246,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
                     <nav id="navigation" aria-label="Main menu" className="min-w-0 max-w-full">
                       <div
                         data-testid="taskbar-unified-pill"
-                        className="gold-steel-border gold-steel-border-slim flex h-8 max-w-full items-center gap-2 overflow-x-auto rounded-full border border-accent-gold/45 bg-[var(--material-ultra-thin)] px-3 shadow-diffusion-sm backdrop-blur-md transition-colors"
+                        className="gold-steel-border gold-steel-border-slim flex h-8 max-w-full items-center gap-2 overflow-x-auto rounded-full border border-accent-gold/45 bg-[var(--material-ultra-thin)] px-3 shadow-panel-sm backdrop-blur-md transition-colors"
                       >
                         <SystemTrayPill embedded />
                         <HeaderWidgets />

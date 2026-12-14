@@ -66,6 +66,6 @@ export const glassSurfaceBranding = {
     className: 'gold-steel-border gold-steel-border-slim',
     widthSlim: '2.1px',
     widthDefault: '2.75px',
-    animation: 'gold-trim-shine 4.2s ease-in-out infinite',
+    animation: 'gold-trim-sheen 1.8s ease-in-out infinite (hover/focus only)',
   },
 } as const;

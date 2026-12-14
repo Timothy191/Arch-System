@@ -137,7 +137,7 @@ export function DataTable<T>({
       )}
 
       {/* Main Glass Table Container */}
-      <div className="gold-steel-border gold-steel-border-slim overflow-hidden rounded-xl border border-black/[0.08] bg-white/70 shadow-2xs backdrop-blur-md">
+      <div className="gold-steel-border gold-steel-border-slim overflow-hidden rounded-xl border border-black/[0.08] bg-white/70 shadow-panel backdrop-blur-md">
         <div className="overflow-x-auto">
           <Table className="w-full text-xs">
             <TableHeader className="border-black/[0.06] border-b bg-black/[0.02]">

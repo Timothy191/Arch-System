@@ -226,17 +226,14 @@
   color: var(--color-ink);
 }
 
-/* Gold animated steel border effect */
+/* Gold steel border effect — metallic trim plus token-driven panel elevation */
 .gold-steel-border:not(.fixed, .absolute, .sticky) {
   position: relative;
-  box-shadow:
-    0 2px 6px rgba(15, 23, 42, 0.07),
-    0 12px 28px -8px rgba(15, 23, 42, 0.13),
-    0 0 0 1px rgba(168, 118, 11, 0.16);
+  box-shadow: var(--shadow-panel);
 }
 
 .gold-steel-border-slim {
-  --gold-border-width: 2.1px;
+  --gold-border-width: var(--gold-trim-width-slim, 2.1px);
 }
 
 .gold-steel-border::before {
@@ -244,21 +241,28 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: var(--gold-border-width, 2.75px);
-  background: linear-gradient(
-    115deg,
-    #5c4004 0%,
-    #7a5406 20%,
-    #a8760b 36%,
-    #e5bc4b 47%,
-    #fff4c2 50%,
-    #e5bc4b 53%,
-    #a8760b 64%,
-    #7a5406 82%,
-    #5c4004 100%
+  padding: var(--gold-border-width, var(--gold-trim-width, 2.75px));
+  background: var(
+    --gold-trim-gradient,
+    linear-gradient(
+      115deg,
+      #5c4004 0%,
+      #7a5406 20%,
+      #a8760b 36%,
+      #e5bc4b 47%,
+      #fff4c2 50%,
+      #e5bc4b 53%,
+      #a8760b 64%,
+      #7a5406 82%,
+      #5c4004 100%
+    )
   );
   background-size: 280% 280%;
-  background-position: 0% 50%;
+  background-position: 50% 50%;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
   mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -266,7 +270,8 @@
   opacity: 1;
   pointer-events: none;
   z-index: 25;
-  animation: gold-trim-shine 4.2s ease-in-out infinite;
+  /* Static metallic trim at rest: the moving shine is a hover/focus-only
+     flourish so hundreds of mounted panels do not run continuous keyframes. */
 }
 
 @keyframes gold-shimmer {
@@ -313,18 +318,21 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 2.5px;
-  background: linear-gradient(
-    115deg,
-    #5c4004 0%,
-    #7a5406 20%,
-    #a8760b 36%,
-    #e5bc4b 47%,
-    #fff4c2 50%,
-    #e5bc4b 53%,
-    #a8760b 64%,
-    #7a5406 82%,
-    #5c4004 100%
+  padding: var(--gold-trim-width, 2.5px);
+  background: var(
+    --gold-trim-gradient,
+    linear-gradient(
+      115deg,
+      #5c4004 0%,
+      #7a5406 20%,
+      #a8760b 36%,
+      #e5bc4b 47%,
+      #fff4c2 50%,
+      #e5bc4b 53%,
+      #a8760b 64%,
+      #7a5406 82%,
+      #5c4004 100%
+    )
   );
   background-size: 280% 280%;
   background-position: 0% 50%;
@@ -512,30 +520,46 @@
   filter: contrast(1.18) brightness(1.05);
 }
 
+@keyframes gold-trim-sheen {
+  0% {
+    background-position: 50% 50%;
+  }
+
+  50% {
+    background-position: 100% 50%;
+  }
+
+  100% {
+    background-position: 50% 50%;
+  }
+}
+
 /* Preserve shimmer on hover/focus with enhanced visibility */
 .gold-steel-border:hover::before,
 .gold-steel-border:focus-visible::before {
-  animation: gold-shimmer 1.8s ease-in-out infinite;
+  animation: gold-trim-sheen 1.8s ease-in-out infinite;
   opacity: 1;
 }
 
 input.gold-steel-border,
 select.gold-steel-border,
 textarea.gold-steel-border {
-  border: var(--gold-border-width, 2.1px) solid transparent;
+  border: var(--gold-border-width, var(--gold-trim-width-slim, 2.1px)) solid transparent;
   box-shadow:
     0 0 0 1px rgba(146, 102, 12, 0.55),
     inset 0 1px 0 rgba(255, 246, 204, 0.75);
   background-image:
     linear-gradient(rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.92)),
-    linear-gradient(135deg, #5c4004 0%, #8c630c 25%, #f6dc7a 50%, #8c630c 75%, #5c4004 100%);
+    var(
+      --gold-trim-gradient-input,
+      linear-gradient(135deg, #5c4004 0%, #8c630c 25%, #f6dc7a 50%, #8c630c 75%, #5c4004 100%)
+    );
   background-origin: border-box;
   background-clip: padding-box, border-box;
   background-size:
     100% 100%,
     280% 280%;
-  background-position: 0% 50%;
-  animation: gold-trim-shine 4.2s ease-in-out infinite;
+  background-position: 50% 50%;
 }
 
 input.gold-steel-border:hover,
@@ -544,7 +568,7 @@ select.gold-steel-border:hover,
 select.gold-steel-border:focus,
 textarea.gold-steel-border:hover,
 textarea.gold-steel-border:focus {
-  animation: gold-shimmer 1.8s ease-in-out infinite;
+  animation: gold-trim-sheen 1.8s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
