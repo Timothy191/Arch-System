@@ -11,6 +11,7 @@
 
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { setIntroVideoActive } from '@/lib/media/intro-video-state';
 import { LoginVideoStage } from './LoginVideoStage';
 
 describe('LoginVideoStage', () => {
@@ -131,5 +132,21 @@ describe('LoginVideoStage', () => {
     fireEvent.error(sources[sources.length - 1]);
     expect(screen.queryByTestId('login-aside-mining-video')).not.toBeInTheDocument();
     expect(screen.getByTestId('login-aside-mining-poster-fallback')).toBeInTheDocument();
+  });
+
+  it('pauses while intro video is active and resumes when intro video finishes', () => {
+    setIntroVideoActive(true);
+    try {
+      render(<LoginVideoStage />);
+      expect(pauseMock).toHaveBeenCalled();
+      expect(playMock).not.toHaveBeenCalled();
+
+      act(() => {
+        setIntroVideoActive(false);
+      });
+      expect(playMock).toHaveBeenCalled();
+    } finally {
+      setIntroVideoActive(false);
+    }
   });
 });

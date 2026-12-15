@@ -11,6 +11,7 @@
 
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { setIntroVideoActive } from '@/lib/media/intro-video-state';
 import { RouteBackground } from './RouteBackground';
 
 describe('RouteBackground', () => {
@@ -113,5 +114,21 @@ describe('RouteBackground', () => {
 
     expect(container.querySelector('#route-bg-light-video')).toBeNull();
     expect(screen.getByTestId('route-bg-contrast-veil')).toBeInTheDocument();
+  });
+
+  it('pauses while intro video is active and resumes when intro video finishes', () => {
+    setIntroVideoActive(true);
+    try {
+      render(<RouteBackground />);
+      expect(pauseMock).toHaveBeenCalled();
+      expect(playMock).not.toHaveBeenCalled();
+
+      act(() => {
+        setIntroVideoActive(false);
+      });
+      expect(playMock).toHaveBeenCalled();
+    } finally {
+      setIntroVideoActive(false);
+    }
   });
 });
