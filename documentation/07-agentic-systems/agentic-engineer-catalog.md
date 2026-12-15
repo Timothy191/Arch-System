@@ -5,10 +5,10 @@
 
 ## Coverage
 
-- Documented agent-content surfaces: **150/150** (100%).
+- Documented agent-content surfaces: **152/152** (100%).
 - Agent definitions: 19
 - Registry cards: 19
-- Skills: 26
+- Skills: 28
 - Rules: 57
 - A2A schemas: 4
 - Hook scripts: 11
@@ -51,8 +51,10 @@
 | `deep-audit` | `.agents/skills` | `.agents/skills/deep-audit/SKILL.md` | DeepAudit multi-agent security, vulnerability, and architectural auditing workflow (Reconnaissance, AST/RAG Analysis, Empirical Sandbox… |
 | `deploy-federation` | `.agents/skills` | `.agents/skills/deploy-federation/SKILL.md` | Execute deployment preflight checks, build verification, and autonomous release gates for Arch-System production deployments. |
 | `industrial-rca` | `.agents/skills` | `.agents/skills/industrial-rca/SKILL.md` | Industrial 8D Root-Cause Analysis, FMEA Anomaly Scoring (RPN), and SCADA shift handover investigation standards for Arch-System mining… |
+| `nextjs-16-app-router` | `.agents/skills` | `.agents/skills/nextjs-16-app-router/SKILL.md` | Version-matched Next.js 16.5+ App Router workflow for proxy.ts, Cache Components, updateTag vs revalidateTagInRouteHandler, and per-request… |
 | `permanent-engineering-rules` | `.agents/skills` | `.agents/skills/permanent-engineering-rules/SKILL.md` | Production reality, security by default, evidence-first protocols, real-world usability, zero-assumption information gathering, and… |
 | `structured-thinking` | `.agents/skills` | `.agents/skills/structured-thinking/SKILL.md` | Mandatory 5-phase Structured Thinking Protocol (STM-0: Comprehension, Evidence, Solution, Criticism, Execution Contract) before non-trivial… |
+| `supabase-ssr-auth` | `.agents/skills` | `.agents/skills/supabase-ssr-auth/SKILL.md` | Enforces @supabase/ssr 0.12+ patterns for Next.js 16 (per-request client, getClaims vs getUser, setAll headers, and redirect header… |
 | `testing-rules` | `.agents/skills` | `.agents/skills/testing-rules/SKILL.md` | Testing standards, unit isolation, network boundary mocking, and Jest/Playwright conventions for Arch-System. |
 | `todo-completion` | `.agents/skills` | `.agents/skills/todo-completion/SKILL.md` | Enforces 100% TODO checklist execution and detailed post-task reporting (TODO-1 protocol). |
 | `workspace-onboard` | `.agents/skills` | `.agents/skills/workspace-onboard/SKILL.md` | Bootstrap and verify a standalone or nested Arch-System monorepo checkout, dependencies, environment templates, policies, and MCP… |

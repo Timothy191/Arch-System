@@ -43,5 +43,7 @@ When writing or modifying unit, integration, or E2E tests across `apps/`, `packa
 
 - Write JUnit XML and NDJSON evidence to `.ci-local/agent-verify-evidence.json` on verification.
 - Run `pnpm test:coverage:changed` to enforce `>= 70%` line/statement coverage on modified or newly added `apps/portal` runtime files without breaking the legacy global baseline.
+- **Route Handler helpers & Jest `NextResponse` mocks:** Never use `instanceof NextResponse` to branch between error responses and data in Route Handler helpers (Jest mocks return plain objects); return discriminated unions (`{ ok: true, data } | { ok: false, response }`).
+- **`@repo/ui/*` Jest mapping:** `apps/portal/jest.config.cjs` auto-generates `@repo/ui/*` `moduleNameMapper` entries from `packages/ui/package.json` `exports` via `buildUiModuleNameMapper`.
 
 See `skill://testing-rules` for full protocol details.
