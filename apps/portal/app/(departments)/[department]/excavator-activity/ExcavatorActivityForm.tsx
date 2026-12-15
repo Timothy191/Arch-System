@@ -98,6 +98,7 @@ import {
   type PlantRelocationMachineTarget,
   PlantRelocationReportModal,
 } from './PlantRelocationReportModal';
+import { type PulledMachineOperation, useHourlyLoadsAutoPull } from './useHourlyLoadsAutoPull';
 
 /** Async-loaded domMax features (layout / layoutId animations) for the material selector. */
 const loadMotionFeatures = () => import('framer-motion').then((mod) => mod.domMax);
@@ -541,6 +542,44 @@ export function ExcavatorActivityForm({
     resolveActivityForExcavator,
     shiftTemplates,
   ]);
+
+  const excavatorIds = useMemo(() => excavators.map((e) => e.id), [excavators]);
+
+  const handleHourlyLoadsPulled = useCallback(
+    (rows: Array<HourlyLoadSegmentSummary & { id?: string }>) => {
+      if (rows.length > 0) setLoadsState(rows);
+    },
+    []
+  );
+
+  const handleMachineOperationsPulled = useCallback((rows: PulledMachineOperation[]) => {
+    setShiftDrafts((prev) => {
+      const next = { ...prev };
+      for (const op of rows) {
+        const key = buildExcavatorShiftTelemetryKey(op.machine_id, op.shift_type);
+        const existing = next[key];
+        if (!existing) continue;
+        next[key] = {
+          ...existing,
+          operatorId: op.operator_id ?? existing.operatorId,
+          stopSmrInput:
+            op.end_smu !== null && op.end_smu !== undefined
+              ? String(op.end_smu)
+              : existing.stopSmrInput,
+        };
+      }
+      return next;
+    });
+  }, []);
+
+  useHourlyLoadsAutoPull({
+    supabase,
+    departmentId,
+    today,
+    excavatorIds,
+    onHourlyLoadsPulled: handleHourlyLoadsPulled,
+    onMachineOperationsPulled: handleMachineOperationsPulled,
+  });
 
   useSupabaseRealtime<HourlyLoadSegmentSummary & { id?: string; load_date?: string }>({
     supabaseClient: supabase,
