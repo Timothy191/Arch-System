@@ -38,6 +38,7 @@ export async function proxy(request: NextRequest) {
   const gatewayConnectOrigin = resolveGatewayConnectOrigin(
     process.env.REMOTE_DESKTOP_GATEWAY_URL ?? process.env.NEXT_PUBLIC_REMOTE_DESKTOP_GATEWAY_URL
   );
+  // Enforces frame-ancestors 'none', object-src 'none', base-uri 'self', and per-request script-src nonces via buildCspHeader
   const cspHeader = buildCspHeader({
     isProduction,
     nonce,
