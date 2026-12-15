@@ -22,7 +22,7 @@ jest.mock('@/lib/api/rate-limit-middleware', () => ({
 
 jest.mock('@/lib/server-cache', () => ({
   tagTable: jest.fn((tableName: string) => `table:${tableName}`),
-  updateTags: jest.fn().mockResolvedValue(undefined),
+  revalidateTagsInRouteHandler: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('@repo/logger', () => ({
@@ -52,7 +52,7 @@ jest.mock('@repo/rate-limiter', () => ({
 }));
 
 const { withRateLimit } = require('@/lib/api/rate-limit-middleware');
-const { updateTags } = require('@/lib/server-cache');
+const { revalidateTagsInRouteHandler } = require('@/lib/server-cache');
 const { serverLogger } = require('@repo/logger');
 const { createServerSupabaseClient } = require('@repo/supabase/server');
 const { createServiceRoleClient } = require('@repo/supabase/service-role');
@@ -85,34 +85,24 @@ function mockAuth(user: { id: string } | null, employee: { id: string; role: str
   return { authChain, employeeChain };
 }
 
-function mockServiceRole(overrides?: {
-  from?: jest.Mock;
-  select?: jest.Mock;
-  eq?: jest.Mock;
-  is?: jest.Mock;
-  single?: jest.Mock;
-  maybeSingle?: jest.Mock;
-  order?: jest.Mock;
-  range?: jest.Mock;
-  update?: jest.Mock;
-  delete?: jest.Mock;
-  insert?: jest.Mock;
-}) {
+function buildMutationChains() {
   const updateChain = {
     eq: jest.fn().mockResolvedValue({ data: [{ id: '1' }], count: 1, error: null }),
   };
-
   const deleteChain = {
     eq: jest.fn().mockResolvedValue({ data: [{ id: '1' }], count: 1, error: null }),
   };
-
   const insertChain = {
     select: jest.fn().mockReturnValue({
       single: jest.fn().mockResolvedValue({ data: { id: 'new-1' }, error: null }),
     }),
     error: null,
   };
+  return { updateChain, deleteChain, insertChain };
+}
 
+function mockServiceRole(overrides?: Record<string, jest.Mock>) {
+  const { updateChain, deleteChain, insertChain } = buildMutationChains();
   const query: Record<string, jest.Mock> = {
     select: jest.fn().mockReturnThis(),
     eq: jest.fn().mockReturnThis(),
@@ -129,7 +119,6 @@ function mockServiceRole(overrides?: {
 
   const from = jest.fn().mockReturnValue(query);
   createServiceRoleClient.mockReturnValue({ from });
-
   return { from, query, updateChain, deleteChain, insertChain };
 }
 
@@ -246,7 +235,7 @@ describe('POST /api/admin/data/[table]', () => {
     expect(json.error.message).toBe('Invalid JSON body');
   });
 
-  it('writes action: "insert" to audit_logs, logs audit failure safely, and calls updateTags', async () => {
+  it('writes action: "insert" to audit_logs, logs audit failure safely, and calls revalidateTagsInRouteHandler', async () => {
     mockAuth({ id: 'user-1' }, { id: 'emp-1', role: 'admin' });
     const auditInsert = jest.fn().mockResolvedValue({ error: { message: 'audit transient err' } });
     createServiceRoleClient.mockReturnValue({
@@ -281,7 +270,7 @@ describe('POST /api/admin/data/[table]', () => {
       })
     );
     expect(serverLogger.error).toHaveBeenCalled();
-    expect(updateTags).toHaveBeenCalledWith(['table:sites']);
+    expect(revalidateTagsInRouteHandler).toHaveBeenCalledWith(['table:sites'], { expire: 0 });
   });
 });
 
@@ -408,7 +397,10 @@ describe('PUT /api/admin/data/[table]', () => {
         performed_by: 'emp-1',
       })
     );
-    expect(updateTags).toHaveBeenCalledWith(['table:machines', 'table:fleet', 'table:equipment']);
+    expect(revalidateTagsInRouteHandler).toHaveBeenCalledWith(
+      ['table:machines', 'table:fleet', 'table:equipment'],
+      { expire: 0 }
+    );
   });
 
   it('returns 429 when machine status rate limiter rejects the request', async () => {
@@ -516,7 +508,7 @@ describe('DELETE /api/admin/data/[table]', () => {
     expect(json.error.message).toBe('Delete failed');
   });
 
-  it('returns success, writes audit log, and calls updateTags on successful delete', async () => {
+  it('returns success, writes audit log, and calls revalidateTagsInRouteHandler on successful delete', async () => {
     mockAuth({ id: 'user-1' }, { id: 'emp-1', role: 'admin' });
     const service = mockServiceRole();
 
@@ -537,6 +529,9 @@ describe('DELETE /api/admin/data/[table]', () => {
         performed_by: 'emp-1',
       })
     );
-    expect(updateTags).toHaveBeenCalledWith(['table:machines', 'table:fleet', 'table:equipment']);
+    expect(revalidateTagsInRouteHandler).toHaveBeenCalledWith(
+      ['table:machines', 'table:fleet', 'table:equipment'],
+      { expire: 0 }
+    );
   });
 });

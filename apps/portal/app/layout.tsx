@@ -19,6 +19,7 @@ import { SpeedInsights } from '@vercel/speed-insights/next';
 import type { Metadata, Viewport } from 'next';
 import dynamic from 'next/dynamic';
 import { IBM_Plex_Sans, JetBrains_Mono, Space_Grotesk } from 'next/font/google';
+import { headers } from 'next/headers';
 import { Suspense } from 'react';
 import { SkipLinks } from '@/components/accessibility/SkipLinks';
 import { ClientOverlays } from '@/components/ClientOverlays';
@@ -193,6 +194,12 @@ export const viewport: Viewport = {
 };
 
 import { ServiceWorkerRegister } from './ServiceWorkerRegister';
+
+async function NonceSpeculationRules() {
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
+  return <SpeculationRules nonce={nonce} />;
+}
+
 export default function RootLayout({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
     <html
@@ -216,7 +223,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
           rel="dns-prefetch"
           href={process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://*.supabase.co'}
         />
-        <SpeculationRules />
+        <Suspense fallback={null}>
+          <NonceSpeculationRules />
+        </Suspense>
       </head>
       <body
         suppressHydrationWarning

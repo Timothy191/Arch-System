@@ -27,7 +27,7 @@ type ServerSupabaseClient = Awaited<ReturnType<typeof createServerSupabaseClient
 import { tagDepartment } from '@/lib/cache-tags';
 import { logError } from '@/lib/errors/error-logger';
 import { loadQualityIntelligenceSnapshot } from '@/lib/quality-intelligence/evidence-loader';
-import { updateTag } from '@/lib/server-cache';
+import { revalidateTagInRouteHandler } from '@/lib/server-cache';
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
@@ -201,21 +201,28 @@ async function persistCertification(options: {
   };
 }
 
-export async function POST(req: Request): Promise<NextResponse> {
-  try {
-    // 1. Authenticate
-    const supabase = await createServerSupabaseClient();
-    const principal = await getAuthenticatedEmployee(supabase);
-    if (!principal?.user) {
-      return NextResponse.json(
+type SupabaseServerClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
+
+async function authorizeCertificationRequest(
+  supabase: SupabaseServerClient
+): Promise<
+  | { ok: true; actor: { userId: string; employeeId: string; role: string } }
+  | { ok: false; response: NextResponse }
+> {
+  const principal = await getAuthenticatedEmployee(supabase);
+  if (!principal?.user) {
+    return {
+      ok: false,
+      response: NextResponse.json(
         { success: false, error: { message: 'Unauthorized', code: 'UNAUTHORIZED' } },
         { status: HTTP_UNAUTHORIZED, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    // 2. Authorize (admin and supervisor ONLY)
-    if (!principal.employee || !CERTIFY_ALLOWED_ROLES.has(principal.employee.role)) {
-      return NextResponse.json(
+      ),
+    };
+  }
+  if (!principal.employee || !CERTIFY_ALLOWED_ROLES.has(principal.employee.role)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
         {
           success: false,
           error: {
@@ -224,31 +231,53 @@ export async function POST(req: Request): Promise<NextResponse> {
           },
         },
         { status: HTTP_FORBIDDEN, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
+      ),
+    };
+  }
+  return {
+    ok: true,
+    actor: {
+      userId: principal.user.id,
+      employeeId: principal.employee.id,
+      role: principal.employee.role,
+    },
+  };
+}
 
-    // 3. Validate request body
-    const rawBody = await req.text();
-    if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
-      return NextResponse.json(
+async function parseCertificationPayload(
+  req: Request
+): Promise<
+  { ok: true; data: z.infer<typeof certifyRequestSchema> } | { ok: false; response: NextResponse }
+> {
+  const rawBody = await req.text();
+  if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
+    return {
+      ok: false,
+      response: NextResponse.json(
         { success: false, error: { message: 'Request body too large', code: 'PAYLOAD_TOO_LARGE' } },
         { status: HTTP_PAYLOAD_TOO_LARGE, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
+      ),
+    };
+  }
 
-    let parsedJson: unknown;
-    try {
-      parsedJson = JSON.parse(rawBody);
-    } catch {
-      return NextResponse.json(
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawBody);
+  } catch {
+    return {
+      ok: false,
+      response: NextResponse.json(
         { success: false, error: { message: 'Malformed JSON body', code: 'INVALID_JSON' } },
         { status: HTTP_BAD_REQUEST, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
+      ),
+    };
+  }
 
-    const parsedBody = certifyRequestSchema.safeParse(parsedJson);
-    if (!parsedBody.success) {
-      return NextResponse.json(
+  const parsedBody = certifyRequestSchema.safeParse(parsedJson);
+  if (!parsedBody.success) {
+    return {
+      ok: false,
+      response: NextResponse.json(
         {
           success: false,
           error: {
@@ -258,35 +287,26 @@ export async function POST(req: Request): Promise<NextResponse> {
           },
         },
         { status: HTTP_BAD_REQUEST, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
+      ),
+    };
+  }
+  return { ok: true, data: parsedBody.data };
+}
 
-    // 4. Rate-limit (10 req/min per user)
-    const rateLimitResult = await qualityCertifyLimiter.check(principal.user.id);
-    if (!rateLimitResult.allowed) {
-      const retryAfterSec = rateLimitResult.retryAfter ?? RETRY_AFTER_FALLBACK_SECONDS;
-      return NextResponse.json(
-        { success: false, error: { message: 'Rate limit exceeded', code: 'RATE_LIMITED' } },
-        {
-          status: HTTP_TOO_MANY_REQUESTS,
-          headers: {
-            'Cache-Control': 'no-store',
-            'Retry-After': String(retryAfterSec),
-          },
-        }
-      );
-    }
-
-    // 5. Evaluate release certification against verified run for commitSha
-    const { commitSha, action, evidenceSha256, notes } = parsedBody.data;
-    const sanitizedNotes = notes ? redactSecrets(notes) : null;
-    const snapshot = await loadQualityIntelligenceSnapshot({
-      supabase,
-      filters: { commit: commitSha },
-    });
-    const matchedRun = findMatchingRun(snapshot.runs, commitSha);
-    if (!matchedRun) {
-      return NextResponse.json(
+async function resolveVerifiedRun(
+  supabase: SupabaseServerClient,
+  commitSha: string,
+  evidenceSha256?: string
+) {
+  const snapshot = await loadQualityIntelligenceSnapshot({
+    supabase,
+    filters: { commit: commitSha },
+  });
+  const matchedRun = findMatchingRun(snapshot.runs, commitSha);
+  if (!matchedRun) {
+    return {
+      ok: false as const,
+      response: NextResponse.json(
         {
           success: false,
           error: {
@@ -295,14 +315,14 @@ export async function POST(req: Request): Promise<NextResponse> {
           },
         },
         { status: HTTP_NOT_FOUND, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
+      ),
+    };
+  }
 
-    if (
-      evidenceSha256 &&
-      evidenceSha256.toLowerCase() !== matchedRun.evidenceSha256.toLowerCase()
-    ) {
-      return NextResponse.json(
+  if (evidenceSha256 && evidenceSha256.toLowerCase() !== matchedRun.evidenceSha256.toLowerCase()) {
+    return {
+      ok: false as const,
+      response: NextResponse.json(
         {
           success: false,
           error: {
@@ -312,95 +332,132 @@ export async function POST(req: Request): Promise<NextResponse> {
           },
         },
         { status: HTTP_CONFLICT, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
+      ),
+    };
+  }
+  return { ok: true as const, run: matchedRun };
+}
 
-    const nowIso = new Date().toISOString();
-    const evaluated = evaluateReleaseCertification({
-      commitSha: matchedRun.commitSha,
-      runEvidence: matchedRun,
-      expectedEvidenceSha256: evidenceSha256 ?? matchedRun.evidenceSha256,
-      hasAuthorizedApproval: action === 'APPROVE',
-      approvedBy: action === 'APPROVE' ? principal.employee.id : null,
-      approvedAt: action === 'APPROVE' ? nowIso : null,
-      notes: sanitizedNotes,
-      certifiedAt: nowIso,
-    });
+async function evaluateAndPersistCertification(params: {
+  supabase: SupabaseServerClient;
+  actor: { userId: string; employeeId: string; role: string };
+  payload: z.infer<typeof certifyRequestSchema>;
+}): Promise<NextResponse> {
+  const { supabase, actor, payload } = params;
+  const { commitSha, action, evidenceSha256, notes } = payload;
+  const resolved = await resolveVerifiedRun(supabase, commitSha, evidenceSha256);
+  if (!resolved.ok) return resolved.response;
+  const matchedRun = resolved.run;
 
-    if (action === 'APPROVE' && evaluated.status === 'BLOCKED') {
-      logger.warn(
-        {
-          event: 'control_room_quality_certification_blocked',
-          actorId: principal.user.id,
-          employeeId: principal.employee.id,
-          commitSha: matchedRun.commitSha,
-          blockers: evaluated.blockers,
-        },
-        'Release certification approval rejected because mandatory technical checks failed or are unverified'
-      );
-      return NextResponse.json(
-        {
-          success: false,
-          error: {
-            message:
-              'Cannot approve release certification: mandatory technical requirements failed or are unavailable.',
-            code: 'RELEASE_CERTIFICATION_BLOCKED',
-          },
-          certification: evaluated,
-        },
-        { status: HTTP_UNPROCESSABLE_ENTITY, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
+  const sanitizedNotes = notes ? redactSecrets(notes) : null;
+  const nowIso = new Date().toISOString();
+  const isApprove = action === 'APPROVE';
+  const evaluated = evaluateReleaseCertification({
+    commitSha: matchedRun.commitSha,
+    runEvidence: matchedRun,
+    expectedEvidenceSha256: evidenceSha256 ?? matchedRun.evidenceSha256,
+    hasAuthorizedApproval: isApprove,
+    approvedBy: isApprove ? actor.employeeId : null,
+    approvedAt: isApprove ? nowIso : null,
+    notes: sanitizedNotes,
+    certifiedAt: nowIso,
+  });
 
-    const finalCertification = buildFinalCertification({
-      evaluated,
-      action,
-      actorEmployeeId: principal.employee.id,
-      sanitizedNotes,
-    });
-
-    const persistResult = await persistCertification({
-      supabase,
-      certification: finalCertification,
-      branch: matchedRun.branch,
-      actorEmployeeId: principal.employee.id,
-    });
-
-    if (persistResult.fatalError) {
-      throw new Error(persistResult.fatalError.message);
-    }
-
-    // 6. Audit log
-    logger.info(
+  if (isApprove && evaluated.status === 'BLOCKED') {
+    logger.warn(
       {
-        event: 'control_room_quality_certification_recorded',
-        actorId: principal.user.id,
-        employeeId: principal.employee.id,
-        role: principal.employee.role,
-        action,
-        commitSha: finalCertification.commitSha,
-        releaseStatus: finalCertification.status,
-        persisted: persistResult.persisted,
-        persistenceReason: persistResult.persistenceReason,
+        event: 'control_room_quality_certification_blocked',
+        actorId: actor.userId,
+        employeeId: actor.employeeId,
+        commitSha: matchedRun.commitSha,
+        blockers: evaluated.blockers,
       },
-      'Control Room quality release certification evaluated'
+      'Release certification approval rejected because mandatory technical checks failed or are unverified'
     );
-
-    // 7. Invalidate cache tag
-    await updateTag(tagDepartment('control-room', 'quality-intelligence'));
-
-    // 8. Return typed JSON certification result
     return NextResponse.json(
       {
-        success: true,
-        action,
-        certification: finalCertification,
-        persisted: persistResult.persisted,
-        persistenceReason: persistResult.persistenceReason,
-        recordId: persistResult.recordId,
+        success: false,
+        error: {
+          message:
+            'Cannot approve release certification: mandatory technical requirements failed or are unavailable.',
+          code: 'RELEASE_CERTIFICATION_BLOCKED',
+        },
+        certification: evaluated,
       },
-      { status: HTTP_OK, headers: { 'Cache-Control': 'no-store' } }
+      { status: HTTP_UNPROCESSABLE_ENTITY, headers: { 'Cache-Control': 'no-store' } }
     );
+  }
+
+  const finalCertification = buildFinalCertification({
+    evaluated,
+    action,
+    actorEmployeeId: actor.employeeId,
+    sanitizedNotes,
+  });
+  const persistResult = await persistCertification({
+    supabase,
+    certification: finalCertification,
+    branch: matchedRun.branch,
+    actorEmployeeId: actor.employeeId,
+  });
+  if (persistResult.fatalError) throw new Error(persistResult.fatalError.message);
+
+  logger.info(
+    {
+      event: 'control_room_quality_certification_recorded',
+      actorId: actor.userId,
+      employeeId: actor.employeeId,
+      role: actor.role,
+      action,
+      commitSha: finalCertification.commitSha,
+      releaseStatus: finalCertification.status,
+      persisted: persistResult.persisted,
+      persistenceReason: persistResult.persistenceReason,
+    },
+    'Control Room quality release certification evaluated'
+  );
+  await revalidateTagInRouteHandler(tagDepartment('control-room', 'quality-intelligence'), {
+    expire: 0,
+  });
+  return NextResponse.json(
+    {
+      success: true,
+      action,
+      certification: finalCertification,
+      persisted: persistResult.persisted,
+      persistenceReason: persistResult.persistenceReason,
+      recordId: persistResult.recordId,
+    },
+    { status: HTTP_OK, headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
+export async function POST(req: Request): Promise<NextResponse> {
+  try {
+    const supabase = await createServerSupabaseClient();
+    const auth = await authorizeCertificationRequest(supabase);
+    if (!auth.ok) return auth.response;
+
+    const payload = await parseCertificationPayload(req);
+    if (!payload.ok) return payload.response;
+
+    const rateLimitResult = await qualityCertifyLimiter.check(auth.actor.userId);
+    if (!rateLimitResult.allowed) {
+      const retryAfterSec = rateLimitResult.retryAfter ?? RETRY_AFTER_FALLBACK_SECONDS;
+      return NextResponse.json(
+        { success: false, error: { message: 'Rate limit exceeded', code: 'RATE_LIMITED' } },
+        {
+          status: HTTP_TOO_MANY_REQUESTS,
+          headers: { 'Cache-Control': 'no-store', 'Retry-After': String(retryAfterSec) },
+        }
+      );
+    }
+
+    return await evaluateAndPersistCertification({
+      supabase,
+      actor: auth.actor,
+      payload: payload.data,
+    });
   } catch (error: unknown) {
     logError(error, { context: 'control_room_quality_certify_post' });
     return NextResponse.json(

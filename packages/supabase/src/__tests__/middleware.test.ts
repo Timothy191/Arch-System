@@ -21,11 +21,15 @@ jest.mock('next/server', () => ({
       cookies: {
         set: jest.fn(),
       },
+      headers: {
+        set: jest.fn(),
+      },
     })),
   },
 }));
 
 import { createMiddlewareClient, refreshSession } from '../middleware';
+import { updateSession } from '../proxy';
 
 describe('@repo/supabase middleware suite', () => {
   const originalEnv = process.env;
@@ -74,9 +78,14 @@ describe('@repo/supabase middleware suite', () => {
         { name: 'sb-access-token', value: 'tok-abc' },
       ]);
 
-      cookieHandlers.setAll([
-        { name: 'sb-access-token', value: 'new-tok', options: { path: '/' } },
-      ]);
+      cookieHandlers.setAll(
+        [{ name: 'sb-access-token', value: 'new-tok', options: { path: '/' } }],
+        {
+          'Cache-Control': 'private, no-cache, no-store, must-revalidate, max-age=0',
+          Expires: '0',
+          Pragma: 'no-cache',
+        }
+      );
       expect(mockRequest.cookies.set).toHaveBeenCalledWith('sb-access-token', 'new-tok');
       const { NextResponse } = require('next/server');
       const latestResponse = NextResponse.next.mock.results.at(-1)?.value;
@@ -89,6 +98,12 @@ describe('@repo/supabase middleware suite', () => {
           sameSite: 'lax',
         })
       );
+      expect(latestResponse.headers.set).toHaveBeenCalledWith(
+        'Cache-Control',
+        'private, no-cache, no-store, must-revalidate, max-age=0'
+      );
+      expect(latestResponse.headers.set).toHaveBeenCalledWith('Expires', '0');
+      expect(latestResponse.headers.set).toHaveBeenCalledWith('Pragma', 'no-cache');
     });
 
     it('When NEXT_PUBLIC_SUPABASE_URL is missing, Then it throws a descriptive configuration error', async () => {
@@ -137,6 +152,49 @@ describe('@repo/supabase middleware suite', () => {
       };
 
       expect(await refreshSession(mockSupabaseThrow as never)).toBe(false);
+      errorSpy.mockRestore();
+    });
+  });
+
+  describe('Given updateSession', () => {
+    it('delegates to createMiddlewareClient, calls getClaims(), and returns the response', async () => {
+      const { createServerClient } = require('@supabase/ssr');
+      const getClaimsMock = jest
+        .fn()
+        .mockResolvedValue({ data: { claims: { sub: 'u1' } }, error: null });
+      createServerClient.mockReturnValue({ auth: { getClaims: getClaimsMock } });
+
+      const mockRequest = {
+        cookies: {
+          getAll: jest.fn().mockReturnValue([]),
+          set: jest.fn(),
+        },
+      };
+
+      const res = await updateSession(mockRequest as never);
+      expect(getClaimsMock).toHaveBeenCalledTimes(1);
+      expect(res).toBeDefined();
+    });
+
+    it('handles getClaims errors gracefully without throwing', async () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { createServerClient } = require('@supabase/ssr');
+      createServerClient.mockReturnValue({
+        auth: {
+          getClaims: jest.fn().mockRejectedValue(new Error('JWKS unavailable')),
+        },
+      });
+
+      const mockRequest = {
+        cookies: {
+          getAll: jest.fn().mockReturnValue([]),
+          set: jest.fn(),
+        },
+      };
+
+      const res = await updateSession(mockRequest as never);
+      expect(res).toBeDefined();
+      expect(errorSpy).toHaveBeenCalled();
       errorSpy.mockRestore();
     });
   });

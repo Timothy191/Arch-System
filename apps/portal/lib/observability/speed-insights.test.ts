@@ -393,14 +393,14 @@ describe('Speed Insights Metrics & RES Test Suite', () => {
       expect(fs.existsSync(proxySourcePath)).toBe(true);
       const proxySource = fs.readFileSync(proxySourcePath, 'utf8');
 
-      // Check script-src contains va.vercel-scripts.com
-      expect(proxySource).toMatch(/script-src[^;]*https:\/\/va\.vercel-scripts\.com/);
-
-      // Check connect-src contains va.vercel-scripts.com
-      expect(proxySource).toMatch(/connect-src[^;]*https:\/\/va\.vercel-scripts\.com/);
-
-      // Check matcher excludes _vercel
+      expect(proxySource).toContain('buildCspHeader');
       expect(proxySource).toMatch(/_vercel/);
+
+      const { buildCspHeader } = require('../security/csp.js');
+      const csp: string = buildCspHeader({ isProduction: true, nonce: 'test-nonce' });
+      expect(csp).toMatch(/script-src[^;]*https:\/\/va\.vercel-scripts\.com/);
+      expect(csp).toMatch(/connect-src[^;]*https:\/\/va\.vercel-scripts\.com/);
+      expect(validateCspForSpeedInsights(csp).valid).toBe(true);
     });
   });
 });

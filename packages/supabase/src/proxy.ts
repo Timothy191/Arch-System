@@ -26,94 +26,31 @@
 import { createServerClient } from '@supabase/ssr';
 import { type NextRequest, NextResponse } from 'next/server';
 import { resolveSupabasePublicConfig } from './config';
+import { createMiddlewareClient, refreshSession } from './middleware';
 
-export {
-  createMiddlewareClient as createProxySessionClient,
-  refreshSession,
-} from './middleware';
+export { createMiddlewareClient as createProxySessionClient, refreshSession };
 
 /**
  * Updates the session by refreshing the Auth token if needed.
- * This implements the Supabase Proxy pattern for Server Components.
+ * Delegates client, cookie normalization, and cache-control header propagation
+ * to `createMiddlewareClient`, then validates the JWT via `getClaims()`.
  *
  * @param request - The incoming Next.js request
- * @returns The response with updated cookies
+ * @returns The response with updated cookies and auth cache headers
  */
 export async function updateSession(request: NextRequest): Promise<NextResponse> {
-  // Create response to modify
-  let supabaseResponse = NextResponse.next({
-    request,
-  });
-
-  const { supabaseUrl, supabaseAnonKey } = resolveSupabasePublicConfig();
-
-  const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(
-        cookiesToSet: Array<{ name: string; value: string; options?: Record<string, unknown> }>
-      ) {
-        // First, set cookies on the request for Server Components
-        cookiesToSet.forEach(({ name, value }: { name: string; value: string }) => {
-          request.cookies.set(name, value);
-        });
-
-        // Recreate the response to apply cookie changes
-        supabaseResponse = NextResponse.next({
-          request,
-        });
-
-        // Then, set cookies on the response for the browser
-        cookiesToSet.forEach(
-          ({
-            name,
-            value,
-            options,
-          }: {
-            name: string;
-            value: string;
-            options?: Record<string, unknown>;
-          }) => {
-            supabaseResponse.cookies.set(name, value, {
-              ...options,
-              maxAge: undefined,
-              expires: undefined,
-              httpOnly: Boolean(options?.httpOnly),
-              secure: process.env.NODE_ENV === 'production',
-              sameSite: 'lax',
-            });
-          }
-        );
-      },
-    },
-  });
-
-  // IMPORTANT: Do NOT use supabase.auth.getSession() here!
-  // Per Supabase docs: "It isn't guaranteed to revalidate the Auth token"
-  // Use getUser() when you need fresh user data from Auth server
+  const client = await createMiddlewareClient(request);
 
   try {
-    // Refresh the token by calling getUser()
-    // It's recommended by Supabase to use getUser() to ensure token is valid and refreshed
-    const { error } = await supabase.auth.getUser();
-
+    const { error } = await client.supabase.auth.getClaims();
     if (error) {
-      // Token refresh failed - could be expired or invalid
-      // The response will still be returned, but without valid auth
       console.error('Token refresh failed:', error.message);
     }
   } catch (err) {
-    // Handle any unexpected errors during token refresh
     console.error('Unexpected error during token refresh:', err);
   }
 
-  // IMPORTANT: Do NOT set any Response headers here!
-  // The response headers are set by the cookie setAll above.
-  // Setting additional headers here would overwrite the cookie changes.
-
-  return supabaseResponse;
+  return client.response;
 }
 
 /**
@@ -131,7 +68,8 @@ export async function createProxyClient(request: NextRequest) {
         return request.cookies.getAll();
       },
       setAll(
-        cookiesToSet: Array<{ name: string; value: string; options?: Record<string, unknown> }>
+        cookiesToSet: Array<{ name: string; value: string; options?: Record<string, unknown> }>,
+        headers?: Record<string, string>
       ) {
         cookiesToSet.forEach(({ name, value }: { name: string; value: string }) => {
           request.cookies.set(name, value);

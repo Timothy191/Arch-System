@@ -11,6 +11,7 @@
 
 import type { NextRequest } from 'next/server';
 import { normalizeTraceId, parseTraceparentTraceId } from './lib/observability/tracing';
+import { buildCspHeader, resolveGatewayConnectOrigin } from './lib/security/csp';
 import { proxy as handleProxy } from './server/proxy';
 
 /**
@@ -21,52 +22,6 @@ import { proxy as handleProxy } from './server/proxy';
  * - Redis-cached department slug → UUID resolution
  * - API exemptions (/api/c66, /api/health, /api/metrics)
  */
-function resolveGatewayConnectOrigin(): string {
-  const rawGatewayUrl =
-    process.env.REMOTE_DESKTOP_GATEWAY_URL ?? process.env.NEXT_PUBLIC_REMOTE_DESKTOP_GATEWAY_URL;
-  if (!rawGatewayUrl) {
-    return '';
-  }
-  try {
-    const parsedGateway = new URL(rawGatewayUrl);
-    const httpOrigin = parsedGateway.origin;
-    const wsProtocol =
-      parsedGateway.protocol === 'https:' || parsedGateway.protocol === 'wss:' ? 'wss:' : 'ws:';
-    const wsOrigin = `${wsProtocol}//${parsedGateway.host}`;
-    return httpOrigin === wsOrigin ? ` ${wsOrigin}` : ` ${httpOrigin} ${wsOrigin}`;
-  } catch {
-    return '';
-  }
-}
-
-function buildCspHeader(isProduction: boolean, gatewayConnectOrigin: string): string {
-  const scriptSrc = isProduction
-    ? "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com https://challenges.cloudflare.com;"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://va.vercel-scripts.com https://challenges.cloudflare.com;";
-  const frameSrc = isProduction
-    ? "frame-src 'self' https://*.supabase.co https://challenges.cloudflare.com https://*.grafana.net https://arch-system-nest-proxy.vercel.app https://n8n-vercel-alpha.vercel.app https://web.whatsapp.com https://*.whatsapp.com https://calendar.google.com https://docs.google.com https://drive.google.com;"
-    : "frame-src 'self' http://localhost:* http://127.0.0.1:* https://*.ngrok-free.app https://*.supabase.co https://challenges.cloudflare.com https://*.grafana.net https://arch-system-nest-proxy.vercel.app https://n8n-vercel-alpha.vercel.app https://web.whatsapp.com https://*.whatsapp.com https://calendar.google.com https://docs.google.com https://drive.google.com;";
-  const connectSrc = isProduction
-    ? `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.supabase.in wss://*.supabase.in https://us.cloud.langfuse.com https://*.r2.cloudflarestorage.com https://*.grafana.net https://api.open-meteo.com https://arch-system-nest-proxy.vercel.app wss://arch-system-nest-proxy.vercel.app https://plantcor-redis-serverless.vercel.app https://n8n-vercel-alpha.vercel.app https://va.vercel-scripts.com https://web.whatsapp.com https://*.whatsapp.com wss://*.whatsapp.com wss://*.web.whatsapp.com${gatewayConnectOrigin};`
-    : `connect-src 'self' http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:* https://*.supabase.co wss://*.supabase.co https://*.supabase.in wss://*.supabase.in https://us.cloud.langfuse.com https://*.r2.cloudflarestorage.com https://*.grafana.net https://api.open-meteo.com https://arch-system-nest-proxy.vercel.app wss://arch-system-nest-proxy.vercel.app https://plantcor-redis-serverless.vercel.app https://n8n-vercel-alpha.vercel.app https://va.vercel-scripts.com https://web.whatsapp.com https://*.whatsapp.com wss://*.whatsapp.com wss://*.web.whatsapp.com${gatewayConnectOrigin};`;
-
-  return `
-    default-src 'self';
-    ${frameSrc}
-    frame-ancestors 'none';
-    ${scriptSrc}
-    style-src 'self' 'unsafe-inline';
-    img-src 'self' data: blob: https://*.supabase.co https://*.supabase.in https://*.whatsapp.net https://*.whatsapp.com https://res.cloudinary.com;
-    media-src 'self' data: blob: https://*.supabase.co https://*.supabase.in https://res.cloudinary.com;
-    ${connectSrc}
-    object-src 'none';
-    base-uri 'self';
-    form-action 'self';
-  `
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-}
-
 export async function proxy(request: NextRequest) {
   const requestUuid = crypto.randomUUID();
   const nonce = Buffer.from(requestUuid).toString('base64');
@@ -79,16 +34,23 @@ export async function proxy(request: NextRequest) {
     request.headers.get('x-vercel-id')?.trim() ||
     requestUuid;
 
+  const isProduction = process.env.NODE_ENV === 'production';
+  const gatewayConnectOrigin = resolveGatewayConnectOrigin(
+    process.env.REMOTE_DESKTOP_GATEWAY_URL ?? process.env.NEXT_PUBLIC_REMOTE_DESKTOP_GATEWAY_URL
+  );
+  const cspHeader = buildCspHeader({
+    isProduction,
+    nonce,
+    gatewayConnectOrigin,
+  });
+
   request.headers?.set?.('x-nonce', nonce);
+  request.headers?.set?.('Content-Security-Policy', cspHeader);
   request.headers?.set?.('x-trace-id', traceId);
   request.headers?.set?.('x-request-id', requestId);
   request.headers?.set?.('x-arch-pathname', request.nextUrl.pathname);
 
   const response = await handleProxy(request);
-
-  const gatewayConnectOrigin = resolveGatewayConnectOrigin();
-  const isProduction = process.env.NODE_ENV === 'production';
-  const cspHeader = buildCspHeader(isProduction, gatewayConnectOrigin);
 
   response.headers.set('Content-Security-Policy', cspHeader);
   response.headers.set('x-nonce', nonce);

@@ -1,8 +1,8 @@
 # Arch-Systems (Plantcor / Arch OS) Mining Operations Portal
 
 [![Deployment](https://img.shields.io/badge/Vercel-Production-000000?logo=vercel)](https://arch-system-kappap.vercel.app)
-[![Next.js](https://img.shields.io/badge/Next.js-16.4.6-000000?logo=next.js)](https://nextjs.org)
-[![React](https://img.shields.io/badge/React-19.2.7-61DAFB?logo=react)](https://react.dev)
+[![Next.js](https://img.shields.io/badge/Next.js-16.5.1-000000?logo=next.js)](https://nextjs.org)
+[![React](https://img.shields.io/badge/React-19.3.1-61DAFB?logo=react)](https://react.dev)
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL_17-3ECF8E?logo=supabase)](https://supabase.com)
 [![License: Proprietary](https://img.shields.io/badge/License-Proprietary-d4af37.svg)](LICENSE)
 
@@ -14,7 +14,7 @@ This repository is organized as a **Turborepo 2.x** monorepo using **`pnpm@9.15.
 
 ### Applications (`apps/`)
 
-- **`portal`**: The sole deployable Next.js 16.4.6 (App Router + React 19) application (`package.json` name: `portal`). Hosts all departmental workspaces, live SCADA & telemetry dashboards, shift closeout sheets, the Native Observability & CI Console (`/admin/observability`), `/overview` topology explorer, and `/docs` interactive reference.
+- **`portal`**: The sole deployable Next.js 16.5.1 (App Router + React 19) application (`package.json` name: `portal`). Hosts all departmental workspaces, live SCADA & telemetry dashboards, shift closeout sheets, the Native Observability & CI Console (`/admin/observability`), `/overview` topology explorer, and `/docs` interactive reference.
 
 ### Packages (`packages/`)
 
@@ -22,7 +22,7 @@ This repository is organized as a **Turborepo 2.x** monorepo using **`pnpm@9.15.
 - **`@repo/ui`**: Presentational React 19 components (`GlassCard`, `Logo`, `EveLogo`, `HeroRotator`, `DepartmentLayout`, `MacMenuBar`) built with Radix UI and Tailwind CSS.
 - **`@repo/contract`**: Canonical Zod 4 schemas and inferred TypeScript types (`./validation`, `./schemas/*`, `./types/*`). Every database table and API boundary maps to a schema verified by `pnpm audit:drift`.
 - **`@repo/supabase`**: Typed Supabase clients (`./server`, `./client`, `./middleware`, `./proxy`, `./read-replica`, `./service-role`) and pooled Kysely query builder (`./kysely`).
-- **`@repo/database`**: Immutable PostgreSQL 17 SQL migrations SSoT (`packages/database/migrations/NNN_snake_case.sql`, 172+ applied migrations with strict RLS).
+- **`@repo/database`**: Immutable PostgreSQL 17 SQL migrations SSoT (`packages/database/migrations/NNN_snake_case.sql`, 200+ applied migrations with strict RLS).
 - **`@repo/redis`**: Capability-only Redis layer (`./cache` L1/L2 + tag invalidation, `./session` auth sessions with privilege-version revocation, `./analytics`, `./search` RediSearch + pgvector fallback, streams, and distributed locks).
 - **`@repo/intelligence`**: Operational mining intelligence engines (`TelemetryAnomalyEngine`, `PredictiveMaintenanceEngine`, `ProductionForecastEngine`, `ShiftIntelligenceEngine`, `OperationsCopilotEngine`).
 - **`@repo/rate-limiter`**: Pluggable `RateLimiter` (`MemoryStore` / `RedisStore` x `FixedWindowStrategy` / `SlidingWindowStrategy` / `TokenBucketStrategy`).

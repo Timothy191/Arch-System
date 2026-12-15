@@ -18,6 +18,7 @@ import {
   refreshAction,
   refreshTag,
   revalidateTagInRouteHandler,
+  revalidateTagsInRouteHandler,
   scopedTag,
   tagDepartment,
   tagTenant,
@@ -61,6 +62,26 @@ describe('server-cache (Next.js 16 Frontend-as-Backend Cache API)', () => {
     await revalidateTagInRouteHandler('dept:drilling:kpi', 'minutes');
     expect(revalidateSpy).toHaveBeenCalledWith('dept:drilling:kpi', cacheProfiles.minutes);
     expect(cacheInvalidateTags).toHaveBeenCalledWith(['dept:drilling:kpi']);
+
+    await revalidateTagInRouteHandler('dept:drilling:kpi', { expire: 0 });
+    expect(revalidateSpy).toHaveBeenCalledWith('dept:drilling:kpi', { expire: 0 });
+
+    await revalidateTagsInRouteHandler(['table:sites', 'table:fleet'], { expire: 0 });
+    expect(revalidateSpy).toHaveBeenCalledWith('table:sites', { expire: 0 });
+    expect(revalidateSpy).toHaveBeenCalledWith('table:fleet', { expire: 0 });
+    expect(cacheInvalidateTags).toHaveBeenCalledWith(['table:sites', 'table:fleet']);
+  });
+
+  it('updateTag falls back to revalidateTag(..., { expire: 0 }) when called outside a Server Action', async () => {
+    const revalidateSpy = jest.spyOn(nextCache, 'revalidateTag');
+    const updateTagSpy = jest.spyOn(nextCache, 'updateTag').mockImplementation(() => {
+      throw new Error('updateTag can only be called from within a Server Action');
+    });
+
+    await updateTag('dept:control-room:loads');
+    expect(revalidateSpy).toHaveBeenCalledWith('dept:control-room:loads', { expire: 0 });
+    expect(cacheInvalidateTags).toHaveBeenCalledWith(['dept:control-room:loads']);
+    updateTagSpy.mockRestore();
   });
 
   it('refreshAction safely invokes next/cache refresh when available', () => {
