@@ -49,6 +49,9 @@ const dumperAssignmentPatchSchema = z.object({
   materialType: z.enum(['Waste', 'Coal', 'Plant', 'Other']),
   totalLoads: z.number().int().min(0).max(500),
   totalBcm: z.number().min(0).nullable(),
+  stopSmr: z.number().min(0).max(MAX_SMR_HOURS).nullable().optional(),
+  operatorId: z.string().uuid('Invalid operator ID').nullable().optional(),
+  operatorName: z.string().trim().max(120).nullable().optional(),
 });
 
 const saveExcavatorShiftTelemetrySchema = z
@@ -381,6 +384,97 @@ async function syncDumperAssignments(
   await deleteStaleDumperAssignments(serviceClient, activityId, deduped);
 }
 
+function collectDumperTelemetryRows(
+  assignments: readonly DumperAssignmentPatch[] | undefined
+): DumperAssignmentPatch[] {
+  if (!assignments || assignments.length === 0) return [];
+  const byDumper = new Map<string, DumperAssignmentPatch>();
+  for (const row of assignments) {
+    if (row.stopSmr != null || row.operatorId != null) {
+      byDumper.set(row.dumperMachineId, row);
+    }
+  }
+  return Array.from(byDumper.values());
+}
+
+function buildDumperOperationMutation(
+  serviceClient: ReturnType<typeof createServiceRoleClient>,
+  existingId: string | undefined,
+  row: DumperAssignmentPatch,
+  data: z.infer<typeof saveExcavatorShiftTelemetrySchema>
+) {
+  if (existingId) {
+    return serviceClient
+      .from('machine_operations')
+      .update({
+        end_smu: row.stopSmr ?? null,
+        operator_id: row.operatorId ?? null,
+        operator_name: row.operatorName ?? null,
+        site_id: data.siteId ?? undefined,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', existingId)
+      .eq('department_id', data.departmentId);
+  }
+  return serviceClient.from('machine_operations').insert({
+    department_id: data.departmentId,
+    machine_id: row.dumperMachineId,
+    shift_date: data.loadDate,
+    shift_type: data.shiftType,
+    start_time: SHIFT_START_TIME_BY_TYPE[data.shiftType],
+    end_smu: row.stopSmr ?? null,
+    operator_id: row.operatorId ?? null,
+    operator_name: row.operatorName ?? null,
+    site_id: data.siteId ?? null,
+    operational_status: 'ACTIVE',
+  });
+}
+
+async function syncDumperOperations(
+  serviceClient: ReturnType<typeof createServiceRoleClient>,
+  data: z.infer<typeof saveExcavatorShiftTelemetrySchema>
+): Promise<void> {
+  const rows = collectDumperTelemetryRows(data.dumperAssignments);
+  if (rows.length === 0) return;
+
+  const { data: existingOps, error: selectErr } = await serviceClient
+    .from('machine_operations')
+    .select('id, machine_id')
+    .eq('department_id', data.departmentId)
+    .in(
+      'machine_id',
+      rows.map((r) => r.dumperMachineId)
+    )
+    .eq('shift_date', data.loadDate)
+    .eq('shift_type', data.shiftType);
+  if (selectErr) throw selectErr;
+
+  const existingByMachine = new Map((existingOps ?? []).map((op) => [op.machine_id, op.id]));
+  const results = await Promise.all(
+    rows.map((row) =>
+      buildDumperOperationMutation(
+        serviceClient,
+        existingByMachine.get(row.dumperMachineId),
+        row,
+        data
+      )
+    )
+  );
+  const firstError = results.find((res) => res.error)?.error;
+  if (firstError) throw firstError;
+}
+
+async function syncDumperShiftData(
+  serviceClient: ReturnType<typeof createServiceRoleClient>,
+  activityId: string | null,
+  data: z.infer<typeof saveExcavatorShiftTelemetrySchema>
+): Promise<void> {
+  await Promise.all([
+    syncDumperAssignments(serviceClient, activityId, data.dumperAssignments),
+    syncDumperOperations(serviceClient, data),
+  ]);
+}
+
 function resolveActivityId(existingActivityId: string | null, actData: unknown): string | null {
   if (existingActivityId) return existingActivityId;
   if (actData && typeof actData === 'object' && 'id' in actData) {
@@ -430,7 +524,7 @@ export async function saveExcavatorShiftTelemetry(
   if (opRes.error) throw opRes.error;
 
   const resolvedActivityId = resolveActivityId(existingActivityId, actRes.data);
-  await syncDumperAssignments(serviceClient, resolvedActivityId, data.dumperAssignments);
+  await syncDumperShiftData(serviceClient, resolvedActivityId, data);
 
   logger.info({
     event: 'excavator_shift_telemetry_saved',

@@ -12,6 +12,7 @@
 
 import { Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { useState } from 'react';
+import type { ExcavatorOperatorOption } from './ExcavatorShiftTelemetryControls';
 import {
   LOAD_TABLE_CAPTION_CLASS,
   LOAD_TABLE_CELL_CLASS,
@@ -19,6 +20,8 @@ import {
   LOAD_TABLE_FOOT_CELL_CLASS,
   LOAD_TABLE_HEAD_CELL_CLASS,
   LOAD_TABLE_NUM_CELL_CLASS,
+  LOAD_TABLE_OPERATOR_SELECT_CLASS,
+  LOAD_TABLE_SMR_INPUT_CLASS,
   LOAD_TABLE_WRAPPER_CLASS,
 } from './excavator-activity-styles';
 import type { ExcavatorLoadTable } from './excavator-shift-helpers';
@@ -33,6 +36,14 @@ interface ExcavatorLoadsTableProps {
   readonly table: ExcavatorLoadTable;
   readonly availableDumpers?: readonly AvailableDumperOption[];
   readonly previousCircuitTrucks?: readonly AvailableDumperOption[];
+  readonly operators?: readonly ExcavatorOperatorOption[];
+  readonly dumperTelemetry?: Readonly<
+    Record<string, { readonly stopSmrInput: string; readonly operatorId: string }>
+  >;
+  readonly onUpdateDumperTelemetry?: (
+    machineId: string,
+    patch: { readonly stopSmrInput?: string; readonly operatorId?: string }
+  ) => void;
   readonly onClonePreviousCircuit?: () => void;
   readonly onAssignMachine?: (machineId: string) => void;
   readonly onUpdateTruckLoads?: (machineId: string, nextLoads: number) => void;
@@ -57,6 +68,9 @@ export function ExcavatorLoadsTable({
   table,
   availableDumpers = [],
   previousCircuitTrucks = [],
+  operators = [],
+  dumperTelemetry = {},
+  onUpdateDumperTelemetry,
   onClonePreviousCircuit,
   onAssignMachine,
   onUpdateTruckLoads,
@@ -88,17 +102,26 @@ export function ExcavatorLoadsTable({
               Machine ID
             </th>
             <th scope="col" className={`${LOAD_TABLE_HEAD_CELL_CLASS} text-right`}>
+              Stop SMR
+            </th>
+            <th scope="col" className={LOAD_TABLE_HEAD_CELL_CLASS}>
+              Operator
+            </th>
+            <th scope="col" className={`${LOAD_TABLE_HEAD_CELL_CLASS} text-right`}>
               Loads
             </th>
             <th scope="col" className={`${LOAD_TABLE_HEAD_CELL_CLASS} text-right`}>
-              Total Material
+              Bin Factor
+            </th>
+            <th scope="col" className={`${LOAD_TABLE_HEAD_CELL_CLASS} text-right`}>
+              Total Material Moved
             </th>
           </tr>
         </thead>
         <tbody>
           {table.rows.length === 0 ? (
             <tr>
-              <td colSpan={3} className={`${LOAD_TABLE_CELL_CLASS} py-2.5 text-center`}>
+              <td colSpan={6} className={`${LOAD_TABLE_CELL_CLASS} py-2.5 text-center`}>
                 <div className="flex flex-col items-center gap-1.5">
                   <div className="flex flex-wrap items-center justify-center gap-1.5">
                     {previousCircuitTrucks.length > 0 && onClonePreviousCircuit && (
@@ -140,79 +163,130 @@ export function ExcavatorLoadsTable({
               </td>
             </tr>
           ) : (
-            table.rows.map((row) => (
-              <tr key={row.machineId}>
-                <th scope="row" className={`${LOAD_TABLE_CELL_CLASS} font-semibold`}>
-                  <div className="flex items-center gap-1.5">
-                    <span>{row.machineName}</span>
-                    {onRemoveTruck && (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveTruck(row.machineId)}
-                        aria-label={`Remove ${row.machineName} from ${excavatorName}`}
-                        title={`Remove ${row.machineName}`}
-                        className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-red-50 hover:text-red-700"
-                      >
-                        <X className="h-2.5 w-2.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </th>
-                <td className={`${LOAD_TABLE_CELL_CLASS} ${LOAD_TABLE_NUM_CELL_CLASS}`}>
-                  {isInteractive && onUpdateTruckLoads ? (
-                    <div className="inline-flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateTruckLoads(row.machineId, Math.max(0, row.loads - 1))
-                        }
-                        aria-label={`Decrease loads for ${row.machineName} on ${excavatorName}`}
-                        className={STEPPER_BTN_CLASS}
-                      >
-                        <Minus className="h-2.5 w-2.5" aria-hidden="true" />
-                      </button>
+            table.rows.map((row) => {
+              const telemetry = dumperTelemetry[row.machineId] ?? {
+                stopSmrInput: '',
+                operatorId: '',
+              };
+              const operatorName =
+                operators.find((op) => op.id === telemetry.operatorId)?.full_name ?? '—';
+
+              return (
+                <tr key={row.machineId}>
+                  <th scope="row" className={`${LOAD_TABLE_CELL_CLASS} font-semibold`}>
+                    <div className="flex items-center gap-1.5">
+                      <span>{row.machineName}</span>
+                      {onRemoveTruck && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveTruck(row.machineId)}
+                          aria-label={`Remove ${row.machineName} from ${excavatorName}`}
+                          title={`Remove ${row.machineName}`}
+                          className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-red-50 hover:text-red-700"
+                        >
+                          <X className="h-2.5 w-2.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </th>
+                  <td className={`${LOAD_TABLE_CELL_CLASS} ${LOAD_TABLE_NUM_CELL_CLASS}`}>
+                    {isInteractive && onUpdateDumperTelemetry ? (
                       <input
                         type="number"
                         min={0}
-                        max={500}
-                        value={row.loads}
-                        onChange={(e) => {
-                          const parsed = Number(e.target.value);
-                          onUpdateTruckLoads(
-                            row.machineId,
-                            Number.isFinite(parsed) && parsed >= 0
-                              ? Math.min(500, Math.round(parsed))
-                              : 0
-                          );
-                        }}
-                        aria-label={`Loads for ${row.machineName} on ${excavatorName}`}
-                        className="h-5 w-11 rounded border border-accent-gold/50 bg-white px-1 text-center font-mono font-semibold text-[11px] text-[var(--text-heading)] focus:border-accent-gold focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateTruckLoads(row.machineId, Math.min(500, row.loads + 1))
+                        step="0.1"
+                        placeholder="SMR"
+                        value={telemetry.stopSmrInput}
+                        onChange={(e) =>
+                          onUpdateDumperTelemetry(row.machineId, { stopSmrInput: e.target.value })
                         }
-                        aria-label={`Increase loads for ${row.machineName} on ${excavatorName}`}
-                        className={STEPPER_BTN_CLASS}
+                        aria-label={`Stop SMR for ${row.machineName} on ${excavatorName}`}
+                        className={LOAD_TABLE_SMR_INPUT_CLASS}
+                      />
+                    ) : (
+                      telemetry.stopSmrInput || '—'
+                    )}
+                  </td>
+                  <td className={LOAD_TABLE_CELL_CLASS}>
+                    {isInteractive && onUpdateDumperTelemetry ? (
+                      <select
+                        value={telemetry.operatorId}
+                        onChange={(e) =>
+                          onUpdateDumperTelemetry(row.machineId, { operatorId: e.target.value })
+                        }
+                        aria-label={`Operator for ${row.machineName} on ${excavatorName}`}
+                        className={LOAD_TABLE_OPERATOR_SELECT_CLASS}
                       >
-                        <Plus className="h-2.5 w-2.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  ) : (
-                    row.loads
-                  )}
-                </td>
-                <td className={`${LOAD_TABLE_CELL_CLASS} ${LOAD_TABLE_NUM_CELL_CLASS}`}>
-                  {formatMaterial(row.totalMaterial)}
-                </td>
-              </tr>
-            ))
+                        <option value="">—</option>
+                        {operators.map((op) => (
+                          <option key={op.id} value={op.id}>
+                            {op.full_name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      operatorName
+                    )}
+                  </td>
+                  <td className={`${LOAD_TABLE_CELL_CLASS} ${LOAD_TABLE_NUM_CELL_CLASS}`}>
+                    {isInteractive && onUpdateTruckLoads ? (
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateTruckLoads(row.machineId, Math.max(0, row.loads - 1))
+                          }
+                          aria-label={`Decrease loads for ${row.machineName} on ${excavatorName}`}
+                          className={STEPPER_BTN_CLASS}
+                        >
+                          <Minus className="h-2.5 w-2.5" aria-hidden="true" />
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={500}
+                          value={row.loads}
+                          onChange={(e) => {
+                            const parsed = Number(e.target.value);
+                            onUpdateTruckLoads(
+                              row.machineId,
+                              Number.isFinite(parsed) && parsed >= 0
+                                ? Math.min(500, Math.round(parsed))
+                                : 0
+                            );
+                          }}
+                          aria-label={`Loads for ${row.machineName} on ${excavatorName}`}
+                          className="h-5 w-11 rounded border border-accent-gold/50 bg-white px-1 text-center font-mono font-semibold text-[11px] text-[var(--text-heading)] focus:border-accent-gold focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateTruckLoads(row.machineId, Math.min(500, row.loads + 1))
+                          }
+                          aria-label={`Increase loads for ${row.machineName} on ${excavatorName}`}
+                          className={STEPPER_BTN_CLASS}
+                        >
+                          <Plus className="h-2.5 w-2.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : (
+                      row.loads
+                    )}
+                  </td>
+                  <td className={`${LOAD_TABLE_CELL_CLASS} ${LOAD_TABLE_NUM_CELL_CLASS}`}>
+                    {row.binFactor !== null ? NUMBER_FORMAT.format(row.binFactor) : '—'}
+                  </td>
+                  <td className={`${LOAD_TABLE_CELL_CLASS} ${LOAD_TABLE_NUM_CELL_CLASS}`}>
+                    {formatMaterial(row.totalMaterial)}
+                  </td>
+                </tr>
+              );
+            })
           )}
         </tbody>
         <tfoot>
           <tr data-testid={`excavator-loads-total-${excavatorName}`}>
-            <th scope="row" className={LOAD_TABLE_FOOT_CELL_CLASS}>
+            <th scope="row" colSpan={3} className={LOAD_TABLE_FOOT_CELL_CLASS}>
               <div className="flex items-center gap-2">
                 <span>Total</span>
                 {table.rows.length > 0 && onAssignMachine && unassignedDumpers.length > 0 && (
@@ -231,6 +305,7 @@ export function ExcavatorLoadsTable({
             <td className={`${LOAD_TABLE_FOOT_CELL_CLASS} ${LOAD_TABLE_NUM_CELL_CLASS}`}>
               {table.totalLoads}
             </td>
+            <td className={`${LOAD_TABLE_FOOT_CELL_CLASS} ${LOAD_TABLE_NUM_CELL_CLASS}`}>—</td>
             <td className={`${LOAD_TABLE_FOOT_CELL_CLASS} ${LOAD_TABLE_NUM_CELL_CLASS}`}>
               {formatMaterial(table.totalMaterial)}
             </td>

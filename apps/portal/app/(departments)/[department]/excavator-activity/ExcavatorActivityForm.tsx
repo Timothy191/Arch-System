@@ -78,6 +78,7 @@ import {
 import {
   buildExcavatorShiftTelemetryKey,
   buildInitialShiftTelemetryMap,
+  type DumperShiftTelemetryDefault,
   type ExcavatorShiftSmrDefaults,
   isPlantSite,
   sortExcavatorsForLog,
@@ -163,6 +164,7 @@ interface ExcavatorActivityFormProps {
   todayActivities?: ExcavatorActivityConfig[];
   todayAssignments?: SavedDumperAssignment[];
   initialShiftTelemetry?: Record<string, ExcavatorShiftSmrDefaults>;
+  initialDumperShiftTelemetry?: Record<string, DumperShiftTelemetryDefault>;
   shiftTemplates?: Record<string, ExcavatorShiftTemplate>;
   /** Logged delay hours per `${excavatorId}|${shift}` (machine_operations_with_delays). */
   shiftDelayHours?: Record<string, number>;
@@ -180,6 +182,8 @@ interface ExcavatorActivityFormProps {
 
 /** Stable empty default: a fresh `{}` identity per render re-fires the hydration effect forever. */
 const EMPTY_SHIFT_TELEMETRY: Record<string, ExcavatorShiftSmrDefaults> = {};
+const EMPTY_DUMPER_SHIFT_TELEMETRY: Record<string, DumperShiftTelemetryDefault> = {};
+const EMPTY_SHIFT_TEMPLATES: Record<string, ExcavatorShiftTemplate> = {};
 
 const GOLDEN_SEPARATOR_CLASS =
   'h-px w-full bg-gradient-to-r from-accent-gold/80 via-accent-gold/25 to-transparent';
@@ -265,7 +269,8 @@ export function ExcavatorActivityForm({
   todayActivities = [],
   todayAssignments = [],
   initialShiftTelemetry = EMPTY_SHIFT_TELEMETRY,
-  shiftTemplates = {},
+  initialDumperShiftTelemetry = EMPTY_DUMPER_SHIFT_TELEMETRY,
+  shiftTemplates = EMPTY_SHIFT_TEMPLATES,
   shiftDelayHours = {},
   mineralRegistry,
   today,
@@ -385,12 +390,11 @@ export function ExcavatorActivityForm({
   const [excavatorSites, setExcavatorSites] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       excavators.map((e) => {
-        const act = resolveActivityForExcavator(
-          e.id,
-          todayActivities,
-          initialShift ?? getCurrentShift()
-        );
-        return [e.id, act?.site_id ?? e.site_id ?? ''];
+        const shift = initialShift ?? getCurrentShift();
+        const act = resolveActivityForExcavator(e.id, todayActivities, shift);
+        const tpl = shiftTemplates[buildExcavatorShiftTelemetryKey(e.id, shift)];
+        const carriedSite = !act && tpl?.hasPreviousTemplate ? tpl.siteId : null;
+        return [e.id, act?.site_id ?? carriedSite ?? e.site_id ?? ''];
       })
     )
   );
@@ -398,15 +402,17 @@ export function ExcavatorActivityForm({
   const [excavatorBlocks, setExcavatorBlocks] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       excavators.map((e) => {
-        const act = resolveActivityForExcavator(
-          e.id,
-          todayActivities,
-          initialShift ?? getCurrentShift()
-        );
+        const shift = initialShift ?? getCurrentShift();
+        const act = resolveActivityForExcavator(e.id, todayActivities, shift);
         if (act?.block_mined_id) {
           return [e.id, act.block_mined_id];
         }
-        const siteId = act?.site_id ?? e.site_id ?? '';
+        const tpl = shiftTemplates[buildExcavatorShiftTelemetryKey(e.id, shift)];
+        if (!act && tpl?.hasPreviousTemplate && tpl.blockId) {
+          return [e.id, tpl.blockId];
+        }
+        const siteId =
+          act?.site_id ?? (tpl?.hasPreviousTemplate ? tpl.siteId : null) ?? e.site_id ?? '';
         const siteSpecificBlocks = siteId
           ? localMineBlocks.filter((mb) => mb.site_id === siteId)
           : [];
@@ -426,6 +432,10 @@ export function ExcavatorActivityForm({
           todayDumperLoads.find(
             (l) => l.excavator_id === e.id && l.shift_type === currentShift && !l.is_locked
           ) ?? todayDumperLoads.find((l) => l.excavator_id === e.id && !l.is_locked);
+        const tpl = shiftTemplates[buildExcavatorShiftTelemetryKey(e.id, currentShift)];
+        if (!act && !load && tpl?.hasPreviousTemplate) {
+          return [e.id, tpl.category];
+        }
         const mat = act?.material_type || load?.material_type;
         return [e.id, parseExcavatorMaterial(mat, mineralRegistry).category];
       })
@@ -437,11 +447,12 @@ export function ExcavatorActivityForm({
   >(() =>
     Object.fromEntries(
       excavators.map((e) => {
-        const act = resolveActivityForExcavator(
-          e.id,
-          todayActivities,
-          initialShift ?? getCurrentShift()
-        );
+        const shift = initialShift ?? getCurrentShift();
+        const act = resolveActivityForExcavator(e.id, todayActivities, shift);
+        const tpl = shiftTemplates[buildExcavatorShiftTelemetryKey(e.id, shift)];
+        if (!act && tpl?.hasPreviousTemplate) {
+          return [e.id, tpl.subCategory];
+        }
         return [e.id, parseExcavatorMaterial(act?.material_type, mineralRegistry).subCategory];
       })
     )
@@ -457,7 +468,9 @@ export function ExcavatorActivityForm({
             return [e.id, prev[e.id]!];
           }
           const act = resolveActivityForExcavator(e.id, activitiesState, selectedShift);
-          return [e.id, act?.site_id ?? e.site_id ?? ''];
+          const tpl = shiftTemplates[buildExcavatorShiftTelemetryKey(e.id, selectedShift)];
+          const carriedSite = !act && tpl?.hasPreviousTemplate ? tpl.siteId : null;
+          return [e.id, act?.site_id ?? carriedSite ?? e.site_id ?? ''];
         })
       )
     );
@@ -471,7 +484,12 @@ export function ExcavatorActivityForm({
           if (act?.block_mined_id) {
             return [e.id, act.block_mined_id];
           }
-          const siteId = act?.site_id ?? e.site_id ?? '';
+          const tpl = shiftTemplates[buildExcavatorShiftTelemetryKey(e.id, selectedShift)];
+          if (!act && tpl?.hasPreviousTemplate && tpl.blockId) {
+            return [e.id, tpl.blockId];
+          }
+          const siteId =
+            act?.site_id ?? (tpl?.hasPreviousTemplate ? tpl.siteId : null) ?? e.site_id ?? '';
           const siteSpecificBlocks = siteId
             ? localMineBlocks.filter((mb) => mb.site_id === siteId)
             : [];
@@ -490,6 +508,10 @@ export function ExcavatorActivityForm({
             currentLoads.find(
               (l) => l.excavator_id === e.id && l.shift_type === selectedShift && !l.is_locked
             ) ?? currentLoads.find((l) => l.excavator_id === e.id && !l.is_locked);
+          const tpl = shiftTemplates[buildExcavatorShiftTelemetryKey(e.id, selectedShift)];
+          if (!act && !load && tpl?.hasPreviousTemplate) {
+            return [e.id, tpl.category];
+          }
           const mat = act?.material_type || load?.material_type;
           return [e.id, parseExcavatorMaterial(mat, mineralRegistry).category];
         })
@@ -502,6 +524,10 @@ export function ExcavatorActivityForm({
             return [e.id, prev[e.id]!];
           }
           const act = resolveActivityForExcavator(e.id, activitiesState, selectedShift);
+          const tpl = shiftTemplates[buildExcavatorShiftTelemetryKey(e.id, selectedShift)];
+          if (!act && tpl?.hasPreviousTemplate) {
+            return [e.id, tpl.subCategory];
+          }
           return [e.id, parseExcavatorMaterial(act?.material_type, mineralRegistry).subCategory];
         })
       )
@@ -513,6 +539,7 @@ export function ExcavatorActivityForm({
     localMineBlocks,
     mineralRegistry,
     resolveActivityForExcavator,
+    shiftTemplates,
   ]);
 
   useSupabaseRealtime<HourlyLoadSegmentSummary & { id?: string; load_date?: string }>({
@@ -652,6 +679,42 @@ export function ExcavatorActivityForm({
   const [isBatchHydrating, setIsBatchHydrating] = useState(false);
   const dirtySubLedgersRef = useRef<Set<string>>(new Set());
 
+  const [dumperTelemetryDrafts, setDumperTelemetryDrafts] = useState<
+    Record<string, { readonly stopSmrInput: string; readonly operatorId: string }>
+  >(() => {
+    const seeded: Record<string, { readonly stopSmrInput: string; readonly operatorId: string }> =
+      {};
+    for (const d of dumpers) {
+      for (const sh of ['day', 'night'] as const) {
+        const key = buildExcavatorShiftTelemetryKey(d.id, sh);
+        const def = initialDumperShiftTelemetry[key];
+        seeded[key] = {
+          stopSmrInput: def?.stopSmr != null ? String(def.stopSmr) : '',
+          operatorId: def?.operatorId ?? '',
+        };
+      }
+    }
+    return seeded;
+  });
+
+  const handleUpdateDumperTelemetry = useCallback(
+    (dumperId: string, patch: { readonly stopSmrInput?: string; readonly operatorId?: string }) => {
+      const key = buildExcavatorShiftTelemetryKey(dumperId, selectedShift);
+      setDumperTelemetryDrafts((prev) => {
+        const current = prev[key] ?? { stopSmrInput: '', operatorId: '' };
+        return {
+          ...prev,
+          [key]: {
+            stopSmrInput:
+              patch.stopSmrInput !== undefined ? patch.stopSmrInput : current.stopSmrInput,
+            operatorId: patch.operatorId !== undefined ? patch.operatorId : current.operatorId,
+          },
+        };
+      });
+    },
+    [selectedShift]
+  );
+
   const [subLedgers, setSubLedgers] = useState<Record<string, ExcavatorCategorySubLedger>>(() => {
     const seeded: Record<string, ExcavatorCategorySubLedger> = {};
     for (const exc of excavators) {
@@ -667,6 +730,8 @@ export function ExcavatorActivityForm({
           loads: todayDumperLoads,
           assignments: todayAssignments,
           mineralRegistry,
+          previousShiftTemplate: shiftTemplates[key] ?? null,
+          hasCurrentShiftActivity: Boolean(exactAct),
         });
       }
     }
@@ -692,13 +757,15 @@ export function ExcavatorActivityForm({
               loads: loadsState,
               assignments: todayAssignments,
               mineralRegistry,
+              previousShiftTemplate: shiftTemplates[key] ?? null,
+              hasCurrentShiftActivity: Boolean(exactAct),
             });
           }
         }
       }
       return next;
     });
-  }, [excavators, loadsState, activitiesState, todayAssignments, mineralRegistry]);
+  }, [excavators, loadsState, activitiesState, todayAssignments, mineralRegistry, shiftTemplates]);
 
   const confirmCarriedOver = useCallback(
     (excavatorId: string) => {
@@ -941,11 +1008,27 @@ export function ExcavatorActivityForm({
       ).flatMap(([matType, entries]) =>
         entries.map((entry) => {
           const binFactor = dumperById.get(entry.machineId)?.bin_factor ?? null;
+          const dumperKey = buildExcavatorShiftTelemetryKey(entry.machineId, selectedShift);
+          const dumperDraft = dumperTelemetryDrafts[dumperKey];
+          const parsedDumperStopSmr =
+            dumperDraft?.stopSmrInput.trim() !== '' && dumperDraft?.stopSmrInput != null
+              ? Number(dumperDraft.stopSmrInput)
+              : null;
+          const dumperOperatorId = dumperDraft?.operatorId || null;
+          const dumperOperatorName = dumperOperatorId
+            ? (operators.find((o) => o.id === dumperOperatorId)?.full_name ?? null)
+            : null;
           return {
             dumperMachineId: entry.machineId,
             materialType: matType,
             totalLoads: entry.loads,
             totalBcm: binFactor !== null ? Math.round(entry.loads * binFactor * 100) / 100 : null,
+            stopSmr:
+              parsedDumperStopSmr !== null && Number.isFinite(parsedDumperStopSmr)
+                ? parsedDumperStopSmr
+                : null,
+            operatorId: dumperOperatorId,
+            operatorName: dumperOperatorName,
           };
         })
       );
@@ -1925,48 +2008,6 @@ export function ExcavatorActivityForm({
                         </div>
                       </div>
 
-                      {!isRegularMachine && (
-                        <ExcavatorLoadsTable
-                          excavatorName={excavator.name}
-                          table={loadTable}
-                          availableDumpers={dumpers}
-                          previousCircuitTrucks={previousCircuitTrucks}
-                          onClonePreviousCircuit={
-                            cardWritable
-                              ? () => handleClonePreviousCircuit(excavator.id, currentMaterial)
-                              : undefined
-                          }
-                          onAssignMachine={
-                            cardWritable
-                              ? (machineId) =>
-                                  handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
-                                    entries.some((e) => e.machineId === machineId)
-                                      ? entries
-                                      : [...entries, { machineId, loads: 0 }]
-                                  )
-                              : undefined
-                          }
-                          onUpdateTruckLoads={
-                            cardWritable
-                              ? (machineId, nextLoads) =>
-                                  handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
-                                    entries.map((e) =>
-                                      e.machineId === machineId ? { ...e, loads: nextLoads } : e
-                                    )
-                                  )
-                              : undefined
-                          }
-                          onRemoveTruck={
-                            cardWritable
-                              ? (machineId) =>
-                                  handleUpdateSubLedger(excavator.id, currentMaterial, (entries) =>
-                                    entries.filter((e) => e.machineId !== machineId)
-                                  )
-                              : undefined
-                          }
-                        />
-                      )}
-
                       {/* Step 1: Site, Block Mined / Area (+ Quick Add) & Material Sub-Category */}
                       <ExcavatorCollapsibleSection
                         id={`section-location-material-${excavator.name}`}
@@ -2116,6 +2157,107 @@ export function ExcavatorActivityForm({
                           )}
                         </div>
                       </ExcavatorCollapsibleSection>
+
+                      {!isRegularMachine && (
+                        <ExcavatorCollapsibleSection
+                          id={`section-loads-${excavator.name}`}
+                          title="Machines & Loads"
+                          summary={
+                            loadTable.rows.length > 0
+                              ? `${loadTable.rows.map((r) => r.machineName).join(', ')} · ${loadTable.totalLoads} loads · ${loadTable.totalMaterial} BCM`
+                              : 'No machines assigned'
+                          }
+                          badge={
+                            <span className="rounded-full border border-accent-gold/50 bg-white px-2 py-0.5 font-semibold text-[10px] text-[var(--text-heading)]">
+                              {loadTable.rows.length} trucks · {loadTable.totalLoads} loads
+                            </span>
+                          }
+                          defaultOpen={false}
+                          staggerIndex={1}
+                          testId={`collapsible-loads-${excavator.name}`}
+                        >
+                          <ExcavatorLoadsTable
+                            excavatorName={excavator.name}
+                            table={loadTable}
+                            availableDumpers={dumpers}
+                            previousCircuitTrucks={previousCircuitTrucks}
+                            operators={operators}
+                            dumperTelemetry={Object.fromEntries(
+                              loadTable.rows.map((r) => {
+                                const dKey = buildExcavatorShiftTelemetryKey(
+                                  r.machineId,
+                                  selectedShift
+                                );
+                                return [
+                                  r.machineId,
+                                  dumperTelemetryDrafts[dKey] ?? {
+                                    stopSmrInput: '',
+                                    operatorId: '',
+                                  },
+                                ];
+                              })
+                            )}
+                            onUpdateDumperTelemetry={
+                              cardWritable
+                                ? (machineId, patch) => {
+                                    handleUpdateDumperTelemetry(machineId, patch);
+                                    setShiftDrafts((prev) => {
+                                      const current =
+                                        prev[shiftKey] ??
+                                        buildDraftFromTelemetry(excavator.id, selectedShift);
+                                      if (current.isDirty) return prev;
+                                      return {
+                                        ...prev,
+                                        [shiftKey]: { ...current, isDirty: true },
+                                      };
+                                    });
+                                  }
+                                : undefined
+                            }
+                            onClonePreviousCircuit={
+                              cardWritable
+                                ? () => handleClonePreviousCircuit(excavator.id, currentMaterial)
+                                : undefined
+                            }
+                            onAssignMachine={
+                              cardWritable
+                                ? (machineId) =>
+                                    handleUpdateSubLedger(
+                                      excavator.id,
+                                      currentMaterial,
+                                      (entries) =>
+                                        entries.some((e) => e.machineId === machineId)
+                                          ? entries
+                                          : [...entries, { machineId, loads: 0 }]
+                                    )
+                                : undefined
+                            }
+                            onUpdateTruckLoads={
+                              cardWritable
+                                ? (machineId, nextLoads) =>
+                                    handleUpdateSubLedger(
+                                      excavator.id,
+                                      currentMaterial,
+                                      (entries) =>
+                                        entries.map((e) =>
+                                          e.machineId === machineId ? { ...e, loads: nextLoads } : e
+                                        )
+                                    )
+                                : undefined
+                            }
+                            onRemoveTruck={
+                              cardWritable
+                                ? (machineId) =>
+                                    handleUpdateSubLedger(
+                                      excavator.id,
+                                      currentMaterial,
+                                      (entries) => entries.filter((e) => e.machineId !== machineId)
+                                    )
+                                : undefined
+                            }
+                          />
+                        </ExcavatorCollapsibleSection>
+                      )}
 
                       {/* Steps 2 & 3: Operator, Start/Stop SMR & Shift Comment */}
                       <ExcavatorShiftTelemetryControls

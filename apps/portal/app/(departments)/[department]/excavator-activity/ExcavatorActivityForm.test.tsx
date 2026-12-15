@@ -173,10 +173,14 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     expect(screen.getByText('EX-10')).toBeInTheDocument();
     expect(screen.getByTestId('excavator-machine-id-separator-EX-10')).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: /Machines & Loads/i }));
     const tableContainer = screen.getByTestId('excavator-loads-table-EX-10');
     expect(within(tableContainer).getByText('Machine ID')).toBeInTheDocument();
+    expect(within(tableContainer).getByText('Stop SMR')).toBeInTheDocument();
+    expect(within(tableContainer).getByText('Operator')).toBeInTheDocument();
     expect(within(tableContainer).getByText('Loads')).toBeInTheDocument();
-    expect(within(tableContainer).getByText('Total Material')).toBeInTheDocument();
+    expect(within(tableContainer).getByText('Bin Factor')).toBeInTheDocument();
+    expect(within(tableContainer).getByText('Total Material Moved')).toBeInTheDocument();
     expect(within(tableContainer).getByText('DT-01')).toBeInTheDocument();
     const totalRow = screen.getByTestId('excavator-loads-total-EX-10');
     expect(totalRow).toHaveTextContent('Total');
@@ -187,6 +191,7 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
   it('renders empty state action pills in the loads table when no machines are assigned', () => {
     render(<ExcavatorActivityForm {...mockProps} todayDumperLoads={[]} />);
 
+    fireEvent.click(screen.getByRole('button', { name: /Machines & Loads/i }));
     const tableContainer = screen.getByTestId('excavator-loads-table-EX-10');
     expect(within(tableContainer).getByTestId('assign-machine-btn-EX-10')).toBeInTheDocument();
     const totalRow = screen.getByTestId('excavator-loads-total-EX-10');
@@ -692,6 +697,7 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
     fireEvent.click(screen.getByTestId('reset-prev-shift-EX-10'));
     expect(screen.getByTestId('carried-over-badge-EX-10')).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: /Machines & Loads/i }));
     const incBtn = screen.getByLabelText('Increase loads for DT-01 on EX-10');
     fireEvent.click(incBtn);
     fireEvent.click(incBtn);
@@ -716,6 +722,75 @@ describe('ExcavatorActivityForm & ExcavatorActivityTelemetryOverview', () => {
           excavatorId: 'ex-10',
           mode: 'draft',
           stopSmr: null,
+        })
+      );
+    });
+  });
+
+  it('places 1. Location & Material above Machines & Loads, auto-carries over previous shift trucks, and persists dumper Stop SMR & Operator', async () => {
+    const shiftTemplates = {
+      'ex-10|day': {
+        excavatorId: 'ex-10',
+        shiftType: 'day' as const,
+        hasPreviousTemplate: true,
+        siteId: 'site-1',
+        blockId: 'block-1',
+        category: 'Waste' as const,
+        subCategory: '',
+        assignedTruckIds: ['dt-01'],
+        startSmr: 1200,
+        startSmrSource: 'previous_shift' as const,
+        previousShiftHandoverNote: null,
+        suggestedOperatorId: 'op-1',
+        recentOperatorIds: ['op-1'],
+      },
+    };
+
+    render(
+      <ExcavatorActivityForm
+        {...mockProps}
+        operators={[
+          { id: 'op-1', full_name: 'Operator One', employee_code: 'OP-1', role: 'operator' },
+        ]}
+        todayDumperLoads={[]}
+        todayActivities={[]}
+        shiftTemplates={shiftTemplates}
+      />
+    );
+
+    const locSection = screen.getByTestId('collapsible-location-material-EX-10');
+    const loadsSection = screen.getByTestId('collapsible-loads-EX-10');
+    expect(
+      Boolean(locSection.compareDocumentPosition(loadsSection) & Node.DOCUMENT_POSITION_FOLLOWING)
+    ).toBe(true);
+
+    const loadsTrigger = screen.getByRole('button', { name: /Machines & Loads/i });
+    expect(loadsTrigger).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(loadsTrigger);
+    expect(loadsTrigger).toHaveAttribute('aria-expanded', 'true');
+
+    // Auto-carried over DT-01 from previous shift without clicking Clone Prev Circuit
+    const tableContainer = screen.getByTestId('excavator-loads-table-EX-10');
+    expect(within(tableContainer).getByText('DT-01')).toBeInTheDocument();
+
+    const stopSmrInput = screen.getByLabelText('Stop SMR for DT-01 on EX-10');
+    fireEvent.change(stopSmrInput, { target: { value: '1212.5' } });
+    const operatorSelect = screen.getByLabelText('Operator for DT-01 on EX-10');
+    fireEvent.change(operatorSelect, { target: { value: 'op-1' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /3\. Shift Comment/i }));
+    fireEvent.click(screen.getByLabelText('Save draft for EX-10'));
+    await waitFor(() => {
+      expect(saveExcavatorShiftTelemetry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          excavatorId: 'ex-10',
+          dumperAssignments: expect.arrayContaining([
+            expect.objectContaining({
+              dumperMachineId: 'dt-01',
+              stopSmr: 1212.5,
+              operatorId: 'op-1',
+            }),
+          ]),
         })
       );
     });
