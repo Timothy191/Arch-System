@@ -425,4 +425,44 @@ describe('EngineeringOverviewTable (Feedback Items 1–14)', () => {
 
     expect(screen.getByTitle('External / Non-Site (e.g. DMRE)')).toBeInTheDocument();
   });
+
+  it('paginates large fleets (default 15 rows/page) and supports Next/Previous and page size changes', () => {
+    const manyRows = Array.from({ length: 30 }, (_, idx) => ({
+      ...sampleRow,
+      machineId: `m-${idx + 1}`,
+      machineName: `EX-${idx + 1}`,
+    }));
+
+    render(
+      <EngineeringOverviewTable
+        departmentId="dept-cr"
+        shiftDate="2026-10-26"
+        initialShiftType="day"
+        initialRows={manyRows}
+        operators={[]}
+      />
+    );
+
+    expect(screen.getByTestId('overview-pagination-bar')).toHaveTextContent(
+      'Showing 1–15 of 30 machines'
+    );
+    expect(screen.getByTestId('overview-row-m-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('overview-row-m-16')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('overview-page-next'));
+    expect(screen.getByTestId('overview-pagination-bar')).toHaveTextContent(
+      'Showing 16–30 of 30 machines'
+    );
+    expect(screen.getByTestId('overview-row-m-16')).toBeInTheDocument();
+    expect(screen.queryByTestId('overview-row-m-1')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('overview-page-size-select'), {
+      target: { value: '25' },
+    });
+    expect(screen.getByTestId('overview-pagination-bar')).toHaveTextContent(
+      'Showing 1–25 of 30 machines'
+    );
+    expect(screen.getByTestId('overview-row-m-1')).toBeInTheDocument();
+    expect(screen.getByTestId('overview-row-m-25')).toBeInTheDocument();
+  });
 });
