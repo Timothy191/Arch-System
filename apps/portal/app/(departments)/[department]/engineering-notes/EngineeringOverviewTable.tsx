@@ -150,17 +150,9 @@ const HIGH_AVAILABILITY_THRESHOLD = 80;
 const MED_AVAILABILITY_THRESHOLD = 60;
 const HIGH_UTILIZATION_THRESHOLD = 75;
 const MED_UTILIZATION_THRESHOLD = 50;
-const _AVAILABILITY_TARGET_PERCENT = 85;
-const _UTILIZATION_TARGET_PERCENT = 75;
 const PERCENT_SCALE_MAX = 100;
-
-const _REPORTING_CARD_CLASS =
-  'gold-steel-border gold-steel-border-slim flex flex-col justify-between gap-3 border border-[var(--border-default)] bg-white/95 p-4 shadow-xs';
-const _REPORTING_LABEL_CLASS =
-  'font-bold text-[11px] text-[var(--text-secondary)] uppercase tracking-wider';
-const _REPORTING_PILL_BASE =
-  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono font-semibold text-[10px] tabular-nums';
-const _REPORTING_TRACK_CLASS = 'relative h-2 w-full overflow-hidden rounded-full bg-slate-100';
+const DEFAULT_PAGE_SIZE = 15;
+const PAGE_SIZE_OPTIONS = [10, 15, 25, 50] as const;
 
 export function EngineeringOverviewTable({
   departmentId,
@@ -674,7 +666,7 @@ export function EngineeringOverviewTable({
     }
   };
 
-  const fleetSummary = useMemo(() => {
+  const _fleetSummary = useMemo(() => {
     if (rows.length === 0) {
       return {
         totalSmrWorked: 0,
@@ -787,54 +779,28 @@ export function EngineeringOverviewTable({
     });
   }, [rows, searchQuery, selectedTypeFilter]);
 
-  const _availabilityStatus =
-    fleetSummary.avgAvailability >= HIGH_AVAILABILITY_THRESHOLD
-      ? {
-          label: 'On Target',
-          toneClass: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-          barClass: 'bg-emerald-500',
-          valueClass: 'text-accent-green',
-        }
-      : fleetSummary.avgAvailability >= MED_AVAILABILITY_THRESHOLD
-        ? {
-            label: 'Watch',
-            toneClass: 'border-amber-200 bg-amber-50 text-amber-800',
-            barClass: 'bg-amber-500',
-            valueClass: 'text-amber-600',
-          }
-        : {
-            label: 'Critical',
-            toneClass: 'border-rose-200 bg-rose-50 text-rose-700',
-            barClass: 'bg-rose-500',
-            valueClass: 'text-rose-600',
-          };
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
-  const _utilizationStatus =
-    fleetSummary.avgUtilization >= HIGH_UTILIZATION_THRESHOLD
-      ? {
-          label: 'Optimal',
-          toneClass: 'border-sky-200 bg-sky-50 text-sky-800',
-          barClass: 'bg-[var(--accent-blue)]',
-          valueClass: 'text-[var(--accent-blue)]',
-        }
-      : fleetSummary.avgUtilization >= MED_UTILIZATION_THRESHOLD
-        ? {
-            label: 'Moderate',
-            toneClass: 'border-amber-200 bg-amber-50 text-amber-800',
-            barClass: 'bg-amber-500',
-            valueClass: 'text-[var(--text-heading)]',
-          }
-        : {
-            label: 'Underutilized',
-            toneClass: 'border-slate-200 bg-slate-100 text-slate-700',
-            barClass: 'bg-slate-400',
-            valueClass: 'text-[var(--text-heading)]',
-          };
+  const effectivePageSize = pageSize === 0 ? Math.max(1, filteredRows.length) : pageSize;
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / effectivePageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStartIndex = (safePage - 1) * effectivePageSize;
 
-  const _operationalReadyPct =
-    rows.length > 0
-      ? Math.round(((rows.length - fleetSummary.breakdownCount) / rows.length) * PERCENT_SCALE_MAX)
-      : 0;
+  const paginatedRows = useMemo(
+    () => filteredRows.slice(pageStartIndex, pageStartIndex + effectivePageSize),
+    [filteredRows, pageStartIndex, effectivePageSize]
+  );
+
+  const operatorOptionElements = useMemo(
+    () =>
+      operators.map((op) => (
+        <option key={op.id} value={op.id}>
+          {op.fullName} ({op.employeeCode})
+        </option>
+      )),
+    [operators]
+  );
 
   return (
     <div className="space-y-4" data-testid="engineering-overview-ledger">
@@ -852,9 +818,15 @@ export function EngineeringOverviewTable({
         onSaveRow={handleSaveRow}
         savingMachineId={savingMachineId}
         searchQuery={searchQuery}
-        onSearchQueryChange={setSearchQuery}
+        onSearchQueryChange={(q) => {
+          setSearchQuery(q);
+          setCurrentPage(1);
+        }}
         selectedTypeFilter={selectedTypeFilter}
-        onTypeFilterChange={setSelectedTypeFilter}
+        onTypeFilterChange={(t) => {
+          setSelectedTypeFilter(t);
+          setCurrentPage(1);
+        }}
         isSimplifiedView={isSimplifiedView}
         onToggleSimplifiedView={() => setIsSimplifiedView((prev) => !prev)}
       />
@@ -928,7 +900,7 @@ export function EngineeringOverviewTable({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-300/90 bg-white/80">
-                {filteredRows.map((row) => {
+                {paginatedRows.map((row) => {
                   const metrics = computeMachineOverviewMetrics(
                     row.startSmr,
                     row.stopSmr,
@@ -1094,11 +1066,7 @@ export function EngineeringOverviewTable({
                           <option value="">
                             {row.operatorName ? `${row.operatorName}` : 'Select operator...'}
                           </option>
-                          {operators.map((op) => (
-                            <option key={op.id} value={op.id}>
-                              {op.fullName} ({op.employeeCode})
-                            </option>
-                          ))}
+                          {operatorOptionElements}
                         </select>
                       </td>
 
@@ -1253,6 +1221,59 @@ export function EngineeringOverviewTable({
                 })}
               </tbody>
             </table>
+          </div>
+          <div
+            data-testid="overview-pagination-bar"
+            className="flex flex-wrap items-center justify-between gap-3 border-slate-300/80 border-t bg-[var(--bg-secondary)]/70 px-4 py-2.5 text-xs"
+          >
+            <span className="font-mono text-[var(--text-secondary)]">
+              Showing {filteredRows.length === 0 ? 0 : pageStartIndex + 1}–
+              {Math.min(pageStartIndex + effectivePageSize, filteredRows.length)} of{' '}
+              {filteredRows.length} machines
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+                <span>Rows:</span>
+                <select
+                  aria-label="Rows per page"
+                  data-testid="overview-page-size-select"
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="rounded-md border border-[var(--border-default)] bg-white px-2 py-1 font-mono text-[var(--text-heading)] text-xs"
+                >
+                  {PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                  <option value={0}>All</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                data-testid="overview-page-prev"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className={`${BTN_SECONDARY} disabled:cursor-not-allowed disabled:opacity-45`}
+              >
+                Previous
+              </button>
+              <span className="font-mono font-semibold text-[var(--text-heading)]">
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                data-testid="overview-page-next"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className={`${BTN_SECONDARY} disabled:cursor-not-allowed disabled:opacity-45`}
+              >
+                Next
+              </button>
+            </div>
           </div>
         </GlassCard>
       )}
