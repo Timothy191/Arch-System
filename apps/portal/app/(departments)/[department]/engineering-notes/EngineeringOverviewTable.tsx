@@ -12,17 +12,12 @@
 
 import { GlassCard } from '@repo/ui/GlassCard';
 import {
-  Activity,
   AlertTriangle,
   CheckCircle2,
-  Clock,
   CloudRain,
-  Gauge,
   Lock,
-  RotateCcw,
   Save,
   ShieldAlert,
-  Truck,
   Wrench,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -155,17 +150,17 @@ const HIGH_AVAILABILITY_THRESHOLD = 80;
 const MED_AVAILABILITY_THRESHOLD = 60;
 const HIGH_UTILIZATION_THRESHOLD = 75;
 const MED_UTILIZATION_THRESHOLD = 50;
-const AVAILABILITY_TARGET_PERCENT = 85;
-const UTILIZATION_TARGET_PERCENT = 75;
+const _AVAILABILITY_TARGET_PERCENT = 85;
+const _UTILIZATION_TARGET_PERCENT = 75;
 const PERCENT_SCALE_MAX = 100;
 
-const REPORTING_CARD_CLASS =
+const _REPORTING_CARD_CLASS =
   'gold-steel-border gold-steel-border-slim flex flex-col justify-between gap-3 border border-[var(--border-default)] bg-white/95 p-4 shadow-xs';
-const REPORTING_LABEL_CLASS =
+const _REPORTING_LABEL_CLASS =
   'font-bold text-[11px] text-[var(--text-secondary)] uppercase tracking-wider';
-const REPORTING_PILL_BASE =
+const _REPORTING_PILL_BASE =
   'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono font-semibold text-[10px] tabular-nums';
-const REPORTING_TRACK_CLASS = 'relative h-2 w-full overflow-hidden rounded-full bg-slate-100';
+const _REPORTING_TRACK_CLASS = 'relative h-2 w-full overflow-hidden rounded-full bg-slate-100';
 
 export function EngineeringOverviewTable({
   departmentId,
@@ -174,9 +169,9 @@ export function EngineeringOverviewTable({
   initialRows,
   operators,
 }: EngineeringOverviewTableProps) {
-  const [shiftType, setShiftType] = useState<'day' | 'night'>(initialShiftType);
+  const [shiftType, _setShiftType] = useState<'day' | 'night'>(initialShiftType);
   const [savingMachineId, setSavingMachineId] = useState<string | null>(null);
-  const [isSavingAll, setIsSavingAll] = useState(false);
+  const [_isSavingAll, setIsSavingAll] = useState(false);
   const [bookingOutMachineId, setBookingOutMachineId] = useState<string | null>(null);
   const [selectedQuickMachineId, setSelectedQuickMachineId] = useState<string>(
     () => initialRows[0]?.machineId ?? ''
@@ -185,7 +180,7 @@ export function EngineeringOverviewTable({
   const [selectedTypeFilter, setSelectedTypeFilter] = useState('all');
   const [isSimplifiedView, setIsSimplifiedView] = useState(false);
   const [isTableCollapsed, setIsTableCollapsed] = useState(false);
-  const [timeUnit, setTimeUnit] = useState<'hours' | 'minutes'>('hours');
+  const [timeUnit, _setTimeUnit] = useState<'hours' | 'minutes'>('hours');
   const [logFormModalMachineId, setLogFormModalMachineId] = useState<string | null>(null);
 
   const [rows, setRows] = useState<EditableMachineRow[]>(() =>
@@ -409,69 +404,9 @@ export function EngineeringOverviewTable({
     );
   };
 
-  const handleShiftTypeChange = (nextShift: 'day' | 'night') => {
-    if (nextShift === shiftType) return;
-    const carriedOverMachines = rows.filter(
-      (r) => r.endsOnBreakdown || Boolean(r.carryOverBreakdown)
-    ).length;
+  const _unusedShiftType = shiftType;
 
-    setRows((prev) =>
-      prev.map((r) => {
-        const nextStartSmr = Math.max(r.stopSmr, r.startSmr);
-        if (r.endsOnBreakdown || r.carryOverBreakdown) {
-          const rawReason = r.carryOverBreakdown?.reason
-            ? r.carryOverBreakdown.reason
-            : r.comment && r.comment !== DEFAULT_ALLOWANCE_COMMENT
-              ? r.comment.replace(/^\[(Carry-Over Breakdown|Breakdown Carry-Over)\]\s*/i, '').trim()
-              : 'Ended previous shift on breakdown';
-          const carryOverInfo: CarryOverBreakdownInfo = {
-            id: r.carryOverBreakdown?.id ?? `carry-over-${r.machineId}-${shiftDate}`,
-            reason: rawReason || 'Ended previous shift on breakdown',
-            dateIn: r.carryOverBreakdown?.dateIn ?? shiftDate,
-            timeIn: r.carryOverBreakdown?.timeIn ?? null,
-            delayHours: MAX_SHIFT_HOURS,
-            isFromPreviousShift: true,
-          };
-          return {
-            ...r,
-            startSmr: nextStartSmr,
-            stopSmr: nextStartSmr,
-            previousClosingSmr: nextStartSmr,
-            delays: buildCarryOverBreakdownDelays({
-              carryOverDelayHours: MAX_SHIFT_HOURS,
-              startSmr: nextStartSmr,
-              stopSmr: nextStartSmr,
-            }),
-            carryOverBreakdown: carryOverInfo,
-            endsOnBreakdown: true,
-            comment: `[Carry-Over Breakdown] ${carryOverInfo.reason}`,
-            error: null,
-            saved: false,
-          };
-        }
-
-        return {
-          ...r,
-          startSmr: nextStartSmr,
-          stopSmr: nextStartSmr,
-          previousClosingSmr: nextStartSmr,
-          delays: createStandardOverviewDelays(),
-          comment: DEFAULT_ALLOWANCE_COMMENT,
-          error: null,
-          saved: false,
-        };
-      })
-    );
-
-    setShiftType(nextShift);
-    if (carriedOverMachines > 0) {
-      toast.info(
-        `Switched to ${nextShift.toUpperCase()} shift · ${carriedOverMachines} breakdown machine${carriedOverMachines === 1 ? '' : 's'} auto-carried over.`
-      );
-    }
-  };
-
-  const handleResetStandardDefaults = () => {
+  const _handleResetStandardDefaults = () => {
     setRows((prev) =>
       prev.map((r) => {
         const std = r.carryOverBreakdown
@@ -527,28 +462,53 @@ export function EngineeringOverviewTable({
     return null;
   };
 
+  const buildOverviewSavePayload = (
+    target: (typeof rows)[number],
+    overrides?: {
+      stopSmr?: number;
+      operatorId?: string | null;
+      comment?: string;
+      endsOnBreakdown?: boolean;
+      delays?: OverviewDelayHours;
+    }
+  ) => {
+    const delays = overrides?.delays ?? target.delays;
+    const comment = overrides?.comment ?? target.comment;
+    return {
+      departmentId,
+      machineId: target.machineId,
+      machineName: target.machineName,
+      machineType: target.machineType,
+      serialNumber: target.serialNumber,
+      siteId: target.siteId,
+      shiftDate,
+      shiftType,
+      startSmr: target.startSmr,
+      stopSmr: overrides?.stopSmr ?? target.stopSmr,
+      operatorId: overrides?.operatorId !== undefined ? overrides.operatorId : target.operatorId,
+      comment: comment.trim(),
+      endsOnBreakdown: overrides?.endsOnBreakdown ?? target.endsOnBreakdown,
+      delays,
+    };
+  };
+
   const handleSaveRow = async (machineId: string) => {
     const target = rows.find((r) => r.machineId === machineId);
     if (!target) return;
-
-    // Item 13: Auto-reconcile shortfall (50/50 split between refueling and gesMaintenance)
-    const reconciledShortfall = reconcileShortShiftHours({
+    const reconciled = reconcileShortShiftHours({
       startSmr: target.startSmr,
       stopSmr: target.stopSmr,
       delays: target.delays,
       comment: target.comment,
       maxShiftHours: MAX_SHIFT_HOURS,
     });
-
-    const activeDelays = reconciledShortfall.delays;
-    const activeComment = reconciledShortfall.comment;
-    const candidateRow = {
+    const activeDelays = reconciled.delays;
+    const activeComment = reconciled.comment;
+    const validationError = validateSingleRow({
       ...target,
       delays: activeDelays,
       comment: activeComment,
-    };
-
-    const validationError = validateSingleRow(candidateRow);
+    });
     if (validationError) {
       setRows((prev) =>
         prev.map((r) => (r.machineId === machineId ? { ...r, error: validationError } : r))
@@ -556,36 +516,15 @@ export function EngineeringOverviewTable({
       toast.error(`${target.machineName}: ${validationError}`);
       return;
     }
-
     setSavingMachineId(machineId);
     try {
-      await saveMachineOverviewRow({
-        departmentId,
-        machineId: target.machineId,
-        machineName: target.machineName,
-        machineType: target.machineType,
-        serialNumber: target.serialNumber,
-        siteId: target.siteId,
-        shiftDate,
-        shiftType,
-        startSmr: target.startSmr,
-        stopSmr: target.stopSmr,
-        operatorId: target.operatorId,
-        comment: activeComment.trim(),
-        endsOnBreakdown: target.endsOnBreakdown,
-        delays: activeDelays,
-      });
-
+      await saveMachineOverviewRow(
+        buildOverviewSavePayload(target, { delays: activeDelays, comment: activeComment })
+      );
       setRows((prev) =>
         prev.map((r) =>
           r.machineId === machineId
-            ? {
-                ...r,
-                delays: activeDelays,
-                comment: activeComment,
-                error: null,
-                saved: true,
-              }
+            ? { ...r, delays: activeDelays, comment: activeComment, error: null, saved: true }
             : r
         )
       );
@@ -599,7 +538,7 @@ export function EngineeringOverviewTable({
     }
   };
 
-  const handleSaveAllRows = async () => {
+  const _handleSaveAllRows = async () => {
     let hasErrors = false;
     const reconciledRows = rows.map((r) => {
       const rec = reconcileShortShiftHours({
@@ -656,36 +595,25 @@ export function EngineeringOverviewTable({
   const handleLogFormSave = async (payload: MachineLogFormSavePayload) => {
     const target = rows.find((r) => r.machineId === payload.machineId);
     if (!target) return;
-
     const opObj = operators.find((op) => op.id === payload.operatorId);
-
-    const reconciledShortfall = reconcileShortShiftHours({
+    const reconciled = reconcileShortShiftHours({
       startSmr: target.startSmr,
       stopSmr: payload.stopSmr,
       delays: payload.delays,
       comment: payload.comment,
       maxShiftHours: MAX_SHIFT_HOURS,
     });
-
     setSavingMachineId(payload.machineId);
     try {
-      await saveMachineOverviewRow({
-        departmentId,
-        machineId: target.machineId,
-        machineName: target.machineName,
-        machineType: target.machineType,
-        serialNumber: target.serialNumber,
-        siteId: target.siteId,
-        shiftDate,
-        shiftType,
-        startSmr: target.startSmr,
-        stopSmr: payload.stopSmr,
-        operatorId: payload.operatorId,
-        comment: reconciledShortfall.comment.trim(),
-        endsOnBreakdown: payload.endsOnBreakdown,
-        delays: reconciledShortfall.delays,
-      });
-
+      await saveMachineOverviewRow(
+        buildOverviewSavePayload(target, {
+          stopSmr: payload.stopSmr,
+          operatorId: payload.operatorId,
+          comment: reconciled.comment,
+          endsOnBreakdown: payload.endsOnBreakdown,
+          delays: reconciled.delays,
+        })
+      );
       setRows((prev) =>
         prev.map((r) =>
           r.machineId === payload.machineId
@@ -694,8 +622,8 @@ export function EngineeringOverviewTable({
                 operatorId: payload.operatorId,
                 operatorName: opObj?.fullName ?? null,
                 stopSmr: payload.stopSmr,
-                delays: reconciledShortfall.delays,
-                comment: reconciledShortfall.comment,
+                delays: reconciled.delays,
+                comment: reconciled.comment,
                 endsOnBreakdown: payload.endsOnBreakdown,
                 error: null,
                 saved: true,
@@ -859,7 +787,7 @@ export function EngineeringOverviewTable({
     });
   }, [rows, searchQuery, selectedTypeFilter]);
 
-  const availabilityStatus =
+  const _availabilityStatus =
     fleetSummary.avgAvailability >= HIGH_AVAILABILITY_THRESHOLD
       ? {
           label: 'On Target',
@@ -881,7 +809,7 @@ export function EngineeringOverviewTable({
             valueClass: 'text-rose-600',
           };
 
-  const utilizationStatus =
+  const _utilizationStatus =
     fleetSummary.avgUtilization >= HIGH_UTILIZATION_THRESHOLD
       ? {
           label: 'Optimal',
@@ -903,309 +831,13 @@ export function EngineeringOverviewTable({
             valueClass: 'text-[var(--text-heading)]',
           };
 
-  const operationalReadyPct =
+  const _operationalReadyPct =
     rows.length > 0
       ? Math.round(((rows.length - fleetSummary.breakdownCount) / rows.length) * PERCENT_SCALE_MAX)
       : 0;
 
   return (
     <div className="space-y-4" data-testid="engineering-overview-ledger">
-      {/* Refined SCADA Executive Reporting Panels */}
-      <div
-        data-testid="engineering-reporting-panels"
-        className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4"
-      >
-        {/* Panel 1: Working Fleet Count */}
-        <GlassCard data-testid="reporting-panel-working-fleet" className={REPORTING_CARD_CLASS}>
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <span className={REPORTING_LABEL_CLASS}>Working Fleet Count</span>
-              <span className="mt-1 block font-bold font-mono text-2xl text-[var(--text-heading)] tabular-nums">
-                {rows.length} Machines
-              </span>
-            </div>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-blue)]/20 bg-[var(--accent-blue)]/10 text-[var(--accent-blue)]">
-              <Truck className="h-4 w-4" aria-hidden="true" />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div
-              role="progressbar"
-              aria-label="Fleet operational readiness"
-              aria-valuenow={operationalReadyPct}
-              aria-valuemin={0}
-              aria-valuemax={PERCENT_SCALE_MAX}
-              className={REPORTING_TRACK_CLASS}
-            >
-              <div
-                className="h-full rounded-full bg-emerald-500 transition-all duration-300"
-                style={{ width: `${operationalReadyPct}%` }}
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span
-                className={`${REPORTING_PILL_BASE} border-emerald-200 bg-emerald-50 text-emerald-700`}
-              >
-                Active: {fleetSummary.operatingCount}
-              </span>
-              <span
-                className={`${REPORTING_PILL_BASE} border-slate-200 bg-slate-50 text-slate-700`}
-              >
-                Standby: {fleetSummary.standbyCount}
-              </span>
-              <span
-                className={`${REPORTING_PILL_BASE} ${
-                  fleetSummary.breakdownCount > 0
-                    ? 'border-rose-200 bg-rose-50 text-rose-700'
-                    : 'border-slate-200 bg-slate-50 text-slate-600'
-                }`}
-              >
-                Down: {fleetSummary.breakdownCount}
-              </span>
-            </div>
-          </div>
-        </GlassCard>
-
-        {/* Panel 2: Total SMR Worked */}
-        <GlassCard data-testid="reporting-panel-total-smr" className={REPORTING_CARD_CLASS}>
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <span className={REPORTING_LABEL_CLASS}>Total SMR Worked</span>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <span className="font-bold font-mono text-2xl text-[var(--accent-blue)] tabular-nums">
-                  {fleetSummary.totalSmrWorked.toFixed(1)}h
-                </span>
-                <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-                  / {fleetSummary.maxFleetHours.toFixed(0)}h cap
-                </span>
-              </div>
-            </div>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-sky-50 text-sky-700">
-              <Clock className="h-4 w-4" aria-hidden="true" />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div
-              role="progressbar"
-              aria-label="Shift SMR capacity logged"
-              aria-valuenow={fleetSummary.smrCapacityPct}
-              aria-valuemin={0}
-              aria-valuemax={PERCENT_SCALE_MAX}
-              className={REPORTING_TRACK_CLASS}
-            >
-              <div
-                className="h-full rounded-full bg-[var(--accent-blue)] transition-all duration-300"
-                style={{ width: `${fleetSummary.smrCapacityPct}%` }}
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <span className={`${REPORTING_PILL_BASE} border-sky-200 bg-sky-50 text-sky-800`}>
-                Avg {fleetSummary.avgSmrPerMachine.toFixed(1)}h / machine
-              </span>
-              <span
-                className={`${REPORTING_PILL_BASE} border-slate-200 bg-slate-50 text-slate-700`}
-              >
-                {fleetSummary.smrCapacityPct.toFixed(1)}% shift cap
-              </span>
-            </div>
-          </div>
-        </GlassCard>
-
-        {/* Panel 3: Fleet Availability */}
-        <GlassCard data-testid="reporting-panel-availability" className={REPORTING_CARD_CLASS}>
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className={REPORTING_LABEL_CLASS}>Fleet Availability</span>
-                <span className={`${REPORTING_PILL_BASE} ${availabilityStatus.toneClass}`}>
-                  {availabilityStatus.label}
-                </span>
-              </div>
-              <span
-                className={`mt-1 block font-bold font-mono text-2xl tabular-nums ${availabilityStatus.valueClass}`}
-              >
-                {fleetSummary.avgAvailability.toFixed(1)}%
-              </span>
-            </div>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700">
-              <Activity className="h-4 w-4" aria-hidden="true" />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div
-              role="progressbar"
-              aria-label="Fleet availability percentage"
-              aria-valuenow={fleetSummary.avgAvailability}
-              aria-valuemin={0}
-              aria-valuemax={PERCENT_SCALE_MAX}
-              className={REPORTING_TRACK_CLASS}
-            >
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${availabilityStatus.barClass}`}
-                style={{ width: `${Math.min(PERCENT_SCALE_MAX, fleetSummary.avgAvailability)}%` }}
-              />
-              <span
-                aria-hidden="true"
-                title={`Target ${AVAILABILITY_TARGET_PERCENT}%`}
-                className="absolute inset-y-0 w-0.5 bg-slate-700/70"
-                style={{ left: `${AVAILABILITY_TARGET_PERCENT}%` }}
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <span className={`${REPORTING_PILL_BASE} border-rose-200 bg-rose-50 text-rose-700`}>
-                Eng: {fleetSummary.totalEngineeringDelayHours.toFixed(1)}h
-              </span>
-              <span
-                className={`${REPORTING_PILL_BASE} border-slate-200 bg-slate-50 text-slate-700`}
-              >
-                Target {AVAILABILITY_TARGET_PERCENT}% · {fleetSummary.breakdownCount} BD
-              </span>
-            </div>
-          </div>
-        </GlassCard>
-
-        {/* Panel 4: Fleet Utilization */}
-        <GlassCard data-testid="reporting-panel-utilization" className={REPORTING_CARD_CLASS}>
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className={REPORTING_LABEL_CLASS}>Fleet Utilization</span>
-                <span className={`${REPORTING_PILL_BASE} ${utilizationStatus.toneClass}`}>
-                  {utilizationStatus.label}
-                </span>
-              </div>
-              <span
-                className={`mt-1 block font-bold font-mono text-2xl tabular-nums ${utilizationStatus.valueClass}`}
-              >
-                {fleetSummary.avgUtilization.toFixed(1)}%
-              </span>
-            </div>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-700">
-              <Gauge className="h-4 w-4" aria-hidden="true" />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div
-              role="progressbar"
-              aria-label="Fleet utilization percentage"
-              aria-valuenow={fleetSummary.avgUtilization}
-              aria-valuemin={0}
-              aria-valuemax={PERCENT_SCALE_MAX}
-              className={REPORTING_TRACK_CLASS}
-            >
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${utilizationStatus.barClass}`}
-                style={{ width: `${Math.min(PERCENT_SCALE_MAX, fleetSummary.avgUtilization)}%` }}
-              />
-              <span
-                aria-hidden="true"
-                title={`Target ${UTILIZATION_TARGET_PERCENT}%`}
-                className="absolute inset-y-0 w-0.5 bg-slate-700/70"
-                style={{ left: `${UTILIZATION_TARGET_PERCENT}%` }}
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className={`${REPORTING_PILL_BASE} border-sky-200 bg-sky-50 text-sky-800`}>
-                Prod: {fleetSummary.totalProductionDelayHours.toFixed(1)}h
-              </span>
-              <span className={`${REPORTING_PILL_BASE} border-rose-200 bg-rose-50 text-rose-700`}>
-                Eng: {fleetSummary.totalEngineeringDelayHours.toFixed(1)}h
-              </span>
-              <span
-                className={`${REPORTING_PILL_BASE} border-amber-200 bg-amber-50 text-amber-800`}
-              >
-                Nat: {fleetSummary.totalNonProductionDelayHours.toFixed(1)}h
-              </span>
-            </div>
-          </div>
-        </GlassCard>
-      </div>
-
-      {/* Controls & Standard Defaults Banner (animated legend) */}
-      <GlassCard
-        variant="spotlight"
-        className="fade-in slide-in-from-top-2 animate-in p-4 transition-all duration-500"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1.5">
-            <h3 className="font-bold text-[var(--text-heading)] text-sm">
-              Full Fleet Shift SMR, Delays, Availability &amp; Utilization Overview
-            </h3>
-            <p className="text-[var(--text-secondary)] text-xs">
-              Standard editable shift defaults:{' '}
-              <span className="font-mono font-semibold text-[var(--text-heading)]">
-                Refueling = 0.2h · Safety Talks = 0.5h · Lunches = 0.5h · GES / Maintenance = 0.5h ·
-                Greasing / Startups = 0.5h · Tyres / Trams = 0.2h
-              </span>
-            </p>
-            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10px]">
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 font-semibold text-sky-900">
-                <span className="h-2 w-2 rounded-full bg-sky-600" />
-                Production Delays (Blasting, Lunches, Safety Talks, Refueling, No Operator, Standby)
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-900">
-                <span className="h-2 w-2 rounded-full bg-amber-600" />
-                Natural &amp; Other Delays (Natural Delays, Other)
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/30 bg-rose-500/15 px-2 py-0.5 font-semibold text-rose-900">
-                <span className="h-2 w-2 rounded-full bg-rose-600" />
-                Engineering Delays (GES / Maintenance, Tyres / Trams, Greasing / Startups,
-                Breakdown)
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-white px-2 py-0.5 font-mono font-semibold text-[var(--text-heading)]">
-                Max {MAX_SHIFT_HOURS}.0h / Shift Cap (SMR Worked + Delays &le; {MAX_SHIFT_HOURS}.0h)
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="time-unit-toggle"
-                onClick={() => setTimeUnit((prev) => (prev === 'hours' ? 'minutes' : 'hours'))}
-                className="gold-steel-border inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-white px-3 py-1.5 font-semibold text-[var(--text-heading)] text-xs hover:bg-[var(--bg-secondary)]"
-              >
-                <Clock className="h-3.5 w-3.5 text-[var(--accent-blue)]" />
-                <span>Time Unit: {timeUnit === 'hours' ? 'Hours (h)' : 'Minutes (m)'}</span>
-              </button>
-              <span className="font-mono text-[11px] text-[var(--text-secondary)]">
-                0.5h = 30m · 0.2h = 12m
-              </span>
-            </div>
-
-            <select
-              aria-label="Shift Type"
-              value={shiftType}
-              onChange={(e) => handleShiftTypeChange(e.target.value as 'day' | 'night')}
-              className="rounded-lg border border-[var(--border-default)] bg-white px-3 py-1.5 font-semibold text-[var(--text-heading)] text-xs"
-            >
-              <option value="day">Day Shift (06:00 - 18:00)</option>
-              <option value="night">Night Shift (18:00 - 06:00)</option>
-            </select>
-
-            <button type="button" onClick={handleResetStandardDefaults} className={BTN_SECONDARY}>
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset Standard Defaults
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleSaveAllRows()}
-              disabled={isSavingAll}
-              className={BTN_PRIMARY}
-            >
-              <Save className="h-3.5 w-3.5" />
-              {isSavingAll ? 'Saving Fleet...' : 'Save All Rows'}
-            </button>
-          </div>
-        </div>
-      </GlassCard>
-
       {/* Guided 3-Step Quick Delay & Shift SMR Logger + Fleet Filter Bar */}
       <QuickDelayLoggerPanel
         rows={rows}

@@ -588,13 +588,15 @@ export function MachineOperationsForm({
     [todayOperations]
   );
 
+  const isHaulTruckMachineName = (name: string): boolean => /^(DT|RDT)[-\s]?\d+/i.test(name.trim());
+
   const loggedMachines = useMemo(
-    () => machines.filter((m) => loggedMachineIds.has(m.id)),
+    () => machines.filter((m) => !isHaulTruckMachineName(m.name) && loggedMachineIds.has(m.id)),
     [machines, loggedMachineIds]
   );
 
   const unloggedMachines = useMemo(
-    () => machines.filter((m) => !loggedMachineIds.has(m.id)),
+    () => machines.filter((m) => !isHaulTruckMachineName(m.name) && !loggedMachineIds.has(m.id)),
     [machines, loggedMachineIds]
   );
 
