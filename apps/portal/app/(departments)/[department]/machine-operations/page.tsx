@@ -16,14 +16,12 @@ import dynamic from 'next/dynamic';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { ControlRoomShiftDateBar } from '~/components/control-room/ControlRoomShiftDateBar';
-import { Interactive3DMachineStage } from '~/components/visualization/Interactive3DMachineStage';
 import {
   getDepartmentContext,
   requireDepartment,
   resolveOperationalShiftType,
 } from '~/lib/dept-context';
 import { type BreakdownDelaySource, breakdownShiftDelayHours } from '~/lib/shift-completeness';
-import { MachineOperationsKpiStrip } from './MachineOperationsKpiStrip';
 
 const MachineOperationsForm = dynamic(
   () => import('./MachineOperationsForm').then((m) => m.MachineOperationsForm),
@@ -229,7 +227,7 @@ export default async function MachineOperationsPage({
       return sum + (op.hours_worked || 0);
     }, 0) || 0;
 
-  const activeMachines = new Set(todayOperations?.map((op) => op.machine_id)).size;
+  const _activeMachines = new Set(todayOperations?.map((op) => op.machine_id)).size;
 
   // AGENT-TRACE: Calculate total delay hours across all operations + Engineering logged breakdown delays
   const controlRoomDelayHours =
@@ -240,7 +238,7 @@ export default async function MachineOperationsPage({
         sum + operationDelays.reduce((delaySum: number, d) => delaySum + (d.duration_hours || 0), 0)
       );
     }, 0) || 0;
-  const totalDelayHours = controlRoomDelayHours + totalEngineeringDelayHours;
+  const _totalDelayHours = controlRoomDelayHours + totalEngineeringDelayHours;
 
   // Calculate total material moved (BCM) - sum of (loads × bin_factor) or Dozer rollover (hours × 250)
   let totalMaterialBCM = 0;
@@ -269,7 +267,7 @@ export default async function MachineOperationsPage({
   });
 
   // Calculate average BCM/hour
-  const avgBcmPerHour = totalHours > 0 ? totalMaterialBCM / totalHours : 0;
+  const _avgBcmPerHour = totalHours > 0 ? totalMaterialBCM / totalHours : 0;
 
   return (
     <div className="space-y-6">
@@ -288,20 +286,6 @@ export default async function MachineOperationsPage({
           />
         </div>
       </GlassCard>
-
-      {/* Summary KPI Cards with Telemetry Sparklines */}
-      <MachineOperationsKpiStrip
-        totalHours={totalHours}
-        activeMachines={activeMachines}
-        totalMaterialBCM={totalMaterialBCM}
-        avgBcmPerHour={avgBcmPerHour}
-        totalDelayHours={totalDelayHours}
-        controlRoomDelayHours={controlRoomDelayHours}
-        totalEngineeringDelayHours={totalEngineeringDelayHours}
-      />
-
-      {/* Dependency-free CSS-3D fleet viewer */}
-      <Interactive3DMachineStage />
 
       {/* Add Operation Form */}
       <div id="machine-operations-form" className="scroll-mt-6">

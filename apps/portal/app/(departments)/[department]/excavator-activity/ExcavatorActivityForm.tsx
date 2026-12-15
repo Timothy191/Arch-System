@@ -46,7 +46,6 @@ import {
 import { batchHydrateExcavatorShiftDrafts, saveExcavatorShiftTelemetry } from './actions';
 import { ExcavatorCollapsibleSection } from './ExcavatorCollapsibleSection';
 import { ExcavatorDropdown } from './ExcavatorDropdown';
-import { ExcavatorLoadsTable } from './ExcavatorLoadsTable';
 import {
   type ExcavatorOperatorOption,
   ExcavatorShiftTelemetryControls,
@@ -739,7 +738,7 @@ export function ExcavatorActivityForm({
     return seeded;
   });
 
-  const handleUpdateDumperTelemetry = useCallback(
+  const _handleUpdateDumperTelemetry = useCallback(
     (dumperId: string, patch: { readonly stopSmrInput?: string; readonly operatorId?: string }) => {
       const key = buildExcavatorShiftTelemetryKey(dumperId, selectedShift);
       setDumperTelemetryDrafts((prev) => {
@@ -841,7 +840,7 @@ export function ExcavatorActivityForm({
     [selectedShift]
   );
 
-  const handleClonePreviousCircuit = useCallback(
+  const _handleClonePreviousCircuit = useCallback(
     (excavatorId: string, material: ExcavatorActivityMaterial) => {
       const key = buildExcavatorShiftTelemetryKey(excavatorId, selectedShift);
       const template = shiftTemplates[key];
@@ -1819,12 +1818,12 @@ export function ExcavatorActivityForm({
                 const isCarriedOverUnverified = Boolean(carriedOverUnverified[shiftKey]);
                 const ledger = subLedgers[shiftKey] ?? createEmptyCategorySubLedger();
                 const categoryLoadCounts = computeCategoryLoadCounts(ledger);
-                const loadTable = buildCategoryLoadTable(
+                const _loadTable = buildCategoryLoadTable(
                   ledger[currentMaterial] ?? [],
                   dumpers,
                   currentMaterial
                 );
-                const previousCircuitTrucks = (template?.assignedTruckIds ?? []).map((id) => ({
+                const _previousCircuitTrucks = (template?.assignedTruckIds ?? []).map((id) => ({
                   id,
                   name: dumpers.find((d) => d.id === id)?.name ?? id,
                 }));
@@ -2204,106 +2203,7 @@ export function ExcavatorActivityForm({
                         </div>
                       </ExcavatorCollapsibleSection>
 
-                      {!isRegularMachine && (
-                        <ExcavatorCollapsibleSection
-                          id={`section-loads-${excavator.name}`}
-                          title="Machines & Loads"
-                          summary={
-                            loadTable.rows.length > 0
-                              ? `${loadTable.rows.map((r) => r.machineName).join(', ')} · ${loadTable.totalLoads} loads · ${loadTable.totalMaterial} BCM`
-                              : 'No machines assigned'
-                          }
-                          badge={
-                            <span className="rounded-full border border-accent-gold/50 bg-white px-2 py-0.5 font-semibold text-[10px] text-[var(--text-heading)]">
-                              {loadTable.rows.length} trucks · {loadTable.totalLoads} loads
-                            </span>
-                          }
-                          defaultOpen={false}
-                          staggerIndex={1}
-                          testId={`collapsible-loads-${excavator.name}`}
-                        >
-                          <ExcavatorLoadsTable
-                            excavatorName={excavator.name}
-                            table={loadTable}
-                            availableDumpers={dumpers}
-                            previousCircuitTrucks={previousCircuitTrucks}
-                            operators={operators}
-                            dumperTelemetry={Object.fromEntries(
-                              loadTable.rows.map((r) => {
-                                const dKey = buildExcavatorShiftTelemetryKey(
-                                  r.machineId,
-                                  selectedShift
-                                );
-                                return [
-                                  r.machineId,
-                                  dumperTelemetryDrafts[dKey] ?? {
-                                    stopSmrInput: '',
-                                    operatorId: '',
-                                  },
-                                ];
-                              })
-                            )}
-                            onUpdateDumperTelemetry={
-                              cardWritable
-                                ? (machineId, patch) => {
-                                    handleUpdateDumperTelemetry(machineId, patch);
-                                    setShiftDrafts((prev) => {
-                                      const current =
-                                        prev[shiftKey] ??
-                                        buildDraftFromTelemetry(excavator.id, selectedShift);
-                                      if (current.isDirty) return prev;
-                                      return {
-                                        ...prev,
-                                        [shiftKey]: { ...current, isDirty: true },
-                                      };
-                                    });
-                                  }
-                                : undefined
-                            }
-                            onClonePreviousCircuit={
-                              cardWritable
-                                ? () => handleClonePreviousCircuit(excavator.id, currentMaterial)
-                                : undefined
-                            }
-                            onAssignMachine={
-                              cardWritable
-                                ? (machineId) =>
-                                    handleUpdateSubLedger(
-                                      excavator.id,
-                                      currentMaterial,
-                                      (entries) =>
-                                        entries.some((e) => e.machineId === machineId)
-                                          ? entries
-                                          : [...entries, { machineId, loads: 0 }]
-                                    )
-                                : undefined
-                            }
-                            onUpdateTruckLoads={
-                              cardWritable
-                                ? (machineId, nextLoads) =>
-                                    handleUpdateSubLedger(
-                                      excavator.id,
-                                      currentMaterial,
-                                      (entries) =>
-                                        entries.map((e) =>
-                                          e.machineId === machineId ? { ...e, loads: nextLoads } : e
-                                        )
-                                    )
-                                : undefined
-                            }
-                            onRemoveTruck={
-                              cardWritable
-                                ? (machineId) =>
-                                    handleUpdateSubLedger(
-                                      excavator.id,
-                                      currentMaterial,
-                                      (entries) => entries.filter((e) => e.machineId !== machineId)
-                                    )
-                                : undefined
-                            }
-                          />
-                        </ExcavatorCollapsibleSection>
-                      )}
+                      {/* Machines & Loads kept on records; hidden visually from Excavator input */}
 
                       {/* Steps 2 & 3: Operator, Start/Stop SMR & Shift Comment */}
                       <ExcavatorShiftTelemetryControls
