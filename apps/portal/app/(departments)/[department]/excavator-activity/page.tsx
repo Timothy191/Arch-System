@@ -93,7 +93,9 @@ export default async function ExcavatorActivityPage({
       .order('name'),
     supabase
       .from('machines')
-      .select('id, name, machine_type, serial_number, active, bin_factor, site_id')
+      .select(
+        'id, name, machine_type, serial_number, active, bin_factor, bin_factor_waste, bin_factor_coal, site_id'
+      )
       .in('machine_type', [...HAUL_TRUCK_MACHINE_TYPES])
       .eq('active', true)
       .order('name'),
@@ -158,7 +160,9 @@ export default async function ExcavatorActivityPage({
     relevantActivityIds.length > 0
       ? supabase
           .from('excavator_dumper_assignments')
-          .select('*, dumper:machines!dumper_machine_id(name, bin_factor, machine_type)')
+          .select(
+            '*, dumper:machines!dumper_machine_id(name, bin_factor, bin_factor_waste, bin_factor_coal, machine_type)'
+          )
           .in('excavator_activity_id', relevantActivityIds)
       : Promise.resolve({ data: [] }),
     supabase

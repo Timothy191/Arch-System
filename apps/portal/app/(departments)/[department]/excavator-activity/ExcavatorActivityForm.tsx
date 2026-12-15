@@ -81,6 +81,7 @@ import {
   type DumperShiftTelemetryDefault,
   type ExcavatorShiftSmrDefaults,
   isPlantSite,
+  resolveDumperBinFactor,
   sortExcavatorsForLog,
   UNASSIGNED_SITE_FILTER_ID,
   validateStopSmrCap,
@@ -117,6 +118,8 @@ interface DumperMachine {
   name: string;
   machine_type: string;
   bin_factor: number | null;
+  bin_factor_waste?: number | null;
+  bin_factor_coal?: number | null;
   site_id: string | null;
 }
 
@@ -1046,7 +1049,7 @@ export function ExcavatorActivityForm({
         >
       ).flatMap(([matType, entries]) =>
         entries.map((entry) => {
-          const binFactor = dumperById.get(entry.machineId)?.bin_factor ?? null;
+          const binFactor = resolveDumperBinFactor(dumperById.get(entry.machineId), matType);
           const dumperKey = buildExcavatorShiftTelemetryKey(entry.machineId, selectedShift);
           const dumperDraft = dumperTelemetryDrafts[dumperKey];
           const parsedDumperStopSmr =
@@ -1816,7 +1819,11 @@ export function ExcavatorActivityForm({
                 const isCarriedOverUnverified = Boolean(carriedOverUnverified[shiftKey]);
                 const ledger = subLedgers[shiftKey] ?? createEmptyCategorySubLedger();
                 const categoryLoadCounts = computeCategoryLoadCounts(ledger);
-                const loadTable = buildCategoryLoadTable(ledger[currentMaterial] ?? [], dumpers);
+                const loadTable = buildCategoryLoadTable(
+                  ledger[currentMaterial] ?? [],
+                  dumpers,
+                  currentMaterial
+                );
                 const previousCircuitTrucks = (template?.assignedTruckIds ?? []).map((id) => ({
                   id,
                   name: dumpers.find((d) => d.id === id)?.name ?? id,

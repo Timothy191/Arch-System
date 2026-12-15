@@ -301,6 +301,25 @@ export interface ExcavatorDumperRef {
   readonly id: string;
   readonly name: string;
   readonly bin_factor: number | null;
+  readonly bin_factor_waste?: number | null;
+  readonly bin_factor_coal?: number | null;
+}
+
+export function resolveDumperBinFactor(
+  dumper:
+    | Pick<ExcavatorDumperRef, 'bin_factor' | 'bin_factor_waste' | 'bin_factor_coal'>
+    | undefined,
+  materialType?: string | null
+): number | null {
+  if (!dumper) return null;
+  const normalized = (materialType ?? '').trim().toLowerCase();
+  if (normalized.startsWith('waste')) {
+    return dumper.bin_factor_waste ?? dumper.bin_factor ?? null;
+  }
+  if (normalized.startsWith('coal')) {
+    return dumper.bin_factor_coal ?? dumper.bin_factor ?? null;
+  }
+  return dumper.bin_factor ?? dumper.bin_factor_waste ?? dumper.bin_factor_coal ?? null;
 }
 
 export interface ExcavatorLoadTableRow {
@@ -331,6 +350,7 @@ export function buildExcavatorLoadTable(input: {
   readonly excavatorId: string;
   readonly shift: HourlyShift;
   readonly activityId?: string | null;
+  readonly materialType?: string | null;
   readonly loads: readonly ExcavatorLoadSegmentLike[];
   readonly assignments: readonly ExcavatorSavedAssignmentLike[];
   readonly dumpers: readonly ExcavatorDumperRef[];
@@ -349,7 +369,7 @@ export function buildExcavatorLoadTable(input: {
   const rows: ExcavatorLoadTableRow[] = [];
   for (const [machineId, loads] of loadsByMachine) {
     const dumper = dumperById.get(machineId);
-    const binFactor = dumper?.bin_factor ?? null;
+    const binFactor = resolveDumperBinFactor(dumper, input.materialType);
     rows.push({
       machineId,
       machineName: dumper?.name ?? machineId,
@@ -365,7 +385,7 @@ export function buildExcavatorLoadTable(input: {
       if (loadsByMachine.has(a.dumper_machine_id)) continue;
       const dumper = dumperById.get(a.dumper_machine_id);
       const loads = safeCount(a.total_loads);
-      const binFactor = dumper?.bin_factor ?? null;
+      const binFactor = resolveDumperBinFactor(dumper, input.materialType);
       const bcm = a.total_bcm ?? (binFactor !== null ? loads * binFactor : null);
       rows.push({
         machineId: a.dumper_machine_id,

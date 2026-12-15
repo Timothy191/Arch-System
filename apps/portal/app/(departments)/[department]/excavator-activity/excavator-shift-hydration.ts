@@ -27,6 +27,7 @@ import {
   normalizeDelayHours,
   parseFiniteSmrValue,
   type RawMachineOperationSmrRow,
+  resolveDumperBinFactor,
   SHIFT_LENGTH_HOURS,
   type StartSmrSource,
   validateStopSmrCap,
@@ -469,12 +470,13 @@ export function buildInitialCategorySubLedger(options: {
  */
 export function buildCategoryLoadTable(
   entries: readonly CategorySubLedgerEntry[],
-  dumpers: readonly ExcavatorDumperRef[]
+  dumpers: readonly ExcavatorDumperRef[],
+  materialType?: string | null
 ): ExcavatorLoadTable {
   const dumperById = new Map(dumpers.map((d) => [d.id, d]));
   const rows: ExcavatorLoadTableRow[] = entries.map((entry) => {
     const dumper = dumperById.get(entry.machineId);
-    const binFactor = dumper?.bin_factor ?? null;
+    const binFactor = resolveDumperBinFactor(dumper, materialType);
     const loads = Math.max(0, Math.round(entry.loads));
     return {
       machineId: entry.machineId,
