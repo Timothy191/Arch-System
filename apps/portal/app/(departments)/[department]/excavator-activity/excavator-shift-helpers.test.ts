@@ -195,9 +195,15 @@ describe('excavator-shift-helpers', () => {
       });
 
       expect(table.rows).toEqual([
-        { machineId: 'dt-01', machineName: 'DT-01', loads: 6, totalMaterial: 150 },
-        { machineId: 'dt-02', machineName: 'DT-02', loads: 5, totalMaterial: 100 },
-        { machineId: 'dt-03', machineName: 'DT-03', loads: 3, totalMaterial: null },
+        { machineId: 'dt-01', machineName: 'DT-01', loads: 6, binFactor: 25, totalMaterial: 150 },
+        { machineId: 'dt-02', machineName: 'DT-02', loads: 5, binFactor: 20, totalMaterial: 100 },
+        {
+          machineId: 'dt-03',
+          machineName: 'DT-03',
+          loads: 3,
+          binFactor: null,
+          totalMaterial: null,
+        },
       ]);
       expect(table.totalLoads).toBe(14);
       expect(table.totalMaterial).toBe(250);

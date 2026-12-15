@@ -90,7 +90,11 @@ export const LOAD_TABLE_NUM_CELL_CLASS = 'text-right font-mono tabular-nums';
 export const LOAD_TABLE_FOOT_CELL_CLASS =
   'border-accent-gold/40 border-t px-2 py-1 font-bold text-[var(--text-heading)]';
 export const LOAD_TABLE_WRAPPER_CLASS =
-  'overflow-hidden rounded-lg border border-accent-gold/45 bg-[var(--bg-primary)]';
+  'overflow-x-auto rounded-lg border border-accent-gold/45 bg-[var(--bg-primary)]';
+export const LOAD_TABLE_SMR_INPUT_CLASS =
+  'h-5 w-16 rounded border border-accent-gold/50 bg-white px-1.5 text-right font-mono font-semibold text-[11px] text-[var(--text-heading)] focus:border-accent-gold focus:outline-none';
+export const LOAD_TABLE_OPERATOR_SELECT_CLASS =
+  'h-5 max-w-[120px] rounded border border-accent-gold/50 bg-white px-1 text-[10px] font-medium text-[var(--text-heading)] focus:border-accent-gold focus:outline-none';
 
 /** Staggered fade-in for card sections. Opacity-only under reduced motion via MotionConfig. */
 export const SECTION_STAGGER_VARIANTS: Variants = {
