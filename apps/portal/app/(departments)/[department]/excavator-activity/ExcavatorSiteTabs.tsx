@@ -1,25 +1,8 @@
 'use client';
-// Copyright (c) 2025 Timothy Angelo O'Neil. All rights reserved.
-// This software is the original work of Timothy Angelo O'Neil. Timothy Angelo O'Neil is
-// the original creator and sole owner of this design and system.
-//
-// All patent rights associated with this work belong exclusively to Timothy Angelo
-// O'Neil, independent of any corporate entity affiliation.
-//
-// THIS SOFTWARE AND ALL ASSOCIATED DOCUMENTATION ARE THE SOLE PROPERTY OF TIMOTHY
-// ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
-// DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
-
-import { cn } from '@repo/ui/lib/utils';
-import { Lock, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import { useRef } from 'react';
-import {
-  SITE_FILTER_BAR_CLASS,
-  SITE_FILTER_CHIP_ACTIVE_CLASS,
-  SITE_FILTER_CHIP_CLASS,
-  SITE_FILTER_CHIP_IDLE_CLASS,
-} from './excavator-activity-styles';
+import { SITE_FILTER_BAR_CLASS } from './excavator-activity-styles';
 import {
   groupSitesForFilter,
   type SiteFilterOption,
@@ -97,7 +80,7 @@ export function ExcavatorSiteTabs({
     tabRefs.current.get(siteId)?.focus();
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+  const _handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const targetIndexByKey: Record<string, number> = {
       ArrowRight: (index + 1) % tabs.length,
       ArrowLeft: (index - 1 + tabs.length) % tabs.length,
@@ -120,46 +103,26 @@ export function ExcavatorSiteTabs({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-bold text-[11px] text-[var(--text-heading)] uppercase tracking-wider">
           <MapPin className="h-3.5 w-3.5 text-accent-gold" aria-hidden="true" />
-          Site Tabs
+          Site
         </span>
         <span className="font-medium text-[11px] text-[var(--text-secondary)]">
           {totalExcavators} loading unit(s)
         </span>
       </div>
 
-      <div role="tablist" aria-label="Excavator sites" className="flex flex-wrap gap-1.5">
-        {tabs.map((tab, index) => {
-          const isActive = tab.id === activeTabId;
-          return (
-            <button
-              key={tab.id}
-              ref={(element) => {
-                if (element) tabRefs.current.set(tab.id, element);
-                else tabRefs.current.delete(tab.id);
-              }}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              aria-controls="excavator-site-tabpanel"
-              tabIndex={isActive ? 0 : -1}
-              data-testid={`site-tab-${tab.id}`}
-              onClick={() => onSelectTab(tab.id)}
-              onKeyDown={(event) => handleKeyDown(event, index)}
-              title={tab.locked ? `${tab.label} — read-only for your account` : tab.label}
-              className={cn(
-                SITE_FILTER_CHIP_CLASS,
-                isActive ? SITE_FILTER_CHIP_ACTIVE_CLASS : SITE_FILTER_CHIP_IDLE_CLASS
-              )}
-            >
-              {tab.locked && (
-                <Lock className="h-3 w-3 shrink-0" aria-label="Read-only" data-icon="lock" />
-              )}
-              <span>{tab.label}</span>
-              <span className="font-mono text-[10px] opacity-80">{tab.count}</span>
-            </button>
-          );
-        })}
-      </div>
+      <select
+        aria-label="Excavator sites"
+        data-testid="excavator-site-select"
+        value={activeTabId ?? ''}
+        onChange={(event) => onSelectTab(event.target.value)}
+        className="gold-steel-border gold-steel-border-slim h-10 w-full rounded-xl border border-[var(--border-default)] bg-white px-3 font-medium text-[var(--text-heading)] text-sm focus:border-[var(--accent-blue)] focus:outline-none"
+      >
+        {tabs.map((tab) => (
+          <option key={tab.id} value={tab.id}>
+            {tab.label} ({tab.count}){tab.locked ? ' — Read-only' : ''}
+          </option>
+        ))}
+      </select>
     </section>
   );
 }

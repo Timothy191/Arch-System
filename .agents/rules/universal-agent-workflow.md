@@ -8,6 +8,8 @@ alwaysApply: true
 
 # Universal Cross-Agent Execution & Clean-Git Workflow
 
+> Authority: `.agents/command/CHARTER.md`. This policy supersedes any legacy instruction in this file that permits autonomous merge, direct main push, production deployment, or destructive production operations.
+
 Applies to **all** AI coding agents and CLI assistants (`Antigravity`, `Claude Code`, `Cline`, `Command Code`, `Cursor`, `Qoder`, `OpenCode`, `GitHub Copilot`).
 
 ## Mandatory 6-Step Execution Flow
@@ -17,7 +19,7 @@ Applies to **all** AI coding agents and CLI assistants (`Antigravity`, `Claude C
 3. **Create Isolated Task Branch**: Branch off `main` (`git checkout -b <type>/<scope>` or `pnpm agent:start`) before editing any file — never commit unbranched work directly to `main`.
 4. **Complete All Primary, Related & Recommended Actions**: Work sequentially until **zero `- [ ]` items remain** (`pnpm agent:checklist check <n>`). Complete all coupled updates (setups, imports, re-exports, configs, unit tests, `AGENT_TRACER.md`) before stopping.
 5. **Verify Empirically**: Run the verification floor for your change type (below). `pnpm agent:verify:fast` is an inner-loop smoke check only; it skips gates 16–23 (build, performance budgets, E2E, observability, accessibility). Never merge or push on fast-only evidence for UI, theme, CSS, migration, contract, or deployment changes.
-6. **Safe Commit & Clean-Git Closure**: Run `pnpm agent:finish -- --message "<type>(<scope>): <summary>" --merge` (runs checklist verification, `pre-commit-guards.cjs`, standard `git commit` with Husky hooks, safe `--ff-only` local merge into `main`, deletes the merged branch, and leaves `git status` clean). Never pass `--no-verify` or force-merge. Once `pnpm agent:verify` passes and the `--ff-only` merge into `main` succeeds, autonomously run `git push origin main` and `pnpm deploy:vercel:prod`.
+6. **Safe Commit & PR Closure**: Commit only to the isolated task branch using the repository's approved commit process (do not pass `--merge`). Preserve the branch and open/update a pull request. Never merge, push to `main`, deploy, or delete the task branch without explicit project-owner approval. Passing verification is not release authorization.
 
 ## Verification floor by change type
 

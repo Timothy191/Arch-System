@@ -19,4 +19,8 @@ excluded_rules = [
   #   CREATE POLICY ...
   # This rule can therefore never be satisfied for the required RLS pattern.
   "prefer-robust-stmts",
+
+  # Postgres has no ALTER CONSTRAINT ... REFERENCES syntax, so repointing a
+  # foreign key target requires DROP CONSTRAINT + ADD CONSTRAINT.
+  "ban-drop-constraint",
 ]

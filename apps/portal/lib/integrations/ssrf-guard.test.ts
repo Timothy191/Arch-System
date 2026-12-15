@@ -12,7 +12,8 @@
 // THIS SOFTWARE AND ALL ASSOCIATED DOCUMENTATION ARE THE SOLE PROPERTY OF TIMOTHY
 // ANGELO O'NEIL. UNAUTHORIZED USE, REPRODUCTION, MODIFICATION, DISTRIBUTION, OR PUBLIC
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
-import { assertSafeUrl } from './ssrf-guard';
+import dns from 'node:dns/promises';
+import { assertSafeResolvedUrl, assertSafeUrl } from './ssrf-guard';
 
 describe('ssrf-guard assertSafeUrl', () => {
   it('allows public https endpoints', () => {
@@ -33,5 +34,22 @@ describe('ssrf-guard assertSafeUrl', () => {
   it('blocks non-http protocols and malformed URLs', () => {
     expect(() => assertSafeUrl('file:///etc/passwd')).toThrow();
     expect(() => assertSafeUrl('not-a-url')).toThrow();
+  });
+});
+
+describe('ssrf-guard assertSafeResolvedUrl', () => {
+  it('fails closed on DNS lookup errors in production', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
+    const lookupSpy = jest.spyOn(dns, 'lookup').mockRejectedValue(new Error('ENOTFOUND'));
+
+    try {
+      await expect(
+        assertSafeResolvedUrl('https://nonexistent.example.invalid/mcp')
+      ).rejects.toThrow('DNS resolution failed for target host');
+    } finally {
+      lookupSpy.mockRestore();
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+    }
   });
 });

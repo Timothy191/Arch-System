@@ -27,6 +27,7 @@ import {
   normalizeDelayHours,
   parseFiniteSmrValue,
   type RawMachineOperationSmrRow,
+  resolveDumperBinFactor,
   SHIFT_LENGTH_HOURS,
   type StartSmrSource,
   validateStopSmrCap,
@@ -410,6 +411,8 @@ export function buildInitialCategorySubLedger(options: {
     readonly material_type?: string | null;
   })[];
   readonly mineralRegistry?: { readonly waste: string[]; readonly coal: string[] };
+  readonly previousShiftTemplate?: ExcavatorShiftTemplate | null;
+  readonly hasCurrentShiftActivity?: boolean;
 }): ExcavatorCategorySubLedger {
   const buckets: Record<ExcavatorActivityMaterial, Map<string, number>> = {
     Waste: new Map(),
@@ -439,6 +442,21 @@ export function buildInitialCategorySubLedger(options: {
     }
   }
 
+  const hasAnyCurrentEntries = EXCAVATOR_ACTIVITY_MATERIALS.some((cat) => buckets[cat].size > 0);
+  if (
+    !options.hasCurrentShiftActivity &&
+    !hasAnyCurrentEntries &&
+    options.previousShiftTemplate &&
+    options.previousShiftTemplate.assignedTruckIds.length > 0
+  ) {
+    const targetBucket = buckets[options.previousShiftTemplate.category];
+    for (const truckId of options.previousShiftTemplate.assignedTruckIds) {
+      if (!targetBucket.has(truckId)) {
+        targetBucket.set(truckId, 0);
+      }
+    }
+  }
+
   return {
     Waste: Array.from(buckets.Waste.entries()).map(([machineId, loads]) => ({ machineId, loads })),
     Coal: Array.from(buckets.Coal.entries()).map(([machineId, loads]) => ({ machineId, loads })),
@@ -452,17 +470,19 @@ export function buildInitialCategorySubLedger(options: {
  */
 export function buildCategoryLoadTable(
   entries: readonly CategorySubLedgerEntry[],
-  dumpers: readonly ExcavatorDumperRef[]
+  dumpers: readonly ExcavatorDumperRef[],
+  materialType?: string | null
 ): ExcavatorLoadTable {
   const dumperById = new Map(dumpers.map((d) => [d.id, d]));
   const rows: ExcavatorLoadTableRow[] = entries.map((entry) => {
     const dumper = dumperById.get(entry.machineId);
-    const binFactor = dumper?.bin_factor ?? null;
+    const binFactor = resolveDumperBinFactor(dumper, materialType);
     const loads = Math.max(0, Math.round(entry.loads));
     return {
       machineId: entry.machineId,
       machineName: dumper?.name ?? entry.machineId,
       loads,
+      binFactor,
       totalMaterial: binFactor !== null ? roundTwo(loads * binFactor) : null,
     };
   });

@@ -248,7 +248,7 @@ describe('EngineeringOverviewTable (Feedback Items 1–14)', () => {
     expect(stopSmrInput).toHaveAttribute('title', 'Editable in Log Form or Quick Logger');
   });
 
-  it('Item 6: Time Unit toggle switches between decimal hours and whole minutes with concise legend', () => {
+  it('Item 6: streamlined QuickDelayLoggerPanel omits reporting panels/SMR/Operator and provides delay dropdown with >= 1h indicator', () => {
     render(
       <EngineeringOverviewTable
         departmentId="dept-cr"
@@ -259,21 +259,17 @@ describe('EngineeringOverviewTable (Feedback Items 1–14)', () => {
       />
     );
 
-    // Legend is visible
-    expect(screen.getByText('0.5h = 30m · 0.2h = 12m')).toBeInTheDocument();
+    expect(screen.queryByTestId('engineering-reporting-panels')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('time-unit-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Quick Start SMR')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Quick Operator')).not.toBeInTheDocument();
 
-    const toggleBtn = screen.getByTestId('time-unit-toggle');
-    expect(toggleBtn).toHaveTextContent('Hours (h)');
-
-    // Worked hours is 8.4h
-    expect(screen.getAllByText('8.4h').length).toBeGreaterThanOrEqual(1);
-
-    // Toggle to minutes
-    fireEvent.click(toggleBtn);
-    expect(toggleBtn).toHaveTextContent('Minutes (m)');
-
-    // 8.4h * 60 = 504m
-    expect(screen.getAllByText('504m').length).toBeGreaterThanOrEqual(1);
+    const categorySelect = screen.getByTestId('quick-delay-category-select');
+    fireEvent.change(categorySelect, { target: { value: 'blastingDelays' } });
+    fireEvent.change(screen.getByLabelText('Quick Delay Hours'), { target: { value: '1.5' } });
+    expect(screen.getByTestId('quick-delay-threshold-badge')).toHaveTextContent(
+      '≥ 1.0h delay logged'
+    );
   });
 
   it('Item 7: QuickDelayLoggerPanel provides grouped select dropdown with All, Delays/Breakdowns, and optgroup per type', () => {
@@ -428,5 +424,45 @@ describe('EngineeringOverviewTable (Feedback Items 1–14)', () => {
     );
 
     expect(screen.getByTitle('External / Non-Site (e.g. DMRE)')).toBeInTheDocument();
+  });
+
+  it('paginates large fleets (default 15 rows/page) and supports Next/Previous and page size changes', () => {
+    const manyRows = Array.from({ length: 30 }, (_, idx) => ({
+      ...sampleRow,
+      machineId: `m-${idx + 1}`,
+      machineName: `EX-${idx + 1}`,
+    }));
+
+    render(
+      <EngineeringOverviewTable
+        departmentId="dept-cr"
+        shiftDate="2026-10-26"
+        initialShiftType="day"
+        initialRows={manyRows}
+        operators={[]}
+      />
+    );
+
+    expect(screen.getByTestId('overview-pagination-bar')).toHaveTextContent(
+      'Showing 1–15 of 30 machines'
+    );
+    expect(screen.getByTestId('overview-row-m-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('overview-row-m-16')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('overview-page-next'));
+    expect(screen.getByTestId('overview-pagination-bar')).toHaveTextContent(
+      'Showing 16–30 of 30 machines'
+    );
+    expect(screen.getByTestId('overview-row-m-16')).toBeInTheDocument();
+    expect(screen.queryByTestId('overview-row-m-1')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('overview-page-size-select'), {
+      target: { value: '25' },
+    });
+    expect(screen.getByTestId('overview-pagination-bar')).toHaveTextContent(
+      'Showing 1–25 of 30 machines'
+    );
+    expect(screen.getByTestId('overview-row-m-1')).toBeInTheDocument();
+    expect(screen.getByTestId('overview-row-m-25')).toBeInTheDocument();
   });
 });

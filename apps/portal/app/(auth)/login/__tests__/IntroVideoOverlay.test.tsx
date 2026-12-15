@@ -55,6 +55,7 @@ describe('IntroVideoOverlay', () => {
     expect(video).toHaveAttribute('src', '/video/intro.mp4');
     expect(video.muted).toBe(true);
     expect(skipBtn).toBeInTheDocument();
+    expect(screen.queryByTestId('intro-video-mute-toggle')).not.toBeInTheDocument();
   });
 
   it('fades out and unmounts after video ends, persisting sessionStorage', () => {
@@ -101,8 +102,8 @@ describe('IntroVideoOverlay', () => {
     expect(screen.queryByTestId('intro-video-overlay')).not.toBeInTheDocument();
   });
 
-  it('toggles mute and unmute on the video element', () => {
-    render(<IntroVideoOverlay />);
+  it('toggles mute and unmute on the video element when audio is available', () => {
+    render(<IntroVideoOverlay hasAudio />);
 
     const video = screen.getByTestId('intro-video-player') as HTMLVideoElement;
     const muteBtn = screen.getByTestId('intro-video-mute-toggle');
@@ -184,5 +185,40 @@ describe('IntroVideoOverlay', () => {
     render(<IntroVideoOverlay />);
 
     expect(screen.queryByTestId('intro-video-overlay')).not.toBeInTheDocument();
+  });
+
+  it('dismisses and marks sessionStorage when autoplay is rejected', async () => {
+    const originalPlay = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = jest
+      .fn()
+      .mockRejectedValue(new DOMException('NotAllowedError', 'NotAllowedError'));
+
+    try {
+      render(<IntroVideoOverlay />);
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(window.sessionStorage.getItem(INTRO_VIDEO_STORAGE_KEY)).toBe('1');
+      expect(screen.getByTestId('intro-video-overlay').className).toContain('pointer-events-none');
+
+      act(() => {
+        jest.advanceTimersByTime(350);
+      });
+      expect(screen.queryByTestId('intro-video-overlay')).not.toBeInTheDocument();
+    } finally {
+      HTMLMediaElement.prototype.play = originalPlay;
+    }
+  });
+
+  it('sets data-intro-video-active while playing and clears it when dismissed', () => {
+    render(<IntroVideoOverlay />);
+
+    expect(document.documentElement.getAttribute('data-intro-video-active')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('intro-video-skip'));
+
+    expect(document.documentElement.getAttribute('data-intro-video-active')).toBeNull();
   });
 });

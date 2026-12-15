@@ -3,7 +3,9 @@
 ## Health Checks
 
 Run `pnpm agent:engineer:health` before merging agent-content work and at the start of any
-coordination-heavy session. Expected output reports `healthy`, interoperability at 100%,
+coordination-heavy session. Per `.agents/command/CHARTER.md`, all code and governance changes
+deliver via isolated branch + pull request and require explicit project-owner approval before
+merging to `main`, pushing to `main`, or deploying to production. Expected output reports `healthy`, interoperability at 100%,
 documentation at 100%, and zero alerts. For a machine-readable snapshot use
 `pnpm agent:engineer -- health --json`; to refresh the published report use
 `pnpm agent:engineer -- health --write`. Verify the audit trail with
@@ -47,6 +49,7 @@ health run; manual ledger edits are prohibited because they break the hash chain
   only the index files are auto-committed, path-scoped so concurrent agents' staged work is
   never included.
 - Review thresholds quarterly; raising the documentation threshold above 100 is invalid.
+- Audit root directives (`AGENTS.md`, `GEMINI.md`, symlinked `CLAUDE.md`/`.cursorrules`) and IDE mirrors (`.github/copilot-instructions.md`, `.cline/instructions.md`) against `package.json`, `apps/portal/jest.config.cjs`, and `.husky/` hooks whenever toolchain or gate invariants change.
 
 ## Recovery
 

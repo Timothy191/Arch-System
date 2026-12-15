@@ -15,6 +15,7 @@ import { FixedWindowStrategy, MemoryStore, RateLimiter } from '@repo/rate-limite
 import { CacheCategory, cacheInvalidateTags } from '@repo/redis';
 import { type AuthenticatedPrincipal, getAuthenticatedEmployee } from '@repo/supabase';
 import { createServerSupabaseClient } from '@repo/supabase/server';
+import { getOperationalToday } from '@repo/utils';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { withCache } from '@/lib/cache-utils';
@@ -159,10 +160,22 @@ function getMonthDateBounds(monthStr: string): {
   return { startDate, endDate, totalDays, monthLabel };
 }
 
-function buildAvailableMonths(): Array<{ value: string; label: string; isPastMonth: boolean }> {
+const MONTH_PARAM_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+function resolveSelectedMonth(monthStr: string | undefined, fallbackMonth: string): string {
+  if (monthStr && MONTH_PARAM_PATTERN.test(monthStr)) {
+    return monthStr;
+  }
+  return fallbackMonth;
+}
+
+function buildAvailableMonths(
+  referenceDate: string = getOperationalToday()
+): Array<{ value: string; label: string; isPastMonth: boolean }> {
+  const [refYearStr, refMonthStr] = referenceDate.split('-');
   const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth();
+  const currentYear = Number(refYearStr) || now.getUTCFullYear();
+  const currentMonth = (Number(refMonthStr) || now.getUTCMonth() + 1) - 1;
   const list: Array<{ value: string; label: string; isPastMonth: boolean }> = [];
 
   for (let offset = 0; offset <= 5; offset++) {
@@ -364,7 +377,7 @@ function buildFallbackMonthlyTarget(targetMonth: string): MonthlyProductionTarge
  */
 async function getMonthlyProductionTarget(monthStr?: string): Promise<MonthlyProductionTarget> {
   const supabase = await createServerSupabaseClient();
-  const targetMonth = monthStr || new Date().toISOString().slice(0, 7);
+  const targetMonth = monthStr || getOperationalToday().slice(0, 7);
 
   const direct = await fetchMonthlyTargetFromTable(supabase, targetMonth);
   if (direct) return direct;
@@ -442,10 +455,14 @@ export async function upsertMonthlyProductionTarget(input: {
 
   await cacheInvalidateTags([
     'table:production_monthly_targets',
+    'config:production_platform_targets',
     'table:production_logs',
     'table:daily_logs',
   ]);
   revalidatePath('/production');
+  revalidatePath('/production/daily-log');
+  revalidatePath('/production/history');
+  revalidatePath('/production/machines');
   revalidatePath('/production/reports');
   revalidatePath('/control-room');
   revalidatePath('/control-room/reports');
@@ -628,7 +645,7 @@ export async function saveProductionPlatformTargets(
     }
   }
 
-  const currentMonth = nowIso.slice(0, 7);
+  const currentMonth = getOperationalToday().slice(0, 7);
   try {
     await supabase.from('production_monthly_targets' as never).upsert(
       {
@@ -1103,14 +1120,32 @@ function computeCappedProgressPct(actual: number, targetValue: number): number {
   return targetValue > 0 ? Number(Math.min(100, (actual / targetValue) * 100).toFixed(1)) : 0;
 }
 
+function computeRemainingCalendarDays(
+  selectedMonth: string,
+  totalDays: number,
+  referenceDate: string
+): number {
+  const refMonth = referenceDate.slice(0, 7);
+  if (selectedMonth < refMonth) {
+    return 0;
+  }
+  if (selectedMonth > refMonth) {
+    return Math.max(1, totalDays);
+  }
+  const refDay = Number(referenceDate.slice(8, 10)) || 1;
+  return Math.max(1, totalDays - refDay + 1);
+}
+
 function buildDepartmentMonthTotals(options: {
   dailyRows: DailyProductionRollupRow[];
   dayMap: Map<string, MutableDayBucket>;
   densities: MaterialDensities;
   target: MonthlyProductionTarget;
   totalDays: number;
+  selectedMonth: string;
+  referenceDate: string;
 }): ProductionMonthReportData['totals'] {
-  const { dailyRows, dayMap, densities, target, totalDays } = options;
+  const { dailyRows, dayMap, densities, target, totalDays, selectedMonth, referenceDate } = options;
   const sums = sumDailyRollupTotals(dailyRows);
   const totalTonnes = sums.coalTonnes + sums.wasteTonnes;
   const stripRatio =
@@ -1122,7 +1157,7 @@ function buildDepartmentMonthTotals(options: {
   );
   const remainingCoalTonnes = Math.max(0, target.coal_target_tonnes - sums.coalTonnes);
   const remainingWasteTonnes = Math.max(0, target.waste_target_tonnes - sums.wasteTonnes);
-  const remainingDays = Math.max(1, totalDays - sums.daysLogged);
+  const remainingDays = computeRemainingCalendarDays(selectedMonth, totalDays, referenceDate);
 
   return {
     ...sums,
@@ -1136,8 +1171,9 @@ function buildDepartmentMonthTotals(options: {
     bcmTargetProgressPct: computeCappedProgressPct(sums.totalBcm, target.bcm_target),
     remainingCoalTonnes,
     remainingWasteTonnes,
-    requiredDailyCoalRate: Math.round(remainingCoalTonnes / remainingDays),
-    requiredDailyWasteRate: Math.round(remainingWasteTonnes / remainingDays),
+    requiredDailyCoalRate: remainingDays > 0 ? Math.round(remainingCoalTonnes / remainingDays) : 0,
+    requiredDailyWasteRate:
+      remainingDays > 0 ? Math.round(remainingWasteTonnes / remainingDays) : 0,
   };
 }
 
@@ -1240,6 +1276,7 @@ async function computeProductionDepartmentReport(
     dozerRollDates
   );
 
+  const referenceDate = getOperationalToday();
   const dailyRows = buildDailyRollupRows(dayMap);
   const totals = buildDepartmentMonthTotals({
     dailyRows,
@@ -1247,11 +1284,14 @@ async function computeProductionDepartmentReport(
     densities,
     target,
     totalDays,
+    selectedMonth,
+    referenceDate,
   });
 
   return {
     selectedMonth,
     monthLabel,
+    referenceDate,
     availableMonths,
     target,
     totals,
@@ -1267,19 +1307,32 @@ export async function getProductionDepartmentData(
   monthStr?: string,
   _deptId?: string
 ): Promise<ProductionMonthReportData> {
-  const availableMonths = buildAvailableMonths();
-  const selectedMonth = monthStr || availableMonths[0]!.value;
+  const referenceDate = getOperationalToday();
+  const availableMonths = buildAvailableMonths(referenceDate);
+  const selectedMonth = resolveSelectedMonth(monthStr, availableMonths[0]!.value);
 
-  return withCache(() => computeProductionDepartmentReport(selectedMonth, availableMonths), {
-    category: CacheCategory.METRICS,
-    keyParts: ['production', 'monthly-report-v3', selectedMonth],
-    tags: [
-      'table:production_logs',
-      'table:daily_logs',
-      'table:hourly_loads',
-      'table:machine_operations',
-    ],
-  });
+  const cached = await withCache(
+    () => computeProductionDepartmentReport(selectedMonth, availableMonths),
+    {
+      category: CacheCategory.METRICS,
+      keyParts: ['production', 'monthly-report-v3', selectedMonth],
+      tags: [
+        'table:production_logs',
+        'table:production_monthly_targets',
+        'table:daily_logs',
+        'table:hourly_loads',
+        'table:excavator_dumper_assignments',
+        'table:dozer_rolls',
+        'table:machine_operations',
+      ],
+    }
+  );
+
+  return {
+    ...cached,
+    referenceDate,
+    availableMonths,
+  };
 }
 
 // ─── Item 3: Production Machines Target Compliance ──────────────────────────
@@ -2258,6 +2311,18 @@ function populatePerformanceContext(options: {
   return ctx;
 }
 
+function resolveAlignedMonthlyTargets(
+  platformMonthly: ProductionPlatformTargets['monthly'],
+  monthTarget: MonthlyProductionTarget
+): ProductionPlatformTargets['monthly'] {
+  return {
+    ...platformMonthly,
+    coalTonnesTarget: monthTarget.coal_target_tonnes,
+    wasteTonnesTarget: monthTarget.waste_target_tonnes,
+    pitBcmTarget: monthTarget.bcm_target,
+  };
+}
+
 function assemblePerformanceData(options: {
   selectedMonth: string;
   monthLabel: string;
@@ -2280,21 +2345,26 @@ function assemblePerformanceData(options: {
     ctx,
     logRows,
   } = options;
+  const alignedMonthlyTargets = resolveAlignedMonthlyTargets(targets.monthly, monthReport.target);
+  const alignedTargets: ProductionPlatformTargets = {
+    ...targets,
+    monthly: alignedMonthlyTargets,
+  };
   const shiftRows = buildPerformanceShiftRows(
     ctx.shiftMap,
     monthReport.dailyRows,
-    targets.shift.pitBcmTarget
+    alignedTargets.shift.pitBcmTarget
   );
   const dailyRows = buildPerformanceDailyRows(
     monthReport.dailyRows,
     ctx.dailyDelayHours,
-    targets.daily.pitBcmTarget
+    alignedTargets.daily.pitBcmTarget
   );
   const weeklyRows = buildPerformanceWeeklyRows(
     selectedMonth,
     totalDays,
     dailyRows,
-    targets.weekly.pitBcmTarget
+    alignedTargets.weekly.pitBcmTarget
   );
   const { delayGroups, totalCombinedDelayHours } = buildCombinedDelayGroups(
     ctx.delayGroupMap,
@@ -2304,14 +2374,14 @@ function assemblePerformanceData(options: {
     selectedMonth,
     monthLabel,
     monthReport.totals,
-    targets.monthly,
+    alignedMonthlyTargets,
     totalCombinedDelayHours
   );
   const foremanSummary = buildForemanSummary({
     endDate,
     monthLabel,
     totals: monthReport.totals,
-    monthlyTargets: targets.monthly,
+    monthlyTargets: alignedMonthlyTargets,
     monthlyRow,
     delayGroups,
     totalCombinedDelayHours,
@@ -2321,7 +2391,7 @@ function assemblePerformanceData(options: {
     selectedMonth,
     monthLabel,
     availableMonths,
-    targets,
+    targets: alignedTargets,
     shiftRows,
     dailyRows,
     weeklyRows,
@@ -2340,7 +2410,7 @@ export async function getProductionPerformanceData(
   deptId?: string
 ): Promise<ProductionPerformanceData> {
   const availableMonths = buildAvailableMonths();
-  const selectedMonth = monthStr || availableMonths[0]!.value;
+  const selectedMonth = resolveSelectedMonth(monthStr, availableMonths[0]!.value);
   const { startDate, endDate, totalDays, monthLabel } = getMonthDateBounds(selectedMonth);
 
   const supabase = await createServerSupabaseClient();

@@ -301,12 +301,32 @@ export interface ExcavatorDumperRef {
   readonly id: string;
   readonly name: string;
   readonly bin_factor: number | null;
+  readonly bin_factor_waste?: number | null;
+  readonly bin_factor_coal?: number | null;
+}
+
+export function resolveDumperBinFactor(
+  dumper:
+    | Pick<ExcavatorDumperRef, 'bin_factor' | 'bin_factor_waste' | 'bin_factor_coal'>
+    | undefined,
+  materialType?: string | null
+): number | null {
+  if (!dumper) return null;
+  const normalized = (materialType ?? '').trim().toLowerCase();
+  if (normalized.startsWith('waste')) {
+    return dumper.bin_factor_waste ?? dumper.bin_factor ?? null;
+  }
+  if (normalized.startsWith('coal')) {
+    return dumper.bin_factor_coal ?? dumper.bin_factor ?? null;
+  }
+  return dumper.bin_factor ?? dumper.bin_factor_waste ?? dumper.bin_factor_coal ?? null;
 }
 
 export interface ExcavatorLoadTableRow {
   readonly machineId: string;
   readonly machineName: string;
   readonly loads: number;
+  readonly binFactor: number | null;
   /** Total material moved (BCM); null when the dumper has no bin factor. */
   readonly totalMaterial: number | null;
 }
@@ -330,6 +350,7 @@ export function buildExcavatorLoadTable(input: {
   readonly excavatorId: string;
   readonly shift: HourlyShift;
   readonly activityId?: string | null;
+  readonly materialType?: string | null;
   readonly loads: readonly ExcavatorLoadSegmentLike[];
   readonly assignments: readonly ExcavatorSavedAssignmentLike[];
   readonly dumpers: readonly ExcavatorDumperRef[];
@@ -348,11 +369,12 @@ export function buildExcavatorLoadTable(input: {
   const rows: ExcavatorLoadTableRow[] = [];
   for (const [machineId, loads] of loadsByMachine) {
     const dumper = dumperById.get(machineId);
-    const binFactor = dumper?.bin_factor ?? null;
+    const binFactor = resolveDumperBinFactor(dumper, input.materialType);
     rows.push({
       machineId,
       machineName: dumper?.name ?? machineId,
       loads,
+      binFactor,
       totalMaterial: binFactor !== null ? roundSmr(loads * binFactor) : null,
     });
   }
@@ -363,12 +385,13 @@ export function buildExcavatorLoadTable(input: {
       if (loadsByMachine.has(a.dumper_machine_id)) continue;
       const dumper = dumperById.get(a.dumper_machine_id);
       const loads = safeCount(a.total_loads);
-      const binFactor = dumper?.bin_factor ?? null;
+      const binFactor = resolveDumperBinFactor(dumper, input.materialType);
       const bcm = a.total_bcm ?? (binFactor !== null ? loads * binFactor : null);
       rows.push({
         machineId: a.dumper_machine_id,
         machineName: dumper?.name ?? a.dumper_machine_id,
         loads,
+        binFactor,
         totalMaterial: bcm !== null ? roundSmr(bcm) : null,
       });
     }
@@ -380,6 +403,49 @@ export function buildExcavatorLoadTable(input: {
     totalLoads: rows.reduce((sum, r) => sum + r.loads, 0),
     totalMaterial: roundSmr(rows.reduce((sum, r) => sum + (r.totalMaterial ?? 0), 0)),
   };
+}
+
+export interface DumperShiftTelemetryDefault {
+  readonly stopSmr: number | null;
+  readonly operatorId: string | null;
+}
+
+/**
+ * Resolves initial Day & Night shift Stop SMR and Operator defaults for each dumper.
+ * `stopSmr` comes from the current shift's `machine_operations.end_smu`;
+ * `operatorId` comes from the current shift or falls back to the most recent prior shift.
+ */
+export function buildInitialDumperShiftTelemetryMap(options: {
+  readonly dumpers: readonly { readonly id: string }[];
+  readonly machineOperations: readonly RawMachineOperationSmrRow[];
+  readonly today: string;
+}): Record<string, DumperShiftTelemetryDefault> {
+  const result: Record<string, DumperShiftTelemetryDefault> = {};
+  const sortedOps = [...options.machineOperations].sort((a, b) =>
+    b.shift_date.localeCompare(a.shift_date)
+  );
+  const shifts: readonly HourlyShift[] = ['day', 'night'];
+
+  for (const dumper of options.dumpers) {
+    for (const shiftType of shifts) {
+      const key = buildExcavatorShiftTelemetryKey(dumper.id, shiftType);
+      const currentOp = findShiftOperation(sortedOps, dumper.id, options.today, shiftType);
+      const priorOpWithOperator = sortedOps.find(
+        (op) =>
+          op.machine_id === dumper.id &&
+          op.operator_id &&
+          (op.shift_date < options.today ||
+            (op.shift_date === options.today && shiftType === 'night' && op.shift_type === 'day'))
+      );
+
+      result[key] = {
+        stopSmr: parseFiniteSmrValue(currentOp?.end_smu),
+        operatorId: currentOp?.operator_id ?? priorOpWithOperator?.operator_id ?? null,
+      };
+    }
+  }
+
+  return result;
 }
 
 /* ─── Site filter grouping & filtering ───────────────────────────────────── */
@@ -446,3 +512,14 @@ export function groupSitesForFilter(
 }
 
 export const MIN_SMR_DELTA_HOURS = 1;
+
+/**
+ * Returns true when a site represents a Plant processing area (e.g. Plant-Brakfontein)
+ * where pit-bound excavators are non-functional and require relocation to Plant.
+ */
+export function isPlantSite(
+  site: { name?: string | null; site_code?: string | null } | null | undefined
+): boolean {
+  if (!site) return false;
+  return /plant/i.test(site.name ?? '') || /plant/i.test(site.site_code ?? '');
+}

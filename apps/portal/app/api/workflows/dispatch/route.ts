@@ -10,6 +10,7 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 import { workflowDispatchSchema } from '@repo/contract';
+import { logger } from '@repo/logger/server';
 import { getAuthenticatedEmployee } from '@repo/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { withBodyLimit } from '@/lib/api/body-limit';
@@ -17,9 +18,8 @@ import { withRateLimit } from '@/lib/api/rate-limit-middleware';
 import { authorizeWorkflowRequest } from '@/lib/api/telemetry-auth';
 import { logError } from '@/lib/errors/error-logger';
 import { triggerTrackedWorkflow } from '@/lib/jobs/workflow-runner';
-import { getWorkflowQueue } from '@/lib/workflows/queue';
+import { getWorkflowQueue, WORKFLOW_JOB_NAME } from '@/lib/workflows/queue';
 
-const WORKFLOW_JOB_NAME = 'execute-workflow';
 const JOB_COMPLETE_RETENTION_SECONDS = 3600;
 const JOB_FAIL_RETENTION_SECONDS = 86_400;
 const MAX_JOB_ATTEMPTS = 3;
@@ -30,30 +30,36 @@ function isBullMqWorkerDeployed(): boolean {
   return process.env.WORKFLOW_WORKER_ENABLED === 'true';
 }
 
-async function handleWorkflowDispatch(req: NextRequest): Promise<NextResponse> {
-  const secretFailure = authorizeWorkflowRequest(req);
-  if (secretFailure) {
-    const principal = await getAuthenticatedEmployee().catch(() => null);
-    if (principal?.employee?.role !== 'admin') {
-      return secretFailure;
-    }
-  }
+interface WorkflowJobPayload {
+  jobId: string;
+  workflowId: string;
+  name: string;
+  nodesCount: number;
+  edgesCount: number;
+  triggeredBy: string;
+  enqueuedAt: string;
+  status: string;
+  idempotencyKey?: string;
+  [key: string]: unknown;
+}
 
-  const rawPayload = await req.json().catch(() => ({}));
-  const parseResult = workflowDispatchSchema.safeParse(rawPayload);
-  if (!parseResult.success) {
-    return NextResponse.json(
-      { success: false, error: { message: 'Invalid payload schema', details: parseResult.error } },
-      { status: 400 }
-    );
-  }
-  const payload = parseResult.data;
+interface DispatchJob {
+  jobId: string;
+  jobData: WorkflowJobPayload;
+}
 
+function buildDispatchJob(payload: {
+  idempotencyKey?: string;
+  workflowId?: string;
+  name?: string;
+  nodes?: unknown[];
+  edges?: unknown[];
+  triggeredBy?: string;
+}): DispatchJob {
   const idempotencyKey = payload.idempotencyKey?.trim();
   const jobId = idempotencyKey
     ? `idem_${idempotencyKey}`
     : `wf_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-
   const jobData = {
     jobId,
     workflowId: payload.workflowId || 'custom_workflow',
@@ -65,36 +71,38 @@ async function handleWorkflowDispatch(req: NextRequest): Promise<NextResponse> {
     status: 'queued',
     ...(idempotencyKey ? { idempotencyKey } : {}),
   };
+  return { jobId, jobData };
+}
 
-  const workerDeployed = isBullMqWorkerDeployed();
-  if (!workerDeployed) {
-    const directResult = await triggerTrackedWorkflow(
+async function executeDirectFallback(jobId: string, jobData: WorkflowJobPayload) {
+  const directResult = await triggerTrackedWorkflow(
+    jobId,
+    `/webhook/${jobData.workflowId}`,
+    jobData,
+    { awaitCompletion: true }
+  );
+  const didSucceed = directResult.status === 'completed';
+  return NextResponse.json(
+    {
+      success: didSucceed,
       jobId,
-      `/webhook/${jobData.workflowId}`,
-      jobData,
-      { awaitCompletion: true }
-    );
-    const didSucceed = directResult.status === 'completed';
-    return NextResponse.json(
-      {
-        success: didSucceed,
-        jobId,
-        queueStatus: didSucceed ? 'executed_direct' : 'failed',
-        workerDeployed: false,
-        details: jobData,
-        ...(directResult.error ? { error: directResult.error } : {}),
-      },
-      { status: didSucceed ? 200 : 502 }
-    );
-  }
+      queueStatus: didSucceed ? 'executed_direct' : 'failed',
+      workerDeployed: false,
+      details: jobData,
+      ...(directResult.error ? { error: directResult.error } : {}),
+    },
+    { status: didSucceed ? 200 : 502 }
+  );
+}
 
+async function enqueueWorkflowJob(jobId: string, jobData: WorkflowJobPayload) {
   const activeQueue = getWorkflowQueue();
   if (!activeQueue) {
     return NextResponse.json(
       {
         success: false,
         queueStatus: 'unavailable',
-        workerDeployed,
+        workerDeployed: true,
         jobId,
         message: 'Workflow queue is not configured (no Redis connection)',
       },
@@ -114,7 +122,7 @@ async function handleWorkflowDispatch(req: NextRequest): Promise<NextResponse> {
       success: true,
       jobId,
       queueStatus: 'enqueued',
-      workerDeployed,
+      workerDeployed: true,
       details: jobData,
     });
   } catch (err: unknown) {
@@ -122,17 +130,47 @@ async function handleWorkflowDispatch(req: NextRequest): Promise<NextResponse> {
       context: 'workflow_dispatch_enqueue_failed',
       jobId,
     });
+    logger.error({
+      event: 'workflow_dispatch_enqueue_failed',
+      jobId,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return NextResponse.json(
       {
         success: false,
         queueStatus: 'unavailable',
-        workerDeployed,
+        workerDeployed: true,
         jobId,
         message: 'Queue unavailable',
       },
       { status: 503 }
     );
   }
+}
+
+async function handleWorkflowDispatch(req: NextRequest): Promise<NextResponse> {
+  const secretFailure = authorizeWorkflowRequest(req);
+  if (secretFailure) {
+    const principal = await getAuthenticatedEmployee().catch(() => null);
+    if (principal?.employee?.role !== 'admin') {
+      return secretFailure;
+    }
+  }
+
+  const rawPayload = await req.json().catch(() => ({}));
+  const parseResult = workflowDispatchSchema.safeParse(rawPayload);
+  if (!parseResult.success) {
+    return NextResponse.json(
+      { success: false, error: { message: 'Invalid payload schema', details: parseResult.error } },
+      { status: 400 }
+    );
+  }
+
+  const { jobId, jobData } = buildDispatchJob(parseResult.data);
+  if (!isBullMqWorkerDeployed()) {
+    return executeDirectFallback(jobId, jobData);
+  }
+  return enqueueWorkflowJob(jobId, jobData);
 }
 
 export async function POST(req: NextRequest) {

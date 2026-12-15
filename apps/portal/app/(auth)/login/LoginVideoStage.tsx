@@ -11,6 +11,7 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 import { useEffect, useRef, useState } from 'react';
+import { INTRO_VIDEO_STATE_EVENT, isIntroVideoActive } from '@/lib/media/intro-video-state';
 
 const VIDEO_STAGE_CONTAINER_CLASS = 'pointer-events-none absolute inset-0 z-0 overflow-hidden';
 
@@ -39,10 +40,29 @@ const VIDEO_SOURCES = [
   '/background/global-background.mp4',
 ] as const;
 
-export function LoginVideoStage() {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [videoFailed, setVideoFailed] = useState(false);
+function shouldPauseStageVideo(mediaQuery: MediaQueryList | null): boolean {
+  return Boolean(
+    mediaQuery?.matches || document.visibilityState === 'hidden' || isIntroVideoActive()
+  );
+}
 
+function PitFeedBeacon({ color }: { color: 'amber' | 'emerald' }) {
+  const pingClass = color === 'amber' ? 'bg-amber-500' : 'bg-emerald-500';
+  const dotClass = color === 'amber' ? 'bg-amber-600' : 'bg-emerald-600';
+  return (
+    <span className="relative flex h-2 w-2">
+      <span
+        className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 motion-reduce:animate-none ${pingClass}`}
+      />
+      <span className={`relative inline-flex h-2 w-2 rounded-full ${dotClass}`} />
+    </span>
+  );
+}
+
+function useStageVideoPlayback(
+  videoRef: React.RefObject<HTMLVideoElement | null>,
+  videoFailed: boolean
+) {
   useEffect(() => {
     const videoEl = videoRef.current;
     if (!videoEl || videoFailed) {
@@ -59,7 +79,7 @@ export function LoginVideoStage() {
     videoEl.playsInline = true;
 
     const syncPlayback = () => {
-      if (mediaQuery?.matches || document.visibilityState === 'hidden') {
+      if (shouldPauseStageVideo(mediaQuery)) {
         videoEl.pause();
         return;
       }
@@ -73,12 +93,33 @@ export function LoginVideoStage() {
     syncPlayback();
 
     document.addEventListener('visibilitychange', syncPlayback);
+    window.addEventListener(INTRO_VIDEO_STATE_EVENT, syncPlayback);
     mediaQuery?.addEventListener('change', syncPlayback);
     return () => {
       document.removeEventListener('visibilitychange', syncPlayback);
+      window.removeEventListener(INTRO_VIDEO_STATE_EVENT, syncPlayback);
       mediaQuery?.removeEventListener('change', syncPlayback);
     };
-  }, [videoFailed]);
+  }, [videoRef, videoFailed]);
+}
+
+function PitFeedBadge() {
+  return (
+    <div className={PIT_FEED_BADGE_CLASS} data-testid="login-video-beacon">
+      <PitFeedBeacon color="amber" />
+      <PitFeedBeacon color="emerald" />
+      <span className="font-mono font-semibold text-[10px] text-amber-900 uppercase tracking-wider">
+        Pit Feed Live
+      </span>
+    </div>
+  );
+}
+
+export function LoginVideoStage() {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoFailed, setVideoFailed] = useState(false);
+
+  useStageVideoPlayback(videoRef, videoFailed);
 
   return (
     <div className={VIDEO_STAGE_CONTAINER_CLASS} aria-hidden="true" data-testid="login-video-stage">
@@ -111,27 +152,15 @@ export function LoginVideoStage() {
         </video>
       ) : (
         <div
-          data-testid="login-aside-mining-poster-fallback"
           className={VIDEO_POSTER_FALLBACK_CLASS}
+          data-testid="login-aside-mining-poster-fallback"
         />
       )}
       <div className={VIDEO_COLOR_WASH_CLASS} data-testid="login-video-color-wash" />
       <div className={STRATA_GRID_CLASS} data-testid="login-video-strata-grid" />
       <div className={SCAN_LINE_CLASS} data-testid="login-video-scan-line" />
       {/* Animated opencast pit bench beacons */}
-      <div className={PIT_FEED_BADGE_CLASS} data-testid="login-video-beacon">
-        <span className="relative flex h-2 w-2">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-75 motion-reduce:animate-none" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-600" />
-        </span>
-        <span className="relative flex h-2 w-2">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75 motion-reduce:animate-none" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600" />
-        </span>
-        <span className="font-mono font-semibold text-[10px] text-amber-900 uppercase tracking-wider">
-          Pit Feed Live
-        </span>
-      </div>
+      <PitFeedBadge />
     </div>
   );
 }

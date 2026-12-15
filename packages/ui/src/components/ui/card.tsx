@@ -17,8 +17,8 @@ const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElemen
     <div
       ref={ref}
       className={cn(
-        'glass-depth-card gold-steel-border gold-steel-border-slim relative isolate rounded-xl border border-white/50 bg-white/75 text-card-foreground shadow-glass-depth backdrop-blur-2xl backdrop-saturate-[1.35]',
-        'transition-all duration-300 ease-glass hover:scale-[1.008] hover:border-white/70 hover:shadow-glass-depth-hover active:scale-[0.995] active:shadow-glass-depth-active',
+        'gold-steel-border gold-steel-border-slim relative isolate rounded-xl border border-white/50 bg-white/75 text-card-foreground shadow-panel backdrop-blur-2xl backdrop-saturate-[1.35]',
+        'transition-all duration-300 ease-glass hover:scale-[1.008] hover:border-white/70 hover:shadow-panel-hover active:scale-[0.995] active:shadow-panel',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/20 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent',
         'motion-reduce:transition-none motion-reduce:active:scale-100 motion-reduce:hover:scale-100',
         className

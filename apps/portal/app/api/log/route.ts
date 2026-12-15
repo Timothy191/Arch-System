@@ -12,8 +12,10 @@
 import { clientLogPayloadSchema } from '@repo/contract';
 import { serverLogger as logger } from '@repo/logger';
 import { NextResponse } from 'next/server';
+import { withRateLimit } from '@/lib/api/rate-limit-middleware';
 
 const HTTP_BAD_REQUEST = 400;
+const CLIENT_LOG_RATE_LIMIT = { windowMs: 60_000, maxRequests: 60 } as const;
 const RESERVED_LOG_KEYS = new Set([
   'level',
   'msg',
@@ -39,7 +41,7 @@ function sanitizeClientData(rawData: unknown): Record<string, unknown> {
   return safeEntries;
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request): Promise<NextResponse> {
   try {
     const rawBody: unknown = await req.json();
     const parsed = clientLogPayloadSchema.safeParse(rawBody);
@@ -72,4 +74,8 @@ export async function POST(req: Request) {
     logger.error({ error }, 'Failed to parse client log payload');
     return NextResponse.json({ success: false }, { status: HTTP_BAD_REQUEST });
   }
+}
+
+export async function POST(req: Request): Promise<NextResponse> {
+  return withRateLimit(req, () => handlePost(req), { customLimit: CLIENT_LOG_RATE_LIMIT });
 }

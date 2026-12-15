@@ -52,6 +52,17 @@ jest.mock('~/lib/dept-context', () => ({
   getDepartmentContext: jest.fn(),
 }));
 
+jest.mock('./actions/operator-roster', () => ({
+  getAccessControlOperatorRoster: jest.fn(async () => ({
+    roster: [],
+    expectedAvailableCount: 0,
+    syncedCount: 0,
+    pendingSyncCount: 0,
+    duplicateCount: 0,
+    isConsistent: true,
+  })),
+}));
+
 jest.mock('./actions', () => ({
   getAccessControlMetrics: jest.fn(),
   getBadgeStatusDistribution: jest.fn(),

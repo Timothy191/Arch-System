@@ -5,9 +5,11 @@ This directory contains agent-related configurations, skills, rules, and memory 
 ## Directories and Files
 
 - `a2a/` - Agent-to-agent communication protocols and configurations.
+- `agentic-engineer/` - Agentic Engineer control plane state and configuration.
 - `agents/` - Definitions of specialized agent personas and their capabilities.
 - `bin/` - Executable scripts and tools for agent operations.
 - `CHECKLIST.md` - Pre-deployment and verification checklists for agents.
+- `command/` - Agent Command charter, executive council roles, evidence standard, permissions matrix, plugin routing, and session protocol.
 - `context/` - Context templates and dynamic context leasing configurations.
 - `GUIDE.md` - Comprehensive guide for working with agents in this ecosystem.
 - `hooks/` - Hook scripts that run at various points in the agent lifecycle.

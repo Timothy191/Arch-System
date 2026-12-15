@@ -23,6 +23,13 @@ jest.mock('@repo/logger', () => ({
   },
 }));
 
+jest.mock('@/lib/api/rate-limit-middleware', () => ({
+  withRateLimit: jest.fn((_req: Request, handler: () => Promise<Response>) => handler()),
+}));
+
+const { withRateLimit } = jest.requireMock('@/lib/api/rate-limit-middleware') as {
+  withRateLimit: jest.Mock;
+};
 const { serverLogger } = jest.requireMock('@repo/logger');
 
 function buildRequest(body: unknown): Request {
@@ -140,5 +147,19 @@ describe('POST /api/log', () => {
       { clientTimestamp: '2026-09-07T00:00:00.000Z', safeKey: 'ok' },
       '[CLIENT] safe log'
     );
+  });
+
+  it('enforces rate limiting via withRateLimit (60 req / 60s)', async () => {
+    const req = buildRequest({ level: 'info', msg: 'rate limit test' });
+    await POST(req);
+    expect(withRateLimit).toHaveBeenCalledWith(req, expect.any(Function), {
+      customLimit: { windowMs: 60_000, maxRequests: 60 },
+    });
+
+    withRateLimit.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Too many requests' }), { status: 429 })
+    );
+    const limitedRes = await POST(req);
+    expect(limitedRes.status).toBe(429);
   });
 });

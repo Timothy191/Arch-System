@@ -164,14 +164,18 @@ if (jestRun.status !== 0) {
 // ── 5. Live Redis Integration Suites (@repo/redis & portal) ─────────────────
 console.log('5️⃣  Executing Redis Integration Test Suites (@repo/redis & portal)...');
 
+const localTcpRedisEnv = {
+  ...process.env,
+  REDIS_INTEGRATION: '1',
+  REDIS_URL: process.env.REDIS_INTEGRATION_URL || 'redis://127.0.0.1:6379',
+};
+delete localTcpRedisEnv.UPSTASH_REDIS_REST_URL;
+delete localTcpRedisEnv.UPSTASH_REDIS_REST_TOKEN;
+
 const redisPortalRun = spawnSync('pnpm', ['--filter', 'portal', 'test:integration'], {
   cwd: ROOT,
   encoding: 'utf8',
-  env: {
-    ...process.env,
-    REDIS_INTEGRATION: '1',
-    REDIS_URL: process.env.REDIS_INTEGRATION_URL || 'redis://127.0.0.1:6379',
-  },
+  env: localTcpRedisEnv,
   timeout: 60000,
 });
 
@@ -187,11 +191,7 @@ if (redisPortalRun.status !== 0) {
 const redisPkgRun = spawnSync('pnpm', ['--filter', '@repo/redis', 'test:integration'], {
   cwd: ROOT,
   encoding: 'utf8',
-  env: {
-    ...process.env,
-    REDIS_INTEGRATION: '1',
-    REDIS_URL: process.env.REDIS_INTEGRATION_URL || 'redis://127.0.0.1:6379',
-  },
+  env: localTcpRedisEnv,
   timeout: 90000,
 });
 

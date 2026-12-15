@@ -11,16 +11,7 @@
 // DISPLAY IS STRICTLY PROHIBITED AND MAY RESULT IN LEGAL ACTION.
 
 import { GlassCard } from '@repo/ui/GlassCard';
-import {
-  CheckCircle2,
-  Clock,
-  Filter,
-  Lock,
-  PlusCircle,
-  Save,
-  Search,
-  Sparkles,
-} from 'lucide-react';
+import { CheckCircle2, Clock, Filter, PlusCircle, Save, Search, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   computeMachineOverviewMetrics,
@@ -91,7 +82,7 @@ const PRESET_THREE_HOURS = 3.0;
 const PRESET_FOUR_HOURS = 4.0;
 const PRESET_SIX_HOURS = 6.0;
 const ALLOWANCE_DIFF_EPSILON = 0.01;
-const DECIMAL_PLACES_TWO = 2;
+const _DECIMAL_PLACES_TWO = 2;
 
 const DURATION_PRESETS: readonly number[] = [
   0,
@@ -125,7 +116,7 @@ const QUICK_COMMENT_TEMPLATES: Readonly<Record<OverviewDelayGroup, readonly stri
   ],
 };
 
-const GROUP_PILL_ACTIVE: Record<OverviewDelayGroup, string> = {
+const _GROUP_PILL_ACTIVE: Record<OverviewDelayGroup, string> = {
   production: 'border-sky-500/40 bg-sky-500/15 text-sky-900 shadow-2xs',
   nonProduction: 'border-amber-500/40 bg-amber-500/15 text-amber-900 shadow-2xs',
   engineering: 'border-rose-500/40 bg-rose-500/15 text-rose-900 shadow-2xs',
@@ -137,7 +128,7 @@ const GROUP_LABELS: Record<OverviewDelayGroup, string> = {
   engineering: 'Engineering & Breakdown',
 };
 
-const PILL_BTN_BASE =
+const _PILL_BTN_BASE =
   'cursor-pointer rounded-full border px-2.5 py-1 font-semibold text-xs transition-colors';
 const INPUT_CONTROL_BASE =
   'w-full rounded-lg border border-[var(--border-default)] bg-white px-2.5 py-1.5 font-medium text-[var(--text-heading)] text-xs focus:outline-none focus:ring-2 focus:ring-[var(--accent-blue)]';
@@ -202,7 +193,7 @@ export function QuickDelayLoggerPanel({
   const activeColumnMeta =
     OVERVIEW_DELAY_COLUMNS.find((c) => c.key === activeDelayKey) ?? OVERVIEW_DELAY_COLUMNS[0]!;
   const currentDelayVal = selectedRow.delays[activeColumnMeta.key] ?? 0;
-  const groupColumns = OVERVIEW_DELAY_COLUMNS.filter((c) => c.delayGroup === activeDelayGroup);
+  const _groupColumns = OVERVIEW_DELAY_COLUMNS.filter((c) => c.delayGroup === activeDelayGroup);
 
   const nonZeroDelays = OVERVIEW_DELAY_COLUMNS.filter((col) => {
     const hours = selectedRow.delays[col.key] ?? 0;
@@ -212,7 +203,7 @@ export function QuickDelayLoggerPanel({
     );
   });
 
-  const handleSelectGroup = (group: OverviewDelayGroup) => {
+  const _handleSelectGroup = (group: OverviewDelayGroup) => {
     setActiveDelayGroup(group);
     const firstInGroup = OVERVIEW_DELAY_COLUMNS.find((c) => c.delayGroup === group);
     if (firstInGroup) {
@@ -274,11 +265,11 @@ export function QuickDelayLoggerPanel({
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* STEP 1: Machine, SMR & Operator (4 cols) */}
+          {/* STEP 1: Machine (4 cols) */}
           <div className="space-y-2.5 rounded-xl border border-black/[0.06] bg-[var(--bg-secondary)]/50 p-3 lg:col-span-4">
             <div className="flex items-center justify-between">
               <span className="font-bold text-[11px] text-[var(--accent-blue)] uppercase tracking-wider">
-                1. Machine &amp; Shift SMR
+                1. Select Machine
               </span>
               <span className="font-mono text-[10px] text-[var(--text-secondary)]">
                 Avail {metrics.availabilityPercent.toFixed(1)}% · Util{' '}
@@ -304,133 +295,55 @@ export function QuickDelayLoggerPanel({
                 ))}
               </select>
             </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-1 flex items-center gap-1 font-semibold text-[11px] text-[var(--text-secondary)]">
-                  <Lock className="h-3 w-3 text-slate-500" />
-                  Start SMR (h)
-                </label>
-                <input
-                  type="number"
-                  readOnly
-                  aria-readonly="true"
-                  aria-label="Quick Start SMR"
-                  value={selectedRow.startSmr}
-                  className="w-full cursor-not-allowed rounded-lg border border-slate-300 bg-slate-100/90 px-2.5 py-1.5 font-mono text-slate-700 text-xs"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block font-semibold text-[11px] text-[var(--text-secondary)]">
-                  Stop SMR (h)
-                </label>
-                <input
-                  type="number"
-                  step="0.1"
-                  min={selectedRow.startSmr}
-                  max={Number((selectedRow.startSmr + MAX_SHIFT_HOURS).toFixed(DECIMAL_PLACES_TWO))}
-                  aria-label="Quick Stop SMR"
-                  value={selectedRow.stopSmr}
-                  onChange={(e) =>
-                    onUpdateSmr(selectedRow.machineId, {
-                      field: 'stopSmr',
-                      rawValue: e.target.value,
-                    })
-                  }
-                  className={`${INPUT_CONTROL_BASE} font-mono`}
-                />
-              </div>
-            </div>
-            {selectedRow.error?.includes('SMR') && (
-              <p
-                data-testid="quick-smr-error-banner"
-                className="rounded-md border border-red-500/30 bg-red-500/10 px-2 py-1 font-semibold text-[10px] text-red-700"
-              >
-                {selectedRow.error}
-              </p>
-            )}
-
-            <div>
-              <label className="mb-1 block font-semibold text-[11px] text-[var(--text-secondary)]">
-                Assigned Operator
-              </label>
-              <select
-                aria-label="Quick Operator"
-                value={selectedRow.operatorId ?? ''}
-                onChange={(e) => onUpdateOperator(selectedRow.machineId, e.target.value)}
-                className={INPUT_CONTROL_BASE}
-              >
-                <option value="">
-                  {selectedRow.operatorName ? selectedRow.operatorName : 'Select operator...'}
-                </option>
-                {operators.map((op) => (
-                  <option key={op.id} value={op.id}>
-                    {op.fullName} ({op.employeeCode})
-                  </option>
-                ))}
-              </select>
-            </div>
           </div>
 
-          {/* STEP 2: Delay Category, Reason & Duration Chips (5 cols) */}
+          {/* STEP 2: Delay Category Dropdown & Delay Amount (5 cols) */}
           <div className="space-y-2.5 rounded-xl border border-black/[0.06] bg-[var(--bg-secondary)]/50 p-3 lg:col-span-5">
             <div className="flex items-center justify-between">
               <span className="font-bold text-[11px] text-[var(--accent-blue)] uppercase tracking-wider">
-                2. Delay Category &amp; Hours
+                2. Delay Category &amp; Amount
               </span>
               <span className="font-mono text-[10px] text-[var(--text-secondary)]">
                 Std Allowances: 2.4h pre-filled
               </span>
             </div>
 
-            {/* Category Tabs */}
-            <div className="flex flex-wrap gap-1.5">
-              {(['production', 'nonProduction', 'engineering'] as const).map((group) => (
-                <button
-                  key={group}
-                  type="button"
-                  onClick={() => handleSelectGroup(group)}
-                  className={`${PILL_BTN_BASE} ${
-                    activeDelayGroup === group
-                      ? GROUP_PILL_ACTIVE[group]
-                      : 'border-[var(--border-default)] bg-white text-[var(--text-secondary)] hover:text-[var(--text-heading)]'
-                  }`}
-                >
-                  {GROUP_LABELS[group]}
-                </button>
-              ))}
+            <div>
+              <label className="mb-1 block font-semibold text-[11px] text-[var(--text-secondary)]">
+                Delay Category
+              </label>
+              <select
+                aria-label="Delay Category"
+                data-testid="quick-delay-category-select"
+                value={activeDelayKey}
+                onChange={(e) => {
+                  const nextKey = e.target.value as typeof activeDelayKey;
+                  setActiveDelayKey(nextKey);
+                  const matched = OVERVIEW_DELAY_COLUMNS.find((c) => c.key === nextKey);
+                  if (matched) setActiveDelayGroup(matched.delayGroup);
+                }}
+                className={INPUT_CONTROL_BASE}
+              >
+                {(['production', 'nonProduction', 'engineering'] as const).map((group) => (
+                  <optgroup key={group} label={GROUP_LABELS[group]}>
+                    {OVERVIEW_DELAY_COLUMNS.filter((c) => c.delayGroup === group).map((col) => {
+                      const val = selectedRow.delays[col.key] ?? 0;
+                      return (
+                        <option key={col.key} value={col.key}>
+                          {col.label} ({val.toFixed(1)}h)
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                ))}
+              </select>
             </div>
 
-            {/* Specific Delay Reason Buttons */}
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {groupColumns.map((col) => {
-                const val = selectedRow.delays[col.key] ?? 0;
-                const isSelected = activeDelayKey === col.key;
-                return (
-                  <button
-                    key={col.key}
-                    type="button"
-                    onClick={() => setActiveDelayKey(col.key)}
-                    className={`cursor-pointer rounded-lg border px-2.5 py-1 font-medium text-xs transition-all ${
-                      isSelected
-                        ? 'gold-steel-border gold-steel-border-slim border-[var(--accent-blue)] bg-[var(--accent-blue)]/15 font-bold text-[var(--text-heading)]'
-                        : 'border-[var(--border-default)] bg-white text-[var(--text-secondary)] hover:bg-white/90'
-                    }`}
-                  >
-                    <span>{col.label}</span>
-                    <span className="ml-1.5 rounded bg-black/[0.06] px-1 py-0.2 font-mono text-[10px]">
-                      {val.toFixed(1)}h
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Duration Input + Quick Preset Chips */}
+            {/* Delay Amount Section + >= 1.0h Indicator */}
             <div className="rounded-lg border border-black/[0.06] bg-white p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="font-semibold text-[var(--text-heading)] text-xs">
-                  {activeColumnMeta.label} Hours:
+                  {activeColumnMeta.label} Delay Amount:
                   {activeColumnMeta.key === 'lunches' && ' (Locked at 0.5h)'}
                   {activeColumnMeta.key === 'safetyTalks' && ' (Min 0.5h)'}
                 </label>
@@ -459,6 +372,25 @@ export function QuickDelayLoggerPanel({
                   />
                   <span className="font-mono text-[11px] text-[var(--text-secondary)]">hrs</span>
                 </div>
+              </div>
+
+              <div className="mt-1.5 flex items-center justify-between">
+                <span
+                  data-testid="quick-delay-threshold-badge"
+                  className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono font-semibold text-[10px] ${
+                    currentDelayVal >= 1
+                      ? 'border border-amber-300 bg-amber-50 text-amber-800'
+                      : currentDelayVal > 0
+                        ? 'border border-sky-200 bg-sky-50 text-sky-800'
+                        : 'border border-slate-200 bg-slate-50 text-slate-600'
+                  }`}
+                >
+                  {currentDelayVal >= 1
+                    ? `≥ 1.0h delay logged (${currentDelayVal.toFixed(1)}h)`
+                    : currentDelayVal > 0
+                      ? `Under 1.0h (${currentDelayVal.toFixed(1)}h)`
+                      : 'No delay (0.0h)'}
+                </span>
               </div>
 
               {activeColumnMeta.key !== 'lunches' && (

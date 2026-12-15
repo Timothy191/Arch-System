@@ -280,7 +280,7 @@ function DepartmentCard({
   return (
     <div className={cn('h-full', department.gridSpan)}>
       <div
-        className="uiverse-card gold-steel-border group interactive-element relative h-full w-full shadow-[0_12px_24px_-6px_rgba(0,0,0,0.08),0_8px_16px_-4px_rgba(0,0,0,0.04),0_0_0_1px_rgba(255,255,255,0.7)_inset,0_1px_2px_rgba(0,0,0,0.04)_inset] outline-none ring-1 ring-black/[0.06] hover:shadow-[0_20px_40px_-8px_rgba(0,0,0,0.16),0_12px_24px_-4px_rgba(0,0,0,0.08),0_0_0_1px_rgba(255,255,255,0.85)_inset,0_2px_4px_rgba(0,0,0,0.08)_inset] hover:ring-arch-accent-blue/35 motion-safe:transition-[transform,box-shadow] motion-safe:duration-200 motion-safe:ease-out motion-safe:hover:-translate-y-0.5"
+        className="uiverse-card gold-steel-border group interactive-element relative h-full w-full shadow-panel outline-none ring-1 ring-black/[0.06] hover:shadow-panel-hover hover:ring-arch-accent-blue/35 motion-safe:transition-[transform,box-shadow] motion-safe:duration-200 motion-safe:ease-out motion-safe:hover:-translate-y-1"
         data-testid={`dept-card-${department.name}`}
       >
         {/* Navigation Loading Overlay */}

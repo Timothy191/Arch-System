@@ -166,7 +166,6 @@ export function ProductionTargetsPanel({ initialTargets }: ProductionTargetsPane
                 <Target className="h-5 w-5 text-[var(--accent-blue)]" />
                 Production Targets Workspace
               </h2>
-              <Divider className="my-4 h-px bg-[var(--accent-blue)]/50" />
               <Badge
                 variant="outline"
                 className="border-emerald-500/25 bg-emerald-500/10 font-mono text-emerald-700 text-xs"
@@ -209,6 +208,8 @@ export function ProductionTargetsPanel({ initialTargets }: ProductionTargetsPane
             </Button>
           </div>
         </div>
+
+        <Divider className="my-4" />
 
         {savedNotice && (
           <div

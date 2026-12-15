@@ -15,6 +15,7 @@
 // needs a server.
 module.exports = {
   testEnvironment: 'node',
+  testTimeout: 20000,
   transform: {
     '^.+\\.tsx?$': ['@swc/jest'],
   },

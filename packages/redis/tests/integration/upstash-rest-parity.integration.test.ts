@@ -40,6 +40,7 @@ const describeRest = REST_URL && REST_TOKEN ? describe : describe.skip;
 describeRest('Upstash REST transport parity', () => {
   const runId = `it-rest-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const originalRedisUrl = process.env.REDIS_URL;
+  const originalRestToken = process.env.UPSTASH_REDIS_REST_TOKEN;
 
   beforeAll(() => {
     // An http(s) REDIS_URL selects the REST adapter regardless of NODE_ENV.
@@ -52,10 +53,15 @@ describeRest('Upstash REST transport parity', () => {
     // closed and the TCP URL is restored. The stats flush timer (5s, unref'd)
     // would otherwise fire after teardown, reconnect over TCP, and leave an
     // open socket that keeps Jest alive.
-    await flushStats();
-    await closeRedis();
-    if (originalRedisUrl === undefined) delete process.env.REDIS_URL;
-    else process.env.REDIS_URL = originalRedisUrl;
+    try {
+      await flushStats();
+      await closeRedis();
+    } finally {
+      if (originalRedisUrl === undefined) delete process.env.REDIS_URL;
+      else process.env.REDIS_URL = originalRedisUrl;
+      if (originalRestToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      else process.env.UPSTASH_REDIS_REST_TOKEN = originalRestToken;
+    }
   });
 
   it('selects the serverless REST transport', async () => {

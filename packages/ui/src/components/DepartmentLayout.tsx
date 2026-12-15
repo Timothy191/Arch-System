@@ -444,7 +444,7 @@ export function DepartmentLayout({
         ref={sidebarRef}
         aria-label={`${department.displayName} navigation sidebar`}
         className={cn(
-          'group/sidebar liquid-glass-light gold-steel-border fixed top-14 bottom-12 left-0 z-navigation flex w-60 flex-col overflow-hidden rounded-r-3xl border-accent-gold/40 bg-white/90 shadow-window transition-transform duration-300 motion-reduce:transition-none',
+          'group/sidebar liquid-glass-light gold-steel-border fixed top-14 bottom-12 left-0 z-navigation flex w-60 flex-col overflow-hidden rounded-r-3xl border-accent-gold/40 bg-white/90 shadow-panel-lg transition-transform duration-300 motion-reduce:transition-none',
           isPinned || isOpen ? 'translate-x-0' : '-translate-x-[calc(100%-12px)]'
         )}
         style={{ borderRight: '1px solid var(--accent-gold-border)' }}

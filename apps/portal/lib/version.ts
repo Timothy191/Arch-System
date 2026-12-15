@@ -26,10 +26,18 @@ export const APP_VERSION: string =
   '1.6.2';
 
 export const GIT_COMMIT_SHA: string =
-  process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || generated.GIT_COMMIT_SHA || 'dev';
+  (process.env.VERCEL_GIT_COMMIT_SHA || process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA)?.slice(
+    0,
+    7
+  ) ||
+  generated.GIT_COMMIT_SHA ||
+  'dev';
 
 export const GIT_COMMIT_FULL: string =
-  process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA || generated.GIT_COMMIT_FULL || 'dev';
+  process.env.VERCEL_GIT_COMMIT_SHA ||
+  process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ||
+  generated.GIT_COMMIT_FULL ||
+  'dev';
 
 export const BUILD_TIMESTAMP: string = generated.BUILD_TIMESTAMP || new Date().toISOString();
 

@@ -153,6 +153,18 @@ describe('excavator-shift-hydration', () => {
       ]);
       expect(wasteTable.totalLoads).toBe(5);
       expect(wasteTable.totalMaterial).toBe(125);
+
+      const adtDumpers = [
+        {
+          id: 'dt-01',
+          name: 'DT-01',
+          bin_factor: 20.3,
+          bin_factor_waste: 14.0,
+          bin_factor_coal: 20.3,
+        },
+      ];
+      expect(buildCategoryLoadTable(ledger.Waste, adtDumpers, 'Waste').totalMaterial).toBe(70);
+      expect(buildCategoryLoadTable(ledger.Waste, adtDumpers, 'Coal').totalMaterial).toBe(101.5);
     });
   });
 

@@ -39,10 +39,17 @@ export interface DailyProductionRollupRow {
   stripRatio: number;
 }
 
+export interface ProductionMonthOption {
+  value: string;
+  label: string;
+  isPastMonth: boolean;
+}
+
 export interface ProductionMonthReportData {
   selectedMonth: string;
   monthLabel: string;
-  availableMonths: Array<{ value: string; label: string; isPastMonth: boolean }>;
+  referenceDate?: string;
+  availableMonths: ProductionMonthOption[];
   target: MonthlyProductionTarget;
   totals: {
     coalTonnes: number;

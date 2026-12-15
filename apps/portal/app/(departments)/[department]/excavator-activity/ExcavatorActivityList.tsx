@@ -126,12 +126,14 @@ export const ExcavatorActivityList = memo(function ExcavatorActivityList({
 
   return (
     <div className="space-y-6">
-      <h3 className="font-medium text-[var(--text-heading)] text-lg">Today&apos;s Activity</h3>
+      <GlassCard className="px-4 py-3">
+        <h3 className="font-semibold text-[var(--text-heading)] text-lg">Today&apos;s Activity</h3>
+      </GlassCard>
 
       {siteEntries.map(([siteKey, { siteName, dayOps, nightOps, siteBcm, siteLoads }]) => (
         <div key={siteKey} className="space-y-3">
           {/* Site header */}
-          <div className="flex items-center justify-between border-[var(--border-default)] border-b pb-2">
+          <GlassCard className="flex items-center justify-between px-4 py-2.5">
             <h4 className="flex items-center gap-2 font-medium text-[var(--text-heading)] text-base">
               <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-blue)]" />
               {siteName}
@@ -146,12 +148,12 @@ export const ExcavatorActivityList = memo(function ExcavatorActivityList({
                 </span>
               )}
             </div>
-          </div>
+          </GlassCard>
 
           {/* Day shift */}
           {dayOps.length > 0 && (
             <div className="space-y-2">
-              <h5 className="ml-4 flex items-center gap-1.5 font-medium text-accent-blue text-xs">
+              <h5 className="ml-1 inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-elevated)]/90 px-3 py-1 font-semibold text-accent-blue text-xs shadow-sm">
                 <span className="h-1.5 w-1.5 rounded-full bg-accent-blue" />
                 Day Shift
               </h5>
@@ -170,8 +172,8 @@ export const ExcavatorActivityList = memo(function ExcavatorActivityList({
           {/* Night shift */}
           {nightOps.length > 0 && (
             <div className="space-y-2">
-              <h5 className="ml-4 flex items-center gap-1.5 font-medium text-indigo-400 text-xs">
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+              <h5 className="ml-1 inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-elevated)]/90 px-3 py-1 font-semibold text-indigo-700 text-xs shadow-sm">
+                <span className="h-1.5 w-1.5 rounded-full bg-indigo-700" />
                 Night Shift
               </h5>
               <div className="space-y-2">
@@ -277,85 +279,85 @@ function DumperAssignmentsSection({
   totalLoads: number;
   totalBcm: number;
 }) {
-  if (assignments.length > 0) {
+  if (assignments.length === 0) {
+    if (isRegularMachine) {
+      return (
+        <p className="py-2 text-center font-medium text-accent-green text-sm">
+          Logged as regular machine ({activity.material_type})
+        </p>
+      );
+    }
     return (
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-[var(--border-default)] border-b">
-              <th
-                scope="col"
-                className="px-2 py-1.5 text-left font-medium text-[var(--text-muted)] text-xs"
-              >
-                Dumper
-              </th>
-              <th
-                scope="col"
-                className="px-2 py-1.5 text-left font-medium text-[var(--text-muted)] text-xs"
-              >
-                Material
-              </th>
-              <th
-                scope="col"
-                className="px-2 py-1.5 text-right font-medium text-[var(--text-muted)] text-xs"
-              >
-                Loads
-              </th>
-              <th
-                scope="col"
-                className="px-2 py-1.5 text-right font-medium text-[var(--text-muted)] text-xs"
-              >
-                BCM
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {assignments.map((assignment) => (
-              <tr key={assignment.id} className="border-[var(--border-default)]/30 border-b">
-                <td className="px-2 py-1.5 text-[var(--text-heading)]">
-                  {assignment.dumper?.name || 'Unknown'}
-                  <span className="ml-1 text-[var(--text-muted)] text-xs">
-                    ({assignment.dumper?.machine_type || ''})
-                  </span>
-                </td>
-                <td className="px-2 py-1.5 text-[var(--text-muted)]">{assignment.material_type}</td>
-                <td className="px-2 py-1.5 text-right text-[var(--text-heading)]">
-                  {assignment.total_loads}
-                </td>
-                <td className="px-2 py-1.5 text-right font-medium text-[var(--accent-blue)]">
-                  {(assignment.total_bcm || 0).toFixed(1)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="border-[var(--border-default)] border-t">
-              <td
-                colSpan={2}
-                className="px-2 py-1.5 font-medium text-[var(--text-heading)] text-xs"
-              >
-                Total
-              </td>
-              <td className="px-2 py-1.5 text-right font-medium text-[var(--text-heading)] text-xs">
-                {totalLoads}
-              </td>
-              <td className="px-2 py-1.5 text-right font-medium text-[var(--accent-blue)] text-xs">
-                {totalBcm.toFixed(1)}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <p className="py-2 text-center text-[var(--text-muted)] text-sm">No dumper assignments</p>
     );
   }
-  if (isRegularMachine) {
-    return (
-      <p className="py-2 text-center font-medium text-accent-green text-sm">
-        Logged as regular machine ({activity.material_type})
-      </p>
-    );
-  }
-  return <p className="py-2 text-center text-[var(--text-muted)] text-sm">No dumper assignments</p>;
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-[var(--border-default)] border-b">
+            <th
+              scope="col"
+              className="px-2 py-1.5 text-left font-medium text-[var(--text-muted)] text-xs"
+            >
+              Dumper
+            </th>
+            <th
+              scope="col"
+              className="px-2 py-1.5 text-left font-medium text-[var(--text-muted)] text-xs"
+            >
+              Material
+            </th>
+            <th
+              scope="col"
+              className="px-2 py-1.5 text-right font-medium text-[var(--text-muted)] text-xs"
+            >
+              Loads
+            </th>
+            <th
+              scope="col"
+              className="px-2 py-1.5 text-right font-medium text-[var(--text-muted)] text-xs"
+            >
+              BCM
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {assignments.map((assignment) => (
+            <tr key={assignment.id} className="border-[var(--border-default)]/30 border-b">
+              <td className="px-2 py-1.5 text-[var(--text-heading)]">
+                {assignment.dumper?.name || 'Unknown'}
+                <span className="ml-1 text-[var(--text-muted)] text-xs">
+                  ({assignment.dumper?.machine_type || ''})
+                </span>
+              </td>
+              <td className="px-2 py-1.5 text-[var(--text-muted)]">{assignment.material_type}</td>
+              <td className="px-2 py-1.5 text-right text-[var(--text-heading)]">
+                {assignment.total_loads}
+              </td>
+              <td className="px-2 py-1.5 text-right font-medium text-[var(--accent-blue)]">
+                {(assignment.total_bcm || 0).toFixed(1)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-[var(--border-default)] border-t">
+            <td colSpan={2} className="px-2 py-1.5 font-medium text-[var(--text-heading)] text-xs">
+              Total
+            </td>
+            <td className="px-2 py-1.5 text-right font-medium text-[var(--text-heading)] text-xs">
+              {totalLoads}
+            </td>
+            <td className="px-2 py-1.5 text-right font-medium text-[var(--accent-blue)] text-xs">
+              {totalBcm.toFixed(1)}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
 }
 
 function MetricsRow({
