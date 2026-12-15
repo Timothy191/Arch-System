@@ -12,6 +12,7 @@
 
 import { cn } from '@repo/ui/lib/utils';
 import { Suspense, useEffect, useRef, useState } from 'react';
+import { INTRO_VIDEO_STATE_EVENT, isIntroVideoActive } from '@/lib/media/intro-video-state';
 
 const BACKGROUND_VIDEO_SRC = '/background/global-background.mp4';
 
@@ -46,7 +47,7 @@ function RouteBackgroundInner({ className, veilClassName }: RouteBackgroundProps
     videoEl.playsInline = true;
 
     const syncPlayback = () => {
-      if (mediaQuery?.matches || document.visibilityState === 'hidden') {
+      if (mediaQuery?.matches || document.visibilityState === 'hidden' || isIntroVideoActive()) {
         videoEl.pause();
         return;
       }
@@ -56,9 +57,11 @@ function RouteBackgroundInner({ className, veilClassName }: RouteBackgroundProps
     syncPlayback();
 
     document.addEventListener('visibilitychange', syncPlayback);
+    window.addEventListener(INTRO_VIDEO_STATE_EVENT, syncPlayback);
     mediaQuery?.addEventListener('change', syncPlayback);
     return () => {
       document.removeEventListener('visibilitychange', syncPlayback);
+      window.removeEventListener(INTRO_VIDEO_STATE_EVENT, syncPlayback);
       mediaQuery?.removeEventListener('change', syncPlayback);
     };
   }, [videoFailed]);

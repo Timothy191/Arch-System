@@ -14,6 +14,7 @@ import { Logo } from '@repo/ui/Logo';
 import { SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { setIntroVideoActive } from '@/lib/media/intro-video-state';
 
 export const INTRO_VIDEO_STORAGE_KEY = 'arch_intro_seen';
 
@@ -21,7 +22,7 @@ const DEFAULT_PRIMARY_VIDEO_SRC = '/video/intro.mp4';
 const DEFAULT_FALLBACK_VIDEO_SRC = '/background/global-background.mp4';
 const DEFAULT_POSTER_SRC = '/images/departments/overview.webp';
 const FADE_DURATION_MS = 300;
-const DEFAULT_MAX_DURATION_MS = 30_000;
+const DEFAULT_MAX_DURATION_MS = 12_000;
 
 const OVERLAY_CONTAINER_CLASS =
   'fixed inset-0 z-[120] flex flex-col justify-between overflow-hidden bg-zinc-50 transition-opacity duration-300';
@@ -64,6 +65,7 @@ export interface IntroVideoOverlayProps {
   poster?: string;
   storageKey?: string;
   maxDurationMs?: number;
+  hasAudio?: boolean;
 }
 
 function readIntroSeen(storageKey: string): boolean {
@@ -95,9 +97,11 @@ export function IntroVideoOverlay({
   poster = DEFAULT_POSTER_SRC,
   storageKey = INTRO_VIDEO_STORAGE_KEY,
   maxDurationMs = DEFAULT_MAX_DURATION_MS,
+  hasAudio = false,
 }: IntroVideoOverlayProps) {
   const [phase, setPhase] = useState<OverlayPhase>('checking');
   const [isMuted, setIsMuted] = useState(true);
+  const [audioAvailable, setAudioAvailable] = useState(hasAudio);
   const [sourceIndex, setSourceIndex] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -125,6 +129,45 @@ export function IntroVideoOverlay({
     }
     setPhase('playing');
   }, [storageKey]);
+
+  useEffect(() => {
+    if (hasAudio) {
+      setAudioAvailable(true);
+    }
+  }, [hasAudio]);
+
+  useEffect(() => {
+    if (phase !== 'playing') {
+      setIntroVideoActive(false);
+      return undefined;
+    }
+    setIntroVideoActive(true);
+    return () => {
+      setIntroVideoActive(false);
+    };
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase !== 'playing') return undefined;
+    const videoEl = videoRef.current;
+    if (!videoEl) return undefined;
+
+    videoEl.defaultMuted = true;
+    videoEl.muted = true;
+    videoEl.playsInline = true;
+
+    try {
+      const playResult = videoEl.play?.();
+      if (playResult && typeof playResult.catch === 'function') {
+        void playResult.catch(() => {
+          handleComplete();
+        });
+      }
+    } catch {
+      handleComplete();
+    }
+    return undefined;
+  }, [phase, sourceIndex, handleComplete]);
 
   useEffect(() => {
     if (phase !== 'fading') return undefined;
@@ -156,6 +199,16 @@ export function IntroVideoOverlay({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [phase, maxDurationMs, handleComplete]);
+
+  const handleLoadedMetadata = useCallback(() => {
+    const video = videoRef.current as
+      | (HTMLVideoElement & { mozHasAudio?: boolean; audioTracks?: { length: number } })
+      | null;
+    if (!video) return;
+    if (video.mozHasAudio === true || (video.audioTracks && video.audioTracks.length > 0)) {
+      setAudioAvailable(true);
+    }
+  }, []);
 
   const handleVideoError = useCallback(() => {
     if (sourceIndex + 1 < sources.length) {
@@ -199,6 +252,7 @@ export function IntroVideoOverlay({
           preload="auto"
           onEnded={handleComplete}
           onError={handleVideoError}
+          onLoadedMetadata={handleLoadedMetadata}
         />
         <div className={VIDEO_VIGNETTE_CLASS} aria-hidden="true" />
       </div>
@@ -211,20 +265,22 @@ export function IntroVideoOverlay({
       </div>
 
       <div className={BOTTOM_BAR_CLASS}>
-        <button
-          type="button"
-          data-testid="intro-video-mute-toggle"
-          onClick={handleToggleMute}
-          aria-label={isMuted ? 'Unmute intro video' : 'Mute intro video'}
-          className={MUTE_BUTTON_CLASS}
-        >
-          {isMuted ? (
-            <VolumeX className="h-4 w-4 shrink-0 text-amber-800" />
-          ) : (
-            <Volume2 className="h-4 w-4 shrink-0 text-amber-800" />
-          )}
-          <span>{isMuted ? 'Unmute' : 'Mute'}</span>
-        </button>
+        {audioAvailable && (
+          <button
+            type="button"
+            data-testid="intro-video-mute-toggle"
+            onClick={handleToggleMute}
+            aria-label={isMuted ? 'Unmute intro video' : 'Mute intro video'}
+            className={MUTE_BUTTON_CLASS}
+          >
+            {isMuted ? (
+              <VolumeX className="h-4 w-4 shrink-0 text-amber-800" />
+            ) : (
+              <Volume2 className="h-4 w-4 shrink-0 text-amber-800" />
+            )}
+            <span>{isMuted ? 'Unmute' : 'Mute'}</span>
+          </button>
+        )}
 
         <button
           type="button"
