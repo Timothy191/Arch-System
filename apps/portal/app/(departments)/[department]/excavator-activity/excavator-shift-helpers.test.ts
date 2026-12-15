@@ -19,6 +19,7 @@ import {
   groupSitesForFilter,
   isExcavatorOperator,
   normalizeDelayHours,
+  resolveDumperBinFactor,
   sortExcavatorsForLog,
   validateStopSmrCap,
 } from './excavator-shift-helpers';
@@ -253,6 +254,69 @@ describe('excavator-shift-helpers', () => {
 
       const onlyBrak = groupSitesForFilter([sites[1]!]);
       expect(onlyBrak.map((g) => g.key)).toEqual(['brakfontein']);
+    });
+  });
+
+  describe('resolveDumperBinFactor & material-aware load table', () => {
+    it('selects bin_factor_waste for Waste and bin_factor_coal for Coal with fallback to bin_factor', () => {
+      const adt = {
+        id: 'dt-46',
+        name: 'DT-46',
+        bin_factor: 20.3,
+        bin_factor_waste: 14.0,
+        bin_factor_coal: 20.3,
+      };
+      expect(resolveDumperBinFactor(adt, 'Waste')).toBe(14.0);
+      expect(resolveDumperBinFactor(adt, 'Waste - Interburden')).toBe(14.0);
+      expect(resolveDumperBinFactor(adt, 'Coal')).toBe(20.3);
+      expect(resolveDumperBinFactor(adt, 'Coal - 4#Upper')).toBe(20.3);
+      expect(
+        resolveDumperBinFactor(
+          { bin_factor: 25, bin_factor_waste: null, bin_factor_coal: null },
+          'Waste'
+        )
+      ).toBe(25);
+      expect(resolveDumperBinFactor(undefined, 'Waste')).toBeNull();
+    });
+
+    it('computes 2254 BCM for 161 Waste - Interburden loads and 3268.3 BCM for Coal - 4#Upper', () => {
+      const dumpers = [
+        {
+          id: 'dt-46',
+          name: 'DT-46',
+          bin_factor: 20.3,
+          bin_factor_waste: 14.0,
+          bin_factor_coal: 20.3,
+        },
+      ];
+      const loads = [
+        {
+          excavator_id: 'ex-48',
+          machine_id: 'dt-46',
+          total_loads: 161,
+          shift_type: 'day' as const,
+        },
+      ];
+
+      const wasteTable = buildExcavatorLoadTable({
+        excavatorId: 'ex-48',
+        shift: 'day',
+        materialType: 'Waste - Interburden',
+        loads,
+        assignments: [],
+        dumpers,
+      });
+      expect(wasteTable.totalMaterial).toBe(2254);
+
+      const coalTable = buildExcavatorLoadTable({
+        excavatorId: 'ex-48',
+        shift: 'day',
+        materialType: 'Coal - 4#Upper',
+        loads,
+        assignments: [],
+        dumpers,
+      });
+      expect(coalTable.totalMaterial).toBe(3268.3);
     });
   });
 });
