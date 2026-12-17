@@ -77,6 +77,11 @@ if (!SUPABASE_URL || !SERVICE_KEY) {
 
 async function rest(method, relPath, body, preferExtra) {
   let lastErr;
+  // Only retry idempotent requests; a plain POST may have been stored before the network failed.
+  const retryable =
+    method === 'GET' ||
+    method === 'PATCH' ||
+    (method === 'POST' && relPath.includes('on_conflict='));
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/${relPath}`, {
@@ -106,7 +111,7 @@ async function rest(method, relPath, body, preferExtra) {
       return json;
     } catch (err) {
       lastErr = err;
-      if (attempt < 3 && (err.message === 'fetch failed' || err.cause)) {
+      if (retryable && attempt < 3 && (err.message === 'fetch failed' || err.cause)) {
         await new Promise((r) => setTimeout(r, attempt * 500));
         continue;
       }

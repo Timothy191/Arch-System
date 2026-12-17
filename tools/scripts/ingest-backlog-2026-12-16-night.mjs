@@ -78,6 +78,11 @@ if (!SUPABASE_URL || !SERVICE_KEY) {
 
 async function rest(method, relPath, body, preferExtra) {
   let lastErr;
+  // Only retry idempotent requests; a plain POST may have been stored before the network failed.
+  const retryable =
+    method === 'GET' ||
+    method === 'PATCH' ||
+    (method === 'POST' && relPath.includes('on_conflict='));
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/${relPath}`, {
@@ -107,7 +112,7 @@ async function rest(method, relPath, body, preferExtra) {
       return json;
     } catch (err) {
       lastErr = err;
-      if (attempt < 3 && (err.message === 'fetch failed' || err.cause)) {
+      if (retryable && attempt < 3 && (err.message === 'fetch failed' || err.cause)) {
         await new Promise((r) => setTimeout(r, attempt * 500));
         continue;
       }
@@ -936,50 +941,52 @@ const DRILL_OPERATIONS_DATA = [
     src: 'DR02',
     site: 'BKF',
     block: 'S01',
-    material: 'Pre-Split',
+    open: 22594,
+    close: 22604,
     op: 'MIKE',
-    start: 22594,
-    end: 22604,
     holes: 10,
     meters: 295.6,
-    hrs: 10,
-    prodDelays: '0h 40m: Refilling diesel',
-    engDelays: null,
-    status: 'ACTIVE',
+    prodDelaysHrs: 0,
+    prodDelaysMins: 40,
+    engDelaysHrs: 0,
+    engDelaysMins: 0,
+    notes:
+      'Pre-split | Worked 10h | Delays: 40m refilling diesel | EOS dated 15-12-2026 (typo for 16-12-2026)',
     valStatus: 'PASS',
-    valNotes: 'EOS report dated 15-12-2026 typo for 16-12-2026',
+    valNotes: null,
   },
   {
     src: 'DR12',
     site: 'BKF',
     block: 'S01',
-    material: 'Pre-Split',
+    open: 7487,
+    close: 7496,
     op: 'ELIAS',
-    start: 7487,
-    end: 7496,
     holes: 10,
     meters: 297.7,
-    hrs: 9,
-    prodDelays: '0h 45m: refilling diesel',
-    engDelays: null,
-    status: 'ACTIVE',
+    prodDelaysHrs: 0,
+    prodDelaysMins: 45,
+    engDelaysHrs: 0,
+    engDelaysMins: 0,
+    notes:
+      'Pre-split | Worked 10h | Delays: 45m refilling diesel | EOS dated 15-12-2026 (typo for 16-12-2026)',
     valStatus: 'WARNING',
-    valNotes: 'SMU diff 9h vs EOS 10h / machine hours 6h; EOS dated 15-12-2026 typo',
+    valNotes: 'SMU diff 9h vs EOS 10h / machine hours 6h',
   },
   {
     src: 'DR07',
     site: 'EXT',
     block: null,
-    material: null,
+    open: 19534,
+    close: 19534,
     op: null,
-    start: 19534,
-    end: 19534,
     holes: 0,
     meters: 0,
-    hrs: 0,
-    prodDelays: null,
-    engDelays: '12h: waiting for final drives from head office',
-    status: 'BREAKDOWN',
+    prodDelaysHrs: 0,
+    prodDelaysMins: 0,
+    engDelaysHrs: 12,
+    engDelaysMins: 0,
+    notes: 'Breakdown: waiting for final drives from head office',
     valStatus: 'PASS',
     valNotes: null,
   },
@@ -987,16 +994,16 @@ const DRILL_OPERATIONS_DATA = [
     src: 'DR08',
     site: 'EXT',
     block: null,
-    material: null,
+    open: 553,
+    close: 553,
     op: null,
-    start: 553,
-    end: 553,
     holes: 0,
     meters: 0,
-    hrs: 0,
-    prodDelays: null,
-    engDelays: null,
-    status: 'STANDBY',
+    prodDelaysHrs: 0,
+    prodDelaysMins: 0,
+    engDelaysHrs: 0,
+    engDelaysMins: 0,
+    notes: 'Standby',
     valStatus: 'PASS',
     valNotes: null,
   },
@@ -1497,7 +1504,7 @@ async function main() {
       severity: b.sev,
       machine_id: m.id,
       description: `[${m.name}] ${b.reason}`,
-      action_taken: `Logged from 16/12/2026 Day Shift B report (${b.site})`,
+      action_taken: `Logged from 16/12/2026 Night Shift A report (${b.site})`,
       requires_follow_up: true,
       status: 'open',
     };

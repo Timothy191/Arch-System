@@ -78,6 +78,11 @@ if (!SUPABASE_URL || !SERVICE_KEY) {
 
 async function rest(method, relPath, body, preferExtra) {
   let lastErr;
+  // Only retry idempotent requests; a plain POST may have been stored before the network failed.
+  const retryable =
+    method === 'GET' ||
+    method === 'PATCH' ||
+    (method === 'POST' && relPath.includes('on_conflict='));
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/${relPath}`, {
@@ -107,7 +112,7 @@ async function rest(method, relPath, body, preferExtra) {
       return json;
     } catch (err) {
       lastErr = err;
-      if (attempt < 3 && (err.message === 'fetch failed' || err.cause)) {
+      if (retryable && attempt < 3 && (err.message === 'fetch failed' || err.cause)) {
         await new Promise((r) => setTimeout(r, attempt * 500));
         continue;
       }
@@ -904,9 +909,6 @@ async function main() {
     const canon = canonicalize(src);
     const m = machineMap.get(canon.toUpperCase());
     if (!m) {
-      if (!isApply && canon === 'LDV-53') {
-        return { id: 'DRY-RUN-LDV-53', name: 'LDV-53', machine_type: 'Other' };
-      }
       throw new Error(`Unresolved machine: ${src} -> ${canon}`);
     }
     return m;
@@ -944,9 +946,7 @@ async function main() {
   const wasteTonnes = Number((totalBcm * 2.25).toFixed(2));
   const totalRolloverBcm = ROLLOVER_ROWS.reduce((s, r) => s + r.bcm, 0);
 
-  console.log(
-    `✅ All ${MACHINE_HOURS_DATA.length} machines resolved (LDV-53 auto-registers on --apply)`
-  );
+  console.log(`✅ All ${MACHINE_HOURS_DATA.length} machines resolved`);
   if (!isApply) {
     console.log(
       `Dry-run summary: ${totalLoads} tallied loads, ${totalBcm} BCM waste (${wasteTonnes}t @ 2.25), ${totalTonnes.toFixed(1)}t coal, ${totalRolloverBcm} BCM rollover.`
