@@ -1361,3 +1361,11 @@
 
 - Hardened `.paradev/setup.sh`: resolves mise Node 24/pnpm PATH, copies untracked `.env*` files from `$SUPERSET_ROOT_PATH`, reserves per-workspace `PORT`/`OVERVIEW_PORT` into gitignored `.paradev/ports.env`, and now runs `pnpm env:check` — failing setup loudly when `apps/portal/.env` is missing and no env vars are injected (cloud-injected secrets still pass via `process.env` merge).
 - Documented the Paradev parallel-workspace model in `AGENTS.md` Gotchas and new `documentation/07-agentic-systems/paradev-workspaces.md`: `pnpm dev:quick` only (never `pnpm dev` — local Redis/Docker fixed ports collide across worktrees), per-workspace ports, shared cloud Supabase caveat, and the `wait_for_setup_before_agent` app setting.
+
+## [2026-12-11T14:00:00+02:00] Infrastructure Node Capacity (`infra/eks-node-groups`)
+
+- **EKS node group codified**: `infra/terraform/eks.tf` previously defined only the EKS control plane — zero worker nodes. Added `aws_eks_node_group.main` (managed, `m6i.large`, 50 GiB gp3, min=3/desired=3/max=6) with node IAM role + `AmazonEKSWorkerNodePolicy`/`AmazonEKS_CNI_Policy`/`AmazonEC2ContainerRegistryReadOnly`, `update_config.max_unavailable=1`, and `lifecycle.ignore_changes` on `desired_size` for cluster-autoscaler ownership. Sized against `infra/k8s` expectations: `replicas=3`, HPA `minReplicas=3`/`maxReplicas=10` @ 70% CPU / 80% mem.
+- **EKS addons added**: `vpc-cni`, `kube-proxy`, `coredns` — without the CNI addon the node group cannot schedule pods at all.
+- **Cluster version pinned**: `var.kubernetes_version` (default `1.31`) on `aws_eks_cluster.main`.
+- **Swarm HA guard**: `deploy-swarm.sh` `preflight_swarm` now counts Ready nodes and warns when <2 (stack runs portal×2 + caddy×2 + redis×1 manager-pinned; single-node = zero HA). `infra/docker/swarm/README.md` documents the ≥2-node assumption.
+- **New outputs**: `eks_node_group_name`, `eks_cluster_endpoint`.

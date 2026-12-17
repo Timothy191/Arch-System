@@ -16,6 +16,8 @@ Production-grade, idempotent Docker Swarm deployment workflow for **Arch-System 
 
 > **Distroless Constraint:** `apps/portal/docker/Dockerfile` produces a `gcr.io/distroless/nodejs24-debian12` runtime image (`USER 65532`, no `/bin/sh`, `curl`, or `wget`). The `portal` healthcheck therefore executes `node -e` directly.
 
+**Cluster sizing:** the replica counts above assume **≥2 Swarm nodes** (1 manager + ≥1 worker). On a single-node swarm every replica co-locates on the manager — the stack runs, but a node loss takes down portal, caddy, and redis together. `deploy-swarm.sh` warns when fewer than 2 nodes are Ready. For production HA, join workers via `docker swarm join --token <worker-token> <manager>:2377` and consider `portal`/`caddy` replicas ≥3 with `update_config.order: start-first` (already set) so rollouts keep capacity.
+
 ---
 
 ## 2. Network Topology & Service Dependency Graph
