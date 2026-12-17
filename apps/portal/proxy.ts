@@ -24,7 +24,6 @@ import { proxy as handleProxy } from './server/proxy';
  */
 export async function proxy(request: NextRequest) {
   const requestUuid = crypto.randomUUID();
-  const nonce = Buffer.from(requestUuid).toString('base64');
   const traceId =
     parseTraceparentTraceId(request.headers.get('traceparent')) ??
     normalizeTraceId(request.headers.get('x-trace-id')) ??
@@ -38,15 +37,12 @@ export async function proxy(request: NextRequest) {
   const gatewayConnectOrigin = resolveGatewayConnectOrigin(
     process.env.REMOTE_DESKTOP_GATEWAY_URL ?? process.env.NEXT_PUBLIC_REMOTE_DESKTOP_GATEWAY_URL
   );
-  // Enforces frame-ancestors 'none', object-src 'none', base-uri 'self', and per-request script-src nonces via buildCspHeader
+  // Enforces frame-ancestors 'none', object-src 'none', base-uri 'self', and strict host allowlists via buildCspHeader
   const cspHeader = buildCspHeader({
     isProduction,
-    nonce,
     gatewayConnectOrigin,
   });
 
-  request.headers?.set?.('x-nonce', nonce);
-  request.headers?.set?.('Content-Security-Policy', cspHeader);
   request.headers?.set?.('x-trace-id', traceId);
   request.headers?.set?.('x-request-id', requestId);
   request.headers?.set?.('x-arch-pathname', request.nextUrl.pathname);
@@ -54,7 +50,6 @@ export async function proxy(request: NextRequest) {
   const response = await handleProxy(request);
 
   response.headers.set('Content-Security-Policy', cspHeader);
-  response.headers.set('x-nonce', nonce);
   response.headers.set('x-trace-id', traceId);
   response.headers.set('x-request-id', requestId);
 

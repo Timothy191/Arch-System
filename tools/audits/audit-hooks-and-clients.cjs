@@ -183,7 +183,7 @@ if (!fs.existsSync(proxyPath) || !fs.existsSync(nextConfigPath)) {
 } else {
   const proxySrc = fs.readFileSync(proxyPath, 'utf8');
   const nextConfigSrc = fs.readFileSync(nextConfigPath, 'utf8');
-  const requiredProxyHeaders = ['Content-Security-Policy', 'x-nonce', "frame-ancestors 'none'"];
+  const requiredProxyHeaders = ['Content-Security-Policy', "frame-ancestors 'none'"];
   for (const hdr of requiredProxyHeaders) {
     if (!proxySrc.includes(hdr)) {
       console.log(

@@ -397,7 +397,7 @@ describe('Speed Insights Metrics & RES Test Suite', () => {
       expect(proxySource).toMatch(/_vercel/);
 
       const { buildCspHeader } = require('../security/csp.js');
-      const csp: string = buildCspHeader({ isProduction: true, nonce: 'test-nonce' });
+      const csp: string = buildCspHeader({ isProduction: true });
       expect(csp).toMatch(/script-src[^;]*https:\/\/va\.vercel-scripts\.com/);
       expect(csp).toMatch(/connect-src[^;]*https:\/\/va\.vercel-scripts\.com/);
       expect(validateCspForSpeedInsights(csp).valid).toBe(true);
