@@ -187,7 +187,8 @@ const SOURCE_REPORT_NARRATIVE = `14/12/2026 | 06:00-18:00 | DAY SHIFT / A
 BKF: EXC39 4#UPPER 4ADTs (SS02-03-02) 102 tallied loads (119 reported) = 2,070.6t (9h, delay 1h safety campaign); EXC53 4#UPPER 4ADTs (SS02-03/02, BHEKI) 74 loads = 1,502.2t (4h, delays 2h service + 1h safety campaign); EXC48 IB 2RDT 1ADT (SS02-05-06, STANLEY) 10 loads = 252m3 (1h, delays 40m daily checks + 7h wipers); EXC48 2#UPPER 2RDTs 2ADTs (SS02-05/06) 12 loads = 385.7t (1h, delay 7h wipers). DR02/12 drilling pre-split (S01). NO ROLLOVER.
 EXTENSION: EXC21 2#LOWER 3RDTs (EX11-04, DANIEL) 34 loads = 1,380.4t (5h); EXC21 HARD 3RDTs (EX, DANIEL) 6 loads = 168m3 (1h); EXC24 REHANDLE 3RDTs (EX11-04, BAFANA) 51 loads = 1,428m3 (5h); EXC24 HARD 3RDTs (BAFANA) 6 loads = 168m3 (1h).
 ROLLOVER (OLD STOCKPILE): BD33 6h x 250 = 1,500; BD34 7h x 250 = 1,750; BD39 7h x 250 = 1,750 (Total 5,000 BCM).
-PLANT: ADT12-15, ADT30, ADT42, ADT61, FEL17, FEL22, FEL31, FEL35, FEL36, FEL41, FEL48, FEL50, FEL58, FEL59, FEL60, FEL61, EXC12, CR006, TLB04, TLB12, GENSET006, GENSET007, LP01, LP08.`;
+PLANT: ADT12-15, ADT30, ADT42, ADT61, FEL17, FEL22, FEL31, FEL35, FEL36, FEL41, FEL48, FEL50, FEL58, FEL59, FEL60, FEL61, EXC12, CR006, TLB04, TLB12, GENSET006, GENSET007, LP01, LP08.
+DRILLING END OF SHIFT (BRAKFONTEIN S01, PRE-SPLIT): DR02 (Mike, 22559-22565, 4 holes, 107.6m, 6h worked, 2h30m safety campaign); DR12 (Elias, 7454-7460, 3 holes, 88.1m, 6h worked, 2h30m safety campaign); DR07 waiting for final drives from head office.`;
 
 const MACHINE_HOURS_DATA = [
   // BKF (26)
@@ -261,7 +262,31 @@ const MACHINE_HOURS_DATA = [
     valNotes: 'Corrected 1000h typo 16028-16032 -> 17028-17032 (prior close 17028)',
   },
   { src: 'DT103', site: 'BKF', op: 'MAHLANGU', start: 15774, end: 15779, hrs: 5, status: 'ACTIVE' },
-  { src: 'CKN04', site: 'BKF', op: null, start: 1327, end: 1327, hrs: 0, status: 'STANDBY' },
+  { src: 'CKN04', site: 'BKF', op: null, start: 1327, end: 1327, hrs: 0, status: 'BREAKDOWN' },
+  {
+    src: 'DR02',
+    site: 'BKF',
+    op: 'MIKE',
+    start: 22559,
+    end: 22565,
+    hrs: 6,
+    status: 'ACTIVE',
+    blockDrilled: 'S01',
+    holesDrilled: 4,
+    metersDrilled: 107.6,
+  },
+  {
+    src: 'DR12',
+    site: 'BKF',
+    op: 'ELIAS',
+    start: 7454,
+    end: 7460,
+    hrs: 6,
+    status: 'ACTIVE',
+    blockDrilled: 'S01',
+    holesDrilled: 3,
+    metersDrilled: 88.1,
+  },
   {
     src: 'WB10',
     site: 'BKF',
@@ -849,6 +874,40 @@ const BREAKDOWN_ROWS = [
 ];
 
 const DRILL_OPERATIONS_DATA = [
+  {
+    src: 'DR02',
+    site: 'BKF',
+    block: 'S01',
+    open: 22559,
+    close: 22565,
+    op: 'MIKE',
+    holes: 4,
+    meters: 107.6,
+    prodDelaysHrs: 2,
+    prodDelaysMins: 30,
+    engDelaysHrs: 0,
+    engDelaysMins: 0,
+    notes: 'Pre-split | Worked 6h | Delays: 2h30m safety campaign',
+    valStatus: 'PASS',
+    valNotes: null,
+  },
+  {
+    src: 'DR12',
+    site: 'BKF',
+    block: 'S01',
+    open: 7454,
+    close: 7460,
+    op: 'ELIAS',
+    holes: 3,
+    meters: 88.1,
+    prodDelaysHrs: 2,
+    prodDelaysMins: 30,
+    engDelaysHrs: 0,
+    engDelaysMins: 0,
+    notes: 'Pre-split | Worked 6h | Delays: 2h30m safety campaign',
+    valStatus: 'PASS',
+    valNotes: null,
+  },
   {
     src: 'DR07',
     site: 'EXT',

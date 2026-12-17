@@ -188,7 +188,8 @@ const SOURCE_REPORT_NARRATIVE = `14/12/2026 | 17:45-06:00 | NIGHT SHIFT / C
 BKF: EXC39 4#UPPER 4ADTs (SS02-03-02, JOSIA) 126 loads = 2,557.8t (11h, rate 232); EXC48 2#UPPER 2RDTs & 1ADT (SS02-03-02, MASEKO) 102 loads = 3,390.1t (9h, rate 376); EXC53 4#UPPER 4ADTs (SS02/03/02, MUDUWANA) 109 loads = 2,212.7t (9h, rate 245). NO ROLLOVER.
 EXTENSION: EXC21 HARD 4RDTs (EX13-04, MABILISO) 111 loads = 3,108m3 (9h, rate 345); EXC24 HARD 3RDTs (EX13-04) 87 loads = 2,436m3 (9h, rate 270).
 ROLLOVER (BLOCK EX13-04): BD29 9h x 250 = 2,250; BD34 9h x 250 = 2,250; BD39 3h x 250 = 750 (Total 5,250 BCM).
-PLANT: ADT12-15, ADT30, ADT42, ADT61, FEL17, FEL22, FEL31, FEL35, FEL36, FEL41, FEL48, FEL50, FEL58, FEL59, FEL60, FEL61, EXC12, CR006, LP01, LP08, GEN006, GEN007.`;
+PLANT: ADT12-15, ADT30, ADT42, ADT61, FEL17, FEL22, FEL31, FEL35, FEL36, FEL41, FEL48, FEL50, FEL58, FEL59, FEL60, FEL61, EXC12, CR006, LP01, LP08, GEN006, GEN007.
+DRILLING END OF SHIFT (BRAKFONTEIN S01, PRE-SPLIT): DR02 (Cabadia, 22565-22575, 11 holes, 404.0m, 10h worked, 1h refilling diesel); DR12 (Sizwe, 7460-7469, 12 holes, 340.6m, 9h worked, 1h30m waiting for diesel and refilling diesel); DR07 waiting for final drives from head office.`;
 
 const MACHINE_HOURS_DATA = [
   // BKF (30)
@@ -313,6 +314,8 @@ const MACHINE_HOURS_DATA = [
     hrs: 9,
     status: 'ACTIVE',
     blockDrilled: 'S01',
+    holesDrilled: 12,
+    metersDrilled: 340.6,
   },
   {
     src: 'DR02',
@@ -323,6 +326,8 @@ const MACHINE_HOURS_DATA = [
     hrs: 10,
     status: 'ACTIVE',
     blockDrilled: 'S01',
+    holesDrilled: 11,
+    metersDrilled: 404.0,
   },
   { src: 'ROLLER', site: 'BKF', op: 'SOLOMON', start: 1364, end: 1364, hrs: 0, status: 'STANDBY' },
   { src: 'TLB04', site: 'BKF', op: null, start: 21131, end: 21131, hrs: 0, status: 'BREAKDOWN' },
@@ -889,15 +894,15 @@ const DRILL_OPERATIONS_DATA = [
     open: 22565,
     close: 22575,
     op: 'CABADIA',
-    holes: 0,
-    meters: 0,
-    prodDelaysHrs: 0,
+    holes: 11,
+    meters: 404.0,
+    prodDelaysHrs: 1,
     prodDelaysMins: 0,
     engDelaysHrs: 0,
     engDelaysMins: 0,
-    notes: 'Active in machine hours (10h, pre-split) without separate Drilling EOS report',
-    valStatus: 'WARNING',
-    valNotes: 'Active in machine hours (10h, pre-split) without separate Drilling EOS report',
+    notes: 'Pre-split | Worked 10h | Delays: 1h Refilling diesel',
+    valStatus: 'PASS',
+    valNotes: null,
   },
   {
     src: 'DR12',
@@ -906,15 +911,15 @@ const DRILL_OPERATIONS_DATA = [
     open: 7460,
     close: 7469,
     op: 'SIZWE',
-    holes: 0,
-    meters: 0,
-    prodDelaysHrs: 0,
-    prodDelaysMins: 0,
+    holes: 12,
+    meters: 340.6,
+    prodDelaysHrs: 1,
+    prodDelaysMins: 30,
     engDelaysHrs: 0,
     engDelaysMins: 0,
-    notes: 'Active in machine hours (9h, pre-split) without separate Drilling EOS report',
-    valStatus: 'WARNING',
-    valNotes: 'Active in machine hours (9h, pre-split) without separate Drilling EOS report',
+    notes: 'Pre-split | Worked 9h | Delays: 1h30m waiting for diesel and refilling diesel',
+    valStatus: 'PASS',
+    valNotes: null,
   },
   {
     src: 'DR07',
