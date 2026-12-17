@@ -572,6 +572,23 @@ interface SystemNotificationItem {
   unread: boolean;
 }
 
+interface BreakdownRow {
+  id: string | number;
+  reason?: string | null;
+  status?: string | null;
+}
+
+function mapBreakdownToNotification(row: BreakdownRow): SystemNotificationItem {
+  const isOpen = row.status === 'open';
+  const hasReason = typeof row.reason === 'string' && row.reason.length > 0;
+  return {
+    id: `breakdown-${String(row.id)}`,
+    title: isOpen ? 'Open Breakdown Alert' : 'Breakdown In Progress',
+    message: hasReason ? row.reason! : 'Active breakdown',
+    unread: isOpen,
+  };
+}
+
 export function TaskbarNotificationBell({ embedded = false }: { embedded?: boolean } = {}) {
   const [items, setItems] = useState<SystemNotificationItem[]>([]);
 
@@ -583,6 +600,11 @@ export function TaskbarNotificationBell({ embedded = false }: { embedded?: boole
       try {
         const { createBrowserSupabaseClient } = await import('@repo/supabase/client');
         const supabase = createBrowserSupabaseClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (cancelled || !session) return;
+
         const { data, error } = await supabase
           .from('breakdowns')
           .select('id, reason, status, created_at')
@@ -593,14 +615,7 @@ export function TaskbarNotificationBell({ embedded = false }: { embedded?: boole
 
         if (cancelled || error || !Array.isArray(data)) return;
 
-        setItems(
-          data.map((row) => ({
-            id: `breakdown-${String(row.id)}`,
-            title: row.status === 'open' ? 'Open Breakdown Alert' : 'Breakdown In Progress',
-            message: typeof row.reason === 'string' && row.reason ? row.reason : 'Active breakdown',
-            unread: row.status === 'open',
-          }))
-        );
+        setItems(data.map((row) => mapBreakdownToNotification(row as BreakdownRow)));
       } catch {
         // Leave notifications empty if Supabase client is unavailable
       }
