@@ -24,6 +24,15 @@ import {
   proxy,
 } from './proxy';
 
+jest.mock('@repo/logger/server', () => ({
+  createLogger: () => ({
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+    debug: jest.fn(),
+  }),
+}));
+
 jest.mock('@repo/supabase/middleware', () => ({
   createMiddlewareClient: jest.fn(),
 }));
@@ -511,6 +520,16 @@ describe('proxy', () => {
 
       const csp = res.headers.get('Content-Security-Policy');
       expect(csp).toBeDefined();
+      const scriptSrc = csp
+        ?.split(';')
+        .map((d) => d.trim())
+        .find((d) => d.startsWith('script-src '));
+      const xNonce = res.headers.get('x-nonce');
+      expect(xNonce).toBeTruthy();
+      expect(scriptSrc).toContain(`'nonce-${xNonce}'`);
+      expect(scriptSrc).toContain("'strict-dynamic'");
+      expect(scriptSrc).not.toContain("'unsafe-inline'");
+      expect(req.headers.get('Content-Security-Policy')).toBe(csp);
       expect(csp).not.toContain("'unsafe-eval'");
       expect(csp).not.toContain('http://localhost:*');
       expect(csp).not.toContain('http://127.0.0.1:*');
@@ -519,7 +538,6 @@ describe('proxy', () => {
       expect(csp).toContain("object-src 'none'");
       expect(csp).toContain("base-uri 'self'");
       expect(csp).toContain("form-action 'self'");
-      expect(res.headers.get('x-nonce')).toBeTruthy();
       expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
       expect(res.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
       expect(res.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
@@ -549,16 +567,23 @@ describe('proxy', () => {
   it('aligns next.config.mjs CSP directives and excludes localhost/tunnel origins in production', () => {
     const nextConfigPath = path.resolve(__dirname, '../next.config.mjs');
     const nextConfigSource = fs.readFileSync(nextConfigPath, 'utf8');
-
-    const prodMatch = nextConfigSource.match(
-      /key:\s*'Content-Security-Policy',\s*value:\s*"([^"]+)"/
+    expect(nextConfigSource).toContain("from './lib/security/csp.js'");
+    expect(nextConfigSource).toContain('buildCspHeader({ isProduction: true })');
+    expect(nextConfigSource).toContain(
+      "buildCspHeader({ isProduction: false, reportUri: '/api/csp-violations' })"
     );
-    expect(prodMatch).not.toBeNull();
-    const prodCsp = prodMatch?.[1] ?? '';
+
+    const { buildCspHeader } = require('../lib/security/csp.js');
+    const prodCsp: string = buildCspHeader({ isProduction: true });
     expect(prodCsp).not.toContain('localhost');
     expect(prodCsp).not.toContain('127.0.0.1');
     expect(prodCsp).not.toContain('ngrok-free.app');
     expect(prodCsp).not.toContain('scada.example.com');
+    const prodScriptSrc = prodCsp
+      .split(';')
+      .map((d) => d.trim())
+      .find((d) => d.startsWith('script-src '));
+    expect(prodScriptSrc).not.toContain("'unsafe-inline'");
     expect(prodCsp).toContain("object-src 'none'");
     expect(prodCsp).toContain("base-uri 'self'");
     expect(prodCsp).toContain("form-action 'self'");
@@ -567,15 +592,15 @@ describe('proxy', () => {
     expect(prodCsp).toContain('https://*.grafana.net');
     expect(prodCsp).toContain('https://challenges.cloudflare.com');
 
-    const devMatch = nextConfigSource.match(
-      /key:\s*'Content-Security-Policy-Report-Only',\s*value:\s*"([^"]+)"/
-    );
-    expect(devMatch).not.toBeNull();
-    const devCsp = devMatch?.[1] ?? '';
+    const devCsp: string = buildCspHeader({
+      isProduction: false,
+      reportUri: '/api/csp-violations',
+    });
     expect(devCsp).not.toContain('scada.example.com');
     expect(devCsp).toContain("object-src 'none'");
     expect(devCsp).toContain("base-uri 'self'");
     expect(devCsp).toContain("form-action 'self'");
+    expect(devCsp).toContain('report-uri /api/csp-violations;');
   });
 
   describe('plant-processing and plant-inventory RBAC isolation', () => {
@@ -988,6 +1013,33 @@ describe('proxy', () => {
       });
       const adminRes = await proxy(makeRequest('/admin/support'));
       expect(adminRes.status).not.toBe(307);
+    });
+
+    it('preserves auth cache-control headers from Supabase response onto redirect responses', async () => {
+      const { createMiddlewareClient } = require('@repo/supabase/middleware');
+      buildProxyMock({
+        employee: {
+          id: 'op-1',
+          role: 'operator',
+          department_id: 'dept-uuid-1',
+          accessible_departments: [],
+        },
+      });
+      const clientMock = await createMiddlewareClient(makeRequest('/admin/support'));
+      clientMock.response.headers.set(
+        'Cache-Control',
+        'private, no-cache, no-store, must-revalidate, max-age=0'
+      );
+      clientMock.response.headers.set('Expires', '0');
+      clientMock.response.headers.set('Pragma', 'no-cache');
+
+      const res = await proxy(makeRequest('/admin/support'));
+      expect(res.status).toBe(307);
+      expect(res.headers.get('cache-control')).toBe(
+        'private, no-cache, no-store, must-revalidate, max-age=0'
+      );
+      expect(res.headers.get('expires')).toBe('0');
+      expect(res.headers.get('pragma')).toBe('no-cache');
     });
   });
 });

@@ -222,13 +222,14 @@ import {
   adminDataUpdateSchema,
 } from '@repo/contract/schemas/admin.schema';
 import { serverLogger } from '@repo/logger';
+import { createLogger } from '@repo/logger/server';
 import { FixedWindowStrategy, RateLimiter, RedisStore } from '@repo/rate-limiter';
 import { getRedisClient } from '@repo/redis';
 import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createServiceRoleClient } from '@repo/supabase/service-role';
 import { type NextRequest, NextResponse } from 'next/server';
 import { withRateLimit } from '@/lib/api/rate-limit-middleware';
-import { tagTable, updateTags } from '@/lib/server-cache';
+import { revalidateTagsInRouteHandler, tagTable } from '@/lib/server-cache';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
@@ -236,6 +237,7 @@ const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_INTERNAL_ERROR = 500;
+const adminDataLogger = createLogger('api:admin:data');
 const MACHINE_STATUS_RATE_LIMIT = 10;
 const MACHINE_STATUS_WINDOW_MS = 60_000;
 const SAFE_COLUMN_IDENTIFIER_REGEX = /^[a-z_][a-z0-9_]*$/;
@@ -419,6 +421,7 @@ async function writeAuditLogSafely(options: AdminAuditWriteOptions): Promise<voi
 }
 
 function buildInvalidationTags(table: string): string[] {
+  adminDataLogger.debug({ table }, 'Building admin table cache invalidation tags');
   if (table === 'machines') {
     return [tagTable('machines'), tagTable('fleet'), tagTable('equipment')];
   }
@@ -566,7 +569,7 @@ async function handlePostRequest(
     performedBy: auth.employee.id,
   });
 
-  await updateTags(buildInvalidationTags(table));
+  await revalidateTagsInRouteHandler(buildInvalidationTags(table), { expire: 0 });
 
   return NextResponse.json({ success: true, data: inserted });
 }
@@ -685,7 +688,7 @@ async function handlePutRequest(
     performedBy: auth.employee.id,
   });
 
-  await updateTags(buildInvalidationTags(table));
+  await revalidateTagsInRouteHandler(buildInvalidationTags(table), { expire: 0 });
 
   return NextResponse.json({ success: true });
 }
@@ -775,7 +778,7 @@ async function handleDeleteRequest(
     performedBy: auth.employee.id,
   });
 
-  await updateTags(buildInvalidationTags(table));
+  await revalidateTagsInRouteHandler(buildInvalidationTags(table), { expire: 0 });
 
   return NextResponse.json({ success: true });
 }

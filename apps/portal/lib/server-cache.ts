@@ -63,6 +63,24 @@ export const cacheProfiles = {
 } as const;
 
 export type CacheProfile = keyof typeof cacheProfiles;
+export type RevalidateProfile = CacheProfile | { expire: number };
+
+const SERVER_ACTION_ONLY_ERROR_RE = /updateTag.*Server Action|only be called.*Server Action/i;
+
+function fallbackRevalidateOnRouteHandlerError(tag: string, err: unknown): void {
+  const message = err instanceof Error ? err.message : String(err);
+  if (!SERVER_ACTION_ONLY_ERROR_RE.test(message)) {
+    return;
+  }
+  try {
+    nextRevalidateTag(tag, { expire: 0 });
+  } catch (fallbackErr) {
+    logError(fallbackErr instanceof Error ? fallbackErr : new Error(String(fallbackErr)), {
+      context: 'server-cache.updateTag.fallback',
+      tag,
+    });
+  }
+}
 
 /**
  * Server Action read-your-writes cache updater.
@@ -81,11 +99,12 @@ export async function updateTag(tag: string): Promise<void> {
       nextRevalidateTag(tag, cacheProfiles.max);
     }
   } catch (err) {
-    // Outside request context (e.g. standalone tests)
+    // Outside request context (e.g. standalone tests) or called from a Route Handler
     logError(err instanceof Error ? err : new Error(String(err)), {
       context: 'server-cache.updateTag.nextjs',
       tag,
     });
+    fallbackRevalidateOnRouteHandlerError(tag, err);
   }
 
   // 2. Distributed L1/L2 Redis cache purge
@@ -115,11 +134,12 @@ export async function updateTags(tags: string[]): Promise<void> {
         nextRevalidateTag(tag, cacheProfiles.max);
       }
     } catch (err) {
-      // Outside request context
+      // Outside request context or called from a Route Handler
       logError(err instanceof Error ? err : new Error(String(err)), {
         context: 'server-cache.updateTags.nextjs',
         tag,
       });
+      fallbackRevalidateOnRouteHandlerError(tag, err);
     }
   }
 
@@ -141,8 +161,9 @@ export async function updateTags(tags: string[]): Promise<void> {
  * @param tag The cache tag to invalidate
  * @param profile The cache life profile ('max', 'hours', 'minutes', etc.)
  */
-export function refreshTag(tag: string, profile: CacheProfile = 'max'): void {
-  const config = cacheProfiles[profile] ?? cacheProfiles.default;
+export function refreshTag(tag: string, profile: RevalidateProfile = 'max'): void {
+  const config =
+    typeof profile === 'string' ? (cacheProfiles[profile] ?? cacheProfiles.default) : profile;
   nextRevalidateTag(tag, config);
 }
 
@@ -152,11 +173,11 @@ export function refreshTag(tag: string, profile: CacheProfile = 'max'): void {
  * purges distributed L1/L2 Redis cache entries associated with the tag.
  *
  * @param tag The cache tag to revalidate
- * @param profile The Next.js 16 cacheLife profile (defaults to 'max')
+ * @param profile The Next.js 16 cacheLife profile (defaults to 'max') or `{ expire: 0 }`
  */
 export async function revalidateTagInRouteHandler(
   tag: string,
-  profile: CacheProfile = 'max'
+  profile: RevalidateProfile = 'max'
 ): Promise<void> {
   try {
     refreshTag(tag, profile);
@@ -176,6 +197,40 @@ export async function revalidateTagInRouteHandler(
     logError(err instanceof Error ? err : new Error(String(err)), {
       context: 'server-cache.revalidateTagInRouteHandler.redis',
       tag,
+    });
+  }
+}
+
+/**
+ * Bulk Route Handler (`app/api/.../route.ts`) cache revalidator.
+ * Triggers Next.js 16 `revalidateTag(tag, profile)` for each tag and purges
+ * distributed L1/L2 Redis cache entries.
+ *
+ * @param tags Array of cache tags to revalidate
+ * @param profile The Next.js 16 cacheLife profile (defaults to 'max') or `{ expire: 0 }`
+ */
+export async function revalidateTagsInRouteHandler(
+  tags: string[],
+  profile: RevalidateProfile = 'max'
+): Promise<void> {
+  for (const tag of tags) {
+    try {
+      refreshTag(tag, profile);
+    } catch (err) {
+      logError(err instanceof Error ? err : new Error(String(err)), {
+        context: 'server-cache.revalidateTagsInRouteHandler.refresh',
+        tag,
+        profile,
+      });
+    }
+  }
+
+  try {
+    await cacheInvalidateTags(tags);
+  } catch (err) {
+    logError(err instanceof Error ? err : new Error(String(err)), {
+      context: 'server-cache.revalidateTagsInRouteHandler.redis',
+      tags,
     });
   }
 }

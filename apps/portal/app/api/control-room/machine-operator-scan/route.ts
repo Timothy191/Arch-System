@@ -15,6 +15,7 @@ import {
   z,
 } from '@repo/contract';
 
+import { createLogger } from '@repo/logger/server';
 import { getAuthenticatedEmployee } from '@repo/supabase';
 import { createServerSupabaseClient } from '@repo/supabase/server';
 import { getCurrentShift, getOperationalToday } from '@repo/utils';
@@ -23,9 +24,10 @@ import { withRateLimit } from '@/lib/api/rate-limit-middleware';
 import { CACHE_TAGS } from '@/lib/cache-tags';
 import { isAdtOrDumpTruck, isDozer, isDrill, isExcavator } from '@/lib/control-room/machine-utils';
 import { logError } from '@/lib/errors/error-logger';
-import { revalidateTagInRouteHandler, updateTag } from '@/lib/server-cache';
+import { revalidateTagInRouteHandler } from '@/lib/server-cache';
 
 const ALLOWED_SCAN_ROLES = new Set(['admin', 'operator', 'control_room_operator', 'supervisor']);
+const logger = createLogger('api:control-room:machine-operator-scan');
 
 const serviceRow = <T extends z.ZodType>(schema: T) => z.array(schema);
 
@@ -261,7 +263,24 @@ export function matchesMachineType(jobTitle: string | null, machineType: string)
   return normTitle.includes(normType) || normType.includes(normTitle);
 }
 
-async function readQualifiedPersonnel(machineType: string) {
+function applyJobTitleFilter(params: URLSearchParams, machineType: string): void {
+  if (isAdtOrDumpTruck(machineType)) {
+    params.set(
+      'or',
+      '(job_title.ilike.*adt*,job_title.ilike.*dump*,job_title.ilike.*truck*,job_title.ilike.*articulated*)'
+    );
+    return;
+  }
+  const matchers: Array<[(_t: string) => boolean, string]> = [
+    [isExcavator, 'ilike.*excavator*'],
+    [isDozer, 'ilike.*dozer*'],
+    [isDrill, 'ilike.*drill*'],
+  ];
+  const matched = matchers.find(([pred]) => pred(machineType));
+  params.set('job_title', matched ? matched[1] : `ilike.*${machineType}*`);
+}
+
+function resolveServiceCredentials(): { baseUrl: string; serviceKey: string } {
   const baseUrl = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey =
     process.env.SUPABASE_SECRET_KEY ??
@@ -272,33 +291,20 @@ async function readQualifiedPersonnel(machineType: string) {
   if (!baseUrl || !serviceKey) {
     throw new Error('Supabase service credentials are not configured');
   }
+  return { baseUrl, serviceKey };
+}
 
+async function readQualifiedPersonnel(machineType: string) {
+  const { baseUrl, serviceKey } = resolveServiceCredentials();
   const params = new URLSearchParams({
     select: 'emp_code,first_name,surname,job_title,status,medical_expiry,induction_expiry',
     status: 'ilike.Active',
     limit: '1000',
   });
-
-  if (isAdtOrDumpTruck(machineType)) {
-    params.set(
-      'or',
-      '(job_title.ilike.*adt*,job_title.ilike.*dump*,job_title.ilike.*truck*,job_title.ilike.*articulated*)'
-    );
-  } else if (isExcavator(machineType)) {
-    params.set('job_title', 'ilike.*excavator*');
-  } else if (isDozer(machineType)) {
-    params.set('job_title', 'ilike.*dozer*');
-  } else if (isDrill(machineType)) {
-    params.set('job_title', 'ilike.*drill*');
-  } else {
-    params.set('job_title', `ilike.*${machineType}*`);
-  }
+  applyJobTitleFilter(params, machineType);
 
   const response = await fetch(`${baseUrl}/rest/v1/personnel?${params}`, {
-    headers: {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
-    },
+    headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
     signal: AbortSignal.timeout(5000),
   });
   if (!response.ok) {
@@ -326,40 +332,51 @@ function canAccessDepartment(
   );
 }
 
+type SupabaseServerClient = Awaited<ReturnType<typeof createServerSupabaseClient>>;
+type PersonnelRow = z.infer<typeof personnelRowsSchema.element>;
+type OperatorRow = { id: string; full_name: string; employee_code: string };
+
+async function authorizeScanGet(
+  supabase: SupabaseServerClient,
+  departmentId: string,
+  machineId: string
+): Promise<NextResponse | null> {
+  const principal = await getAuthenticatedEmployee(supabase);
+  if (!principal) return jsonError('Authentication required', 401, 'UNAUTHENTICATED');
+  if (!principal.employee) return jsonError('Employee record not found', 403, 'NO_EMPLOYEE');
+  if (
+    !canAccessDepartment(principal.employee, departmentId) ||
+    !['admin', 'operator', 'supervisor'].includes(principal.employee.role)
+  ) {
+    return jsonError('Not authorized for Control Room assignments', 403, 'FORBIDDEN');
+  }
+  const uuidSchema = z.string().uuid({ version: undefined });
+  if (!uuidSchema.safeParse(departmentId).success || !uuidSchema.safeParse(machineId).success) {
+    return jsonError('Select a valid machine', 400, 'INVALID_MACHINE');
+  }
+  return null;
+}
+
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const departmentId = url.searchParams.get('departmentId') ?? '';
     const machineId = url.searchParams.get('machineId') ?? '';
     const supabase = await createServerSupabaseClient();
-    const principal = await getAuthenticatedEmployee(supabase);
-    if (!principal) return jsonError('Authentication required', 401, 'UNAUTHENTICATED');
-    if (!principal.employee) return jsonError('Employee record not found', 403, 'NO_EMPLOYEE');
-    if (
-      !canAccessDepartment(principal.employee, departmentId) ||
-      !['admin', 'operator', 'supervisor'].includes(principal.employee.role)
-    ) {
-      return jsonError('Not authorized for Control Room assignments', 403, 'FORBIDDEN');
-    }
-    if (
-      !z.string().uuid({ version: undefined }).safeParse(departmentId).success ||
-      !z.string().uuid({ version: undefined }).safeParse(machineId).success
-    ) {
-      return jsonError('Select a valid machine', 400, 'INVALID_MACHINE');
-    }
+    const authError = await authorizeScanGet(supabase, departmentId, machineId);
+    if (authError) return authError;
 
     const machine = await findMachine(supabase, undefined, machineId);
     if (!machine?.active) {
       return jsonError('Active machine was not found', 404, 'MACHINE_NOT_FOUND');
     }
-    const personnel = (await readQualifiedPersonnel(machine.machine_type)).filter((person) => {
-      const now = new Date();
-      return (
+    const now = new Date();
+    const personnel = (await readQualifiedPersonnel(machine.machine_type)).filter(
+      (person) =>
         person.status?.toLowerCase() === 'active' &&
         dateIsCurrent(person.medical_expiry, now) &&
         dateIsCurrent(person.induction_expiry, now)
-      );
-    });
+    );
     const employeeCodes = [...new Set(personnel.map((person) => person.emp_code))];
     const { data: operators, error } = employeeCodes.length
       ? await supabase
@@ -389,366 +406,467 @@ export async function GET(request: Request) {
   }
 }
 
+async function authorizeScanPost(supabase: SupabaseServerClient) {
+  const principal = await getAuthenticatedEmployee(supabase);
+  if (!principal) return jsonError('Authentication required', 401, 'UNAUTHENTICATED');
+  if (!principal.employee) return jsonError('Employee record not found', 403, 'NO_EMPLOYEE');
+  if (!ALLOWED_SCAN_ROLES.has(principal.employee.role)) {
+    return jsonError('Role not authorized for machine operator scans', 403, 'FORBIDDEN');
+  }
+  return principal.employee;
+}
+
+async function parseScanRequest(
+  request: Request
+): Promise<z.infer<typeof machineOperatorScanRequestSchema> | NextResponse> {
+  const rawBody = await request.text();
+  if (new TextEncoder().encode(rawBody).byteLength > 16 * 1024) {
+    return jsonError('Request body too large', 413, 'BODY_TOO_LARGE');
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    return jsonError('Malformed JSON', 400, 'MALFORMED_JSON');
+  }
+  const parsed = machineOperatorScanRequestSchema.safeParse(body);
+  if (!parsed.success) return jsonError('Invalid scanner request', 400, 'INVALID_REQUEST');
+  return parsed.data;
+}
+
+async function resolveOperatorFromBadge(
+  operatorCode: string
+): Promise<
+  { person: PersonnelRow | undefined; badgeValid: true; selectedOperator: null } | NextResponse
+> {
+  const [qrBadge] = await readServiceRows(
+    'badges',
+    'is_active,entity_type,personnel_id,expires_at',
+    'qr_code',
+    operatorCode,
+    badgeRowsSchema.element
+  );
+  const [rfidBadge] = qrBadge
+    ? [undefined]
+    : await readServiceRows(
+        'badges',
+        'is_active,entity_type,personnel_id,expires_at',
+        'rfid_code',
+        operatorCode,
+        badgeRowsSchema.element
+      );
+  const badge = qrBadge ?? rfidBadge;
+  if (
+    !badge?.is_active ||
+    badge.entity_type !== 'personnel' ||
+    !badge.personnel_id ||
+    (badge.expires_at && !dateIsCurrent(badge.expires_at, new Date()))
+  ) {
+    return jsonError('Operator badge is invalid, expired, or not personnel', 403, 'BADGE_INVALID');
+  }
+  const [person] = await readServiceRows(
+    'personnel',
+    'emp_code,first_name,surname,job_title,status,medical_expiry,induction_expiry',
+    'id',
+    badge.personnel_id,
+    personnelRowsSchema.element
+  );
+  return { person, badgeValid: true, selectedOperator: null };
+}
+
+async function resolveOperatorFromId(
+  supabase: SupabaseServerClient,
+  operatorId: string
+): Promise<
+  | { person: PersonnelRow | undefined; badgeValid: false; selectedOperator: OperatorRow }
+  | NextResponse
+> {
+  const { data, error } = await supabase
+    .from('operators')
+    .select('id, full_name, employee_code')
+    .eq('id', operatorId)
+    .eq('active', true)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (error) throw new Error(`Operator directory lookup failed: ${error.message}`);
+  if (!data) return jsonError('Selected operator is not active', 403, 'OPERATOR_INACTIVE');
+  const [person] = await readServiceRows(
+    'personnel',
+    'emp_code,first_name,surname,job_title,status,medical_expiry,induction_expiry',
+    'emp_code',
+    data.employee_code,
+    personnelRowsSchema.element
+  );
+  return { person, badgeValid: false, selectedOperator: data };
+}
+
+function validatePersonnelClearance(
+  person: PersonnelRow | undefined,
+  machineType: string,
+  now: Date
+): NextResponse | null {
+  if (person?.status?.toLowerCase() !== 'active') {
+    return jsonError('Personnel record is not active', 403, 'OPERATOR_INACTIVE');
+  }
+  if (!matchesMachineType(person.job_title, machineType)) {
+    return jsonError(
+      `Operator job title does not match ${machineType}`,
+      403,
+      'MACHINE_TYPE_MISMATCH'
+    );
+  }
+  const medicalValid = dateIsCurrent(person.medical_expiry, now);
+  const inductionValid = dateIsCurrent(person.induction_expiry, now);
+  if (!medicalValid || !inductionValid) {
+    const reasons = [
+      !medicalValid ? 'medical clearance missing or expired' : null,
+      !inductionValid ? 'induction missing or expired' : null,
+    ].filter(Boolean);
+    return jsonError(`Assignment blocked: ${reasons.join(' and ')}`, 403, 'OPERATOR_NOT_CLEARED');
+  }
+  return null;
+}
+
+async function resolveActiveOperatorRecord(
+  supabase: SupabaseServerClient,
+  selectedOperator: OperatorRow | null,
+  empCode: string
+): Promise<OperatorRow | NextResponse> {
+  if (selectedOperator) return selectedOperator;
+  const { data: operator, error } = await supabase
+    .from('operators')
+    .select('id, full_name, employee_code')
+    .eq('employee_code', empCode)
+    .eq('active', true)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (error) throw new Error(`Operator directory lookup failed: ${error.message}`);
+  if (!operator) {
+    return jsonError(
+      'Personnel badge has no active Control Room operator record',
+      403,
+      'OPERATOR_NOT_REGISTERED'
+    );
+  }
+  return operator;
+}
+
+async function resolveActiveSiteId(
+  supabase: SupabaseServerClient,
+  preferredSiteId: string | null | undefined
+): Promise<string | NextResponse> {
+  let siteId = preferredSiteId ?? null;
+  if (!siteId) {
+    const { data: defaultSite } = await supabase
+      .from('sites')
+      .select('id')
+      .eq('active', true)
+      .is('deleted_at', null)
+      .limit(1)
+      .maybeSingle();
+    siteId = defaultSite?.id ?? null;
+  }
+  if (!siteId) {
+    return jsonError('Select a site before assigning this machine', 422, 'SITE_REQUIRED');
+  }
+  const { data: site, error } = await supabase
+    .from('sites')
+    .select('id')
+    .eq('id', siteId)
+    .eq('active', true)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (error) throw new Error(`Site lookup failed: ${error.message}`);
+  if (!site) return jsonError('Selected site is not active or accessible', 403, 'SITE_INVALID');
+  return siteId;
+}
+
+async function invalidateScanCaches(): Promise<void> {
+  await revalidateTagInRouteHandler(CACHE_TAGS.TABLE_MACHINE_OPERATIONS, { expire: 0 });
+  await revalidateTagInRouteHandler(CACHE_TAGS.CONTROL_ROOM, 'max');
+  await revalidateTagInRouteHandler(CACHE_TAGS.MACHINE_OPERATIONS, 'max');
+}
+
+function buildAssignmentPayload(params: {
+  machineDto: ReturnType<typeof buildMachineDto>;
+  operator: OperatorRow;
+  operationId: string;
+  now: Date;
+  alreadyAssigned: boolean;
+  badgeValid: boolean;
+  extraCapabilities?: Record<string, boolean>;
+}) {
+  const { machineDto, operator, operationId, now, alreadyAssigned, badgeValid, extraCapabilities } =
+    params;
+  return machineOperatorScanResponseSchema.parse({
+    stage: 'assignment',
+    machine: {
+      ...machineDto,
+      capabilities: { ...machineDto.capabilities, ...(extraCapabilities ?? {}) },
+    },
+    operator: { id: operator.id, name: operator.full_name },
+    operationId,
+    assignedAt: now.toISOString(),
+    alreadyAssigned,
+    checks: {
+      machineActive: true,
+      badgeValid,
+      badgeScanned: badgeValid,
+      operatorActive: true,
+      medicalValid: true,
+      inductionValid: true,
+      machineQualification: 'not_configured',
+    },
+  });
+}
+
+function mapRpcRejection(rpcObj: {
+  allowed?: boolean;
+  code?: string;
+  reason?: string;
+}): NextResponse {
+  if (rpcObj.code === 'MACHINE_OCCUPIED') {
+    return jsonError(
+      rpcObj.reason ?? 'Machine already has an active operator this shift',
+      409,
+      'MACHINE_ASSIGNED'
+    );
+  }
+  if (rpcObj.code === 'CLEARANCE_EXPIRED') {
+    return jsonError(
+      rpcObj.reason ?? 'Assignment blocked: medical or induction expired',
+      403,
+      'OPERATOR_NOT_CLEARED'
+    );
+  }
+  return jsonError(
+    rpcObj.reason ?? 'Machine dispatch could not be authorized',
+    403,
+    rpcObj.code ?? 'DISPATCH_BLOCKED'
+  );
+}
+
+async function tryRpcDispatch(params: {
+  supabase: SupabaseServerClient;
+  machineId: string;
+  machineDto: ReturnType<typeof buildMachineDto>;
+  operator: OperatorRow;
+  siteId: string;
+  departmentId: string;
+  shiftDate: string;
+  shiftType: string;
+  now: Date;
+  employeeId: string;
+  badgeValid: boolean;
+}): Promise<NextResponse | null> {
+  if (typeof params.supabase.rpc !== 'function') return null;
+  try {
+    const { data: rpcData, error: rpcError } = await params.supabase.rpc(
+      'atomic_machine_operator_dispatch',
+      {
+        p_machine_id: params.machineId,
+        p_operator_id: params.operator.id,
+        p_site_id: params.siteId,
+        p_department_id: params.departmentId,
+        p_shift_date: params.shiftDate,
+        p_shift_type: params.shiftType,
+        p_start_time: operationalTime(params.now),
+        p_created_by: params.employeeId,
+      }
+    );
+    if (rpcError || !rpcData || typeof rpcData !== 'object') return null;
+    const rpcObj = rpcData as {
+      allowed?: boolean;
+      code?: string;
+      reason?: string;
+      alreadyAssigned?: boolean;
+      operationId?: string;
+      machineCapabilities?: Record<string, boolean>;
+    };
+    if (rpcObj.allowed === false) return mapRpcRejection(rpcObj);
+    if (rpcObj.allowed !== true || !rpcObj.operationId) return null;
+
+    const result = buildAssignmentPayload({
+      machineDto: params.machineDto,
+      operator: params.operator,
+      operationId: rpcObj.operationId,
+      now: params.now,
+      alreadyAssigned: Boolean(rpcObj.alreadyAssigned),
+      badgeValid: params.badgeValid,
+      extraCapabilities: rpcObj.machineCapabilities,
+    });
+    if (!rpcObj.alreadyAssigned) await invalidateScanCaches();
+    logger.info(
+      { machineId: params.machineId, operatorId: params.operator.id, via: 'rpc' },
+      'Machine operator scan processed'
+    );
+    return NextResponse.json(result, { status: rpcObj.alreadyAssigned ? 200 : 201 });
+  } catch (rpcErr) {
+    logError(rpcErr, { context: 'control_room_atomic_dispatch_rpc_fallback' });
+    return null;
+  }
+}
+
+async function handleFallbackDispatch(params: {
+  supabase: SupabaseServerClient;
+  machineId: string;
+  machineDto: ReturnType<typeof buildMachineDto>;
+  operator: OperatorRow;
+  siteId: string;
+  departmentId: string;
+  shiftDate: string;
+  shiftType: string;
+  now: Date;
+  employeeId: string;
+  badgeValid: boolean;
+}): Promise<NextResponse> {
+  const { data: currentOperation, error: currentError } = await params.supabase
+    .from('machine_operations')
+    .select('id, operator_id, site_id')
+    .eq('department_id', params.departmentId)
+    .eq('machine_id', params.machineId)
+    .eq('shift_date', params.shiftDate)
+    .eq('shift_type', params.shiftType)
+    .is('end_time', null)
+    .limit(1)
+    .maybeSingle();
+  if (currentError) {
+    throw new Error(`Current machine assignment lookup failed: ${currentError.message}`);
+  }
+  if (currentOperation) {
+    if (
+      currentOperation.operator_id === params.operator.id &&
+      currentOperation.site_id === params.siteId
+    ) {
+      return NextResponse.json(
+        buildAssignmentPayload({
+          machineDto: params.machineDto,
+          operator: params.operator,
+          operationId: currentOperation.id,
+          now: params.now,
+          alreadyAssigned: true,
+          badgeValid: params.badgeValid,
+        })
+      );
+    }
+    return jsonError('Machine already has an active operator this shift', 409, 'MACHINE_ASSIGNED');
+  }
+
+  const { data: operation, error: insertError } = await params.supabase
+    .from('machine_operations')
+    .insert({
+      department_id: params.departmentId,
+      machine_id: params.machineId,
+      operator_id: params.operator.id,
+      site_id: params.siteId,
+      shift_date: params.shiftDate,
+      shift_type: params.shiftType,
+      start_time: operationalTime(params.now),
+      created_by: params.employeeId,
+    })
+    .select('id')
+    .single();
+  if (insertError) {
+    if (insertError.code === '23505') {
+      return jsonError(
+        'Machine assignment conflicts with an existing shift record',
+        409,
+        'DUPLICATE'
+      );
+    }
+    throw new Error(`Machine assignment insert failed: ${insertError.message}`);
+  }
+
+  await invalidateScanCaches();
+  logger.info(
+    { machineId: params.machineId, operatorId: params.operator.id, via: 'fallback' },
+    'Machine operator scan processed'
+  );
+  return NextResponse.json(
+    buildAssignmentPayload({
+      machineDto: params.machineDto,
+      operator: params.operator,
+      operationId: operation.id,
+      now: params.now,
+      alreadyAssigned: false,
+      badgeValid: params.badgeValid,
+    }),
+    { status: 201 }
+  );
+}
+
+async function executeScanAssignment(
+  supabase: SupabaseServerClient,
+  employee: {
+    id: string;
+    role: string;
+    department_id: string | null;
+    accessible_departments: string[] | null;
+  },
+  input: z.infer<typeof machineOperatorScanRequestSchema>
+): Promise<NextResponse> {
+  if (
+    !canAccessDepartment(employee, input.departmentId) ||
+    !['admin', 'operator', 'supervisor'].includes(employee.role)
+  ) {
+    return jsonError('Not authorized for Control Room assignments', 403, 'FORBIDDEN');
+  }
+  const machine = await findMachine(supabase, input.machineCode, input.machineId);
+  if (!machine?.active) {
+    return jsonError('Active machine was not found for this scan', 404, 'MACHINE_NOT_FOUND');
+  }
+  const machineDto = buildMachineDto(machine);
+  if (!input.operatorCode && !input.operatorId) {
+    return NextResponse.json(
+      machineOperatorScanResponseSchema.parse({ stage: 'machine', machine: machineDto })
+    );
+  }
+  const resolved = input.operatorCode
+    ? await resolveOperatorFromBadge(input.operatorCode)
+    : await resolveOperatorFromId(supabase, input.operatorId!);
+  if (resolved instanceof NextResponse) return resolved;
+
+  const now = new Date();
+  const clearanceError = validatePersonnelClearance(resolved.person, machine.machine_type, now);
+  if (clearanceError) return clearanceError;
+
+  const operator = await resolveActiveOperatorRecord(
+    supabase,
+    resolved.selectedOperator,
+    resolved.person!.emp_code
+  );
+  if (operator instanceof NextResponse) return operator;
+
+  const siteId = await resolveActiveSiteId(supabase, machine.site_id ?? input.siteId);
+  if (siteId instanceof NextResponse) return siteId;
+
+  const dispatchArgs = {
+    supabase,
+    machineId: machine.id,
+    machineDto,
+    operator,
+    siteId,
+    departmentId: input.departmentId,
+    shiftDate: getOperationalToday('Africa/Johannesburg'),
+    shiftType: getCurrentShift(now, 'Africa/Johannesburg'),
+    now,
+    employeeId: employee.id,
+    badgeValid: resolved.badgeValid,
+  };
+  return (await tryRpcDispatch(dispatchArgs)) ?? (await handleFallbackDispatch(dispatchArgs));
+}
+
 export async function POST(request: Request) {
   return withRateLimit(request, async () => {
     try {
       const supabase = await createServerSupabaseClient();
-      const principal = await getAuthenticatedEmployee(supabase);
-      if (!principal) return jsonError('Authentication required', 401, 'UNAUTHENTICATED');
-      if (!principal.employee) return jsonError('Employee record not found', 403, 'NO_EMPLOYEE');
-      if (!ALLOWED_SCAN_ROLES.has(principal.employee.role)) {
-        return jsonError('Role not authorized for machine operator scans', 403, 'FORBIDDEN');
-      }
+      const employee = await authorizeScanPost(supabase);
+      if (employee instanceof NextResponse) return employee;
 
-      const rawBody = await request.text();
-      if (new TextEncoder().encode(rawBody).byteLength > 16 * 1024) {
-        return jsonError('Request body too large', 413, 'BODY_TOO_LARGE');
-      }
+      const input = await parseScanRequest(request);
+      if (input instanceof NextResponse) return input;
 
-      let body: unknown;
-      try {
-        body = JSON.parse(rawBody);
-      } catch {
-        return jsonError('Malformed JSON', 400, 'MALFORMED_JSON');
-      }
-      const parsed = machineOperatorScanRequestSchema.safeParse(body);
-      if (!parsed.success) return jsonError('Invalid scanner request', 400, 'INVALID_REQUEST');
-      const input = parsed.data;
-
-      const employee = principal.employee;
-      if (
-        !canAccessDepartment(employee, input.departmentId) ||
-        !['admin', 'operator', 'supervisor'].includes(employee.role)
-      ) {
-        return jsonError('Not authorized for Control Room assignments', 403, 'FORBIDDEN');
-      }
-
-      const machine = await findMachine(supabase, input.machineCode, input.machineId);
-      if (!machine?.active) {
-        return jsonError('Active machine was not found for this scan', 404, 'MACHINE_NOT_FOUND');
-      }
-
-      const machineDto = buildMachineDto(machine);
-
-      if (!input.operatorCode && !input.operatorId) {
-        const preview = machineOperatorScanResponseSchema.parse({
-          stage: 'machine',
-          machine: machineDto,
-        });
-        return NextResponse.json(preview);
-      }
-
-      let person: z.infer<typeof personnelRowsSchema.element> | undefined;
-      let badgeValid = false;
-      let selectedOperator: { id: string; full_name: string; employee_code: string } | null = null;
-      if (input.operatorCode) {
-        const [qrBadge] = await readServiceRows(
-          'badges',
-          'is_active,entity_type,personnel_id,expires_at',
-          'qr_code',
-          input.operatorCode,
-          badgeRowsSchema.element
-        );
-        const [rfidBadge] = qrBadge
-          ? [undefined]
-          : await readServiceRows(
-              'badges',
-              'is_active,entity_type,personnel_id,expires_at',
-              'rfid_code',
-              input.operatorCode,
-              badgeRowsSchema.element
-            );
-        const badge = qrBadge ?? rfidBadge;
-        if (
-          !badge?.is_active ||
-          badge.entity_type !== 'personnel' ||
-          !badge.personnel_id ||
-          (badge.expires_at && !dateIsCurrent(badge.expires_at, new Date()))
-        ) {
-          return jsonError(
-            'Operator badge is invalid, expired, or not personnel',
-            403,
-            'BADGE_INVALID'
-          );
-        }
-        badgeValid = true;
-        [person] = await readServiceRows(
-          'personnel',
-          'emp_code,first_name,surname,job_title,status,medical_expiry,induction_expiry',
-          'id',
-          badge.personnel_id,
-          personnelRowsSchema.element
-        );
-      } else if (input.operatorId) {
-        const { data, error } = await supabase
-          .from('operators')
-          .select('id, full_name, employee_code')
-          .eq('id', input.operatorId)
-          .eq('active', true)
-          .is('deleted_at', null)
-          .maybeSingle();
-        if (error) throw new Error(`Operator directory lookup failed: ${error.message}`);
-        selectedOperator = data;
-        if (!selectedOperator) {
-          return jsonError('Selected operator is not active', 403, 'OPERATOR_INACTIVE');
-        }
-        [person] = await readServiceRows(
-          'personnel',
-          'emp_code,first_name,surname,job_title,status,medical_expiry,induction_expiry',
-          'emp_code',
-          selectedOperator.employee_code,
-          personnelRowsSchema.element
-        );
-      }
-      const now = new Date();
-      if (person?.status?.toLowerCase() !== 'active') {
-        return jsonError('Personnel record is not active', 403, 'OPERATOR_INACTIVE');
-      }
-      if (!matchesMachineType(person.job_title, machine.machine_type)) {
-        return jsonError(
-          `Operator job title does not match ${machine.machine_type}`,
-          403,
-          'MACHINE_TYPE_MISMATCH'
-        );
-      }
-      const medicalValid = dateIsCurrent(person.medical_expiry, now);
-      const inductionValid = dateIsCurrent(person.induction_expiry, now);
-      if (!medicalValid || !inductionValid) {
-        return jsonError(
-          `Assignment blocked: ${[
-            !medicalValid ? 'medical clearance missing or expired' : null,
-            !inductionValid ? 'induction missing or expired' : null,
-          ]
-            .filter(Boolean)
-            .join(' and ')}`,
-          403,
-          'OPERATOR_NOT_CLEARED'
-        );
-      }
-
-      const { data: operator, error: operatorError } = selectedOperator
-        ? { data: selectedOperator, error: null }
-        : await supabase
-            .from('operators')
-            .select('id, full_name, employee_code')
-            .eq('employee_code', person.emp_code)
-            .eq('active', true)
-            .is('deleted_at', null)
-            .maybeSingle();
-      if (operatorError)
-        throw new Error(`Operator directory lookup failed: ${operatorError.message}`);
-      if (!operator) {
-        return jsonError(
-          'Personnel badge has no active Control Room operator record',
-          403,
-          'OPERATOR_NOT_REGISTERED'
-        );
-      }
-
-      let siteId = machine.site_id ?? input.siteId ?? null;
-      if (!siteId) {
-        const { data: defaultSite } = await supabase
-          .from('sites')
-          .select('id')
-          .eq('active', true)
-          .is('deleted_at', null)
-          .limit(1)
-          .maybeSingle();
-        siteId = defaultSite?.id ?? null;
-      }
-      if (!siteId) {
-        return jsonError('Select a site before assigning this machine', 422, 'SITE_REQUIRED');
-      }
-      const { data: site, error: siteError } = await supabase
-        .from('sites')
-        .select('id')
-        .eq('id', siteId)
-        .eq('active', true)
-        .is('deleted_at', null)
-        .maybeSingle();
-      if (siteError) throw new Error(`Site lookup failed: ${siteError.message}`);
-      if (!site) return jsonError('Selected site is not active or accessible', 403, 'SITE_INVALID');
-
-      const shiftDate = getOperationalToday('Africa/Johannesburg');
-      const shiftType = getCurrentShift(now, 'Africa/Johannesburg');
-
-      // Attempt atomic database dispatch RPC if available in current schema environment
-      if (typeof supabase.rpc === 'function') {
-        try {
-          const { data: rpcData, error: rpcError } = await supabase.rpc(
-            'atomic_machine_operator_dispatch',
-            {
-              p_machine_id: machine.id,
-              p_operator_id: operator.id,
-              p_site_id: siteId,
-              p_department_id: input.departmentId,
-              p_shift_date: shiftDate,
-              p_shift_type: shiftType,
-              p_start_time: operationalTime(now),
-              p_created_by: employee.id,
-            }
-          );
-
-          if (!rpcError && rpcData && typeof rpcData === 'object') {
-            const rpcObj = rpcData as {
-              allowed?: boolean;
-              code?: string;
-              reason?: string;
-              alreadyAssigned?: boolean;
-              operationId?: string;
-              machineCapabilities?: Record<string, boolean>;
-            };
-
-            if (rpcObj.allowed === false) {
-              if (rpcObj.code === 'MACHINE_OCCUPIED') {
-                return jsonError(
-                  rpcObj.reason ?? 'Machine already has an active operator this shift',
-                  409,
-                  'MACHINE_ASSIGNED'
-                );
-              }
-              if (rpcObj.code === 'CLEARANCE_EXPIRED') {
-                return jsonError(
-                  rpcObj.reason ?? 'Assignment blocked: medical or induction expired',
-                  403,
-                  'OPERATOR_NOT_CLEARED'
-                );
-              }
-              return jsonError(
-                rpcObj.reason ?? 'Machine dispatch could not be authorized',
-                403,
-                rpcObj.code ?? 'DISPATCH_BLOCKED'
-              );
-            }
-
-            if (rpcObj.allowed === true && rpcObj.operationId) {
-              const capabilities = {
-                ...machineDto.capabilities,
-                ...(rpcObj.machineCapabilities ?? {}),
-              };
-
-              const result = machineOperatorScanResponseSchema.parse({
-                stage: 'assignment',
-                machine: {
-                  ...machineDto,
-                  capabilities,
-                },
-                operator: { id: operator.id, name: operator.full_name },
-                operationId: rpcObj.operationId,
-                assignedAt: now.toISOString(),
-                alreadyAssigned: Boolean(rpcObj.alreadyAssigned),
-                checks: {
-                  machineActive: true,
-                  badgeValid,
-                  badgeScanned: badgeValid,
-                  operatorActive: true,
-                  medicalValid: true,
-                  inductionValid: true,
-                  machineQualification: 'not_configured',
-                },
-              });
-              if (!rpcObj.alreadyAssigned) {
-                await updateTag(CACHE_TAGS.TABLE_MACHINE_OPERATIONS);
-                await revalidateTagInRouteHandler(CACHE_TAGS.CONTROL_ROOM, 'max');
-                await revalidateTagInRouteHandler(CACHE_TAGS.MACHINE_OPERATIONS, 'max');
-              }
-              return NextResponse.json(result, { status: rpcObj.alreadyAssigned ? 200 : 201 });
-            }
-          }
-        } catch (rpcErr) {
-          logError(rpcErr, { context: 'control_room_atomic_dispatch_rpc_fallback' });
-        }
-      }
-
-      const { data: currentOperation, error: currentOperationError } = await supabase
-        .from('machine_operations')
-        .select('id, operator_id, site_id')
-        .eq('department_id', input.departmentId)
-        .eq('machine_id', machine.id)
-        .eq('shift_date', shiftDate)
-        .eq('shift_type', shiftType)
-        .is('end_time', null)
-        .limit(1)
-        .maybeSingle();
-      if (currentOperationError) {
-        throw new Error(
-          `Current machine assignment lookup failed: ${currentOperationError.message}`
-        );
-      }
-      if (currentOperation) {
-        if (currentOperation.operator_id === operator.id && currentOperation.site_id === siteId) {
-          const alreadyAssigned = machineOperatorScanResponseSchema.parse({
-            stage: 'assignment',
-            machine: machineDto,
-            operator: { id: operator.id, name: operator.full_name },
-            operationId: currentOperation.id,
-            assignedAt: now.toISOString(),
-            alreadyAssigned: true,
-            checks: {
-              machineActive: true,
-              badgeValid,
-              badgeScanned: badgeValid,
-              operatorActive: true,
-              medicalValid: true,
-              inductionValid: true,
-              machineQualification: 'not_configured',
-            },
-          });
-          return NextResponse.json(alreadyAssigned);
-        }
-        return jsonError(
-          'Machine already has an active operator this shift',
-          409,
-          'MACHINE_ASSIGNED'
-        );
-      }
-
-      const { data: operation, error: insertError } = await supabase
-        .from('machine_operations')
-        .insert({
-          department_id: input.departmentId,
-          machine_id: machine.id,
-          operator_id: operator.id,
-          site_id: siteId,
-          shift_date: shiftDate,
-          shift_type: shiftType,
-          start_time: operationalTime(now),
-          created_by: employee.id,
-        })
-        .select('id')
-        .single();
-      if (insertError) {
-        if (insertError.code === '23505') {
-          return jsonError(
-            'Machine assignment conflicts with an existing shift record',
-            409,
-            'DUPLICATE'
-          );
-        }
-        throw new Error(`Machine assignment insert failed: ${insertError.message}`);
-      }
-
-      const result = machineOperatorScanResponseSchema.parse({
-        stage: 'assignment',
-        machine: machineDto,
-        operator: { id: operator.id, name: operator.full_name },
-        operationId: operation.id,
-        assignedAt: now.toISOString(),
-        alreadyAssigned: false,
-        checks: {
-          machineActive: true,
-          badgeValid,
-          badgeScanned: badgeValid,
-          operatorActive: true,
-          medicalValid: true,
-          inductionValid: true,
-          machineQualification: 'not_configured',
-        },
-      });
-      await updateTag(CACHE_TAGS.TABLE_MACHINE_OPERATIONS);
-      await revalidateTagInRouteHandler(CACHE_TAGS.CONTROL_ROOM, 'max');
-      await revalidateTagInRouteHandler(CACHE_TAGS.MACHINE_OPERATIONS, 'max');
-      return NextResponse.json(result, { status: 201 });
+      return await executeScanAssignment(supabase, employee, input);
     } catch (error) {
       logError(error, { context: 'control_room_machine_operator_scan' });
       return jsonError('Machine/operator scan could not be processed', 500, 'SCAN_FAILED');

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import withBundleAnalyzer from '@next/bundle-analyzer';
 import { withSentryConfig } from '@sentry/nextjs';
 import { withWorkflow } from 'workflow/next';
+import { buildCspHeader } from './lib/security/csp.js';
 
 const require = createRequire(import.meta.url);
 const { version: PORTAL_VERSION } = require('./package.json');
@@ -181,8 +182,9 @@ const nextConfig = {
     // below have no runtime effect. Consequence, measured on disk: hub department cards request
     // a 155-278 KB JPEG into a ~380 px banner (public/images/departments is 2.0 MB of JPEG).
     // Flip this only together with a custom `loader` (Cloudinary is already allowlisted) — otherwise
-    // Vercel transformation billing resumes on every unique width. The alternative, cheaper path is
-    // pre-generating AVIF/WebP derivatives with sharp (already in the lockfile) at build time.
+    // Vercel transformation billing resumes on every unique width. Pre-generated WebP derivatives
+    // (`*.webp`, `*-card.webp`) are produced from `public/images/departments/*.jpg` via `sharp`
+    // (`pnpm optimize:dept-images` / `pnpm optimize:dept-images:check`).
     unoptimized: true,
     formats: ['image/avif', 'image/webp'],
     minimumCacheTTL: 14400,
@@ -378,15 +380,13 @@ const nextConfig = {
             ? [
                 {
                   key: 'Content-Security-Policy',
-                  value:
-                    "default-src 'self'; script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co https://*.supabase.in https://*.whatsapp.net https://*.whatsapp.com https://res.cloudinary.com; media-src 'self' data: blob: https://*.supabase.co https://*.supabase.in https://res.cloudinary.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.supabase.in wss://*.supabase.in https://us.cloud.langfuse.com https://*.r2.cloudflarestorage.com https://*.grafana.net https://api.open-meteo.com https://arch-system-nest-proxy.vercel.app wss://arch-system-nest-proxy.vercel.app https://plantcor-redis-serverless.vercel.app https://n8n-vercel-alpha.vercel.app https://va.vercel-scripts.com https://web.whatsapp.com https://*.whatsapp.com wss://*.whatsapp.com wss://*.web.whatsapp.com; frame-src 'self' https://*.supabase.co https://challenges.cloudflare.com https://*.grafana.net https://arch-system-nest-proxy.vercel.app https://n8n-vercel-alpha.vercel.app https://web.whatsapp.com https://*.whatsapp.com https://calendar.google.com https://docs.google.com https://drive.google.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self';",
+                  value: buildCspHeader({ isProduction: true }),
                 },
               ]
             : [
                 {
                   key: 'Content-Security-Policy-Report-Only',
-                  value:
-                    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://va.vercel-scripts.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co https://*.supabase.in https://*.whatsapp.net https://*.whatsapp.com https://res.cloudinary.com; media-src 'self' data: blob: https://*.supabase.co https://*.supabase.in https://res.cloudinary.com; connect-src 'self' http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:* https://*.supabase.co wss://*.supabase.co https://*.supabase.in wss://*.supabase.in https://us.cloud.langfuse.com https://*.r2.cloudflarestorage.com https://*.grafana.net https://api.open-meteo.com https://arch-system-nest-proxy.vercel.app wss://arch-system-nest-proxy.vercel.app https://plantcor-redis-serverless.vercel.app https://n8n-vercel-alpha.vercel.app https://va.vercel-scripts.com https://web.whatsapp.com https://*.whatsapp.com wss://*.whatsapp.com wss://*.web.whatsapp.com; frame-src 'self' http://localhost:* http://127.0.0.1:* https://*.ngrok-free.app https://*.supabase.co https://challenges.cloudflare.com https://*.grafana.net https://arch-system-nest-proxy.vercel.app https://n8n-vercel-alpha.vercel.app https://web.whatsapp.com https://*.whatsapp.com https://calendar.google.com https://docs.google.com https://drive.google.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-violations;",
+                  value: buildCspHeader({ isProduction: false, reportUri: '/api/csp-violations' }),
                 },
               ]),
         ],

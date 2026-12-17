@@ -33,7 +33,8 @@ export async function createMiddlewareClient(request: NextRequest) {
         return normalizeSupabaseCookies(all);
       },
       setAll(
-        cookiesToSet: Array<{ name: string; value: string; options?: Record<string, unknown> }>
+        cookiesToSet: Array<{ name: string; value: string; options?: Record<string, unknown> }>,
+        headers?: Record<string, string>
       ) {
         cookiesToSet.forEach(({ name, value }: { name: string; value: string }) =>
           request.cookies.set(name, value)
@@ -58,6 +59,11 @@ export async function createMiddlewareClient(request: NextRequest) {
               sameSite: 'lax',
             })
         );
+        if (headers && typeof supabaseResponse.headers?.set === 'function') {
+          for (const [key, value] of Object.entries(headers)) {
+            supabaseResponse.headers.set(key, value);
+          }
+        }
       },
     },
   });
@@ -71,12 +77,11 @@ export async function createMiddlewareClient(request: NextRequest) {
 }
 
 /**
- * Refreshes the session token using getClaims().
+ * Refreshes and validates the session against the Supabase Auth server using `getUser()`.
  *
- * Per Supabase docs, this should be called in middleware to:
- * 1. Validate the JWT signature
- * 2. Refresh the token if needed
- * 3. Update cookies for both server and browser
+ * Unlike `getClaims()` (which verifies the JWT signature locally via cached JWKS),
+ * `getUser()` makes a network round-trip to the Auth server to detect server-side
+ * session revocation and return the freshest user record.
  */
 export async function refreshSession(supabase: ReturnType<typeof createServerClient>) {
   try {

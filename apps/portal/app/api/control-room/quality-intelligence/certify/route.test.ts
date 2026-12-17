@@ -47,7 +47,7 @@ jest.mock('@/lib/errors/error-logger', () => ({
 }));
 
 jest.mock('@/lib/server-cache', () => ({
-  updateTag: jest.fn().mockResolvedValue(undefined),
+  revalidateTagInRouteHandler: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('@/lib/quality-intelligence/evidence-loader', () => ({
@@ -59,7 +59,7 @@ import {
   loadQualityIntelligenceSnapshot,
   type QualityIntelligenceSnapshot,
 } from '@/lib/quality-intelligence/evidence-loader';
-import { updateTag } from '@/lib/server-cache';
+import { revalidateTagInRouteHandler } from '@/lib/server-cache';
 import { POST } from './route';
 
 const RUN_ID = '22222222-2222-4222-8222-222222222222';
@@ -257,7 +257,7 @@ describe('POST /api/control-room/quality-intelligence/certify', () => {
     expect(json.error.code).toBe('RELEASE_CERTIFICATION_BLOCKED');
     expect(json.certification.status).toBe('BLOCKED');
     expect(insertMock).not.toHaveBeenCalled();
-    expect(updateTag).not.toHaveBeenCalled();
+    expect(revalidateTagInRouteHandler).not.toHaveBeenCalled();
   });
 
   it('returns 200 for authorized admin certification, persists row, and invalidates cache tag', async () => {
@@ -287,7 +287,10 @@ describe('POST /api/control-room/quality-intelligence/certify', () => {
     expect(json.certification.status).toBe('APPROVED');
     expect(json.certification.commitSha).toBe(COMMIT_SHA);
     expect(mockSupabase.from).toHaveBeenCalledWith('quality_release_certifications');
-    expect(updateTag).toHaveBeenCalledWith('dept:control-room:quality-intelligence');
+    expect(revalidateTagInRouteHandler).toHaveBeenCalledWith(
+      'dept:control-room:quality-intelligence',
+      { expire: 0 }
+    );
   });
 
   it('returns explicit persisted=false when quality_release_certifications table is not migrated yet', async () => {
@@ -317,7 +320,10 @@ describe('POST /api/control-room/quality-intelligence/certify', () => {
     expect(json.persisted).toBe(false);
     expect(json.persistenceReason).toContain('not migrated');
     expect(json.certification.status).toBe('APPROVED');
-    expect(updateTag).toHaveBeenCalledWith('dept:control-room:quality-intelligence');
+    expect(revalidateTagInRouteHandler).toHaveBeenCalledWith(
+      'dept:control-room:quality-intelligence',
+      { expire: 0 }
+    );
   });
 
   it('returns 409 when client submits a stale evidenceSha256 digest', async () => {

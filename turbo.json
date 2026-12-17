@@ -38,7 +38,7 @@
         "!**/.storybook/**",
         "!**/tsconfig.storybook.json"
       ],
-      "outputs": [".next/**", "!.next/cache/**", "dist/**"],
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**", "dist/**"],
       "env": [
         "ANALYZE",
         "PORTAL_VERSION",
@@ -63,7 +63,7 @@
         "!**/.storybook/**",
         "!**/tsconfig.storybook.json"
       ],
-      "outputs": [".next/**", "!.next/cache/**"],
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"],
       "env": [
         "ANALYZE",
         "PORTAL_VERSION",
@@ -385,8 +385,7 @@
         "!README.md",
         "!**/*AGENT_TRACER.md",
         "!**/codemap.md",
-        "$TURBO_ROOT$/biome.json",
-        ".eslintrc.*"
+        "$TURBO_ROOT$/biome.json"
       ],
       "outputs": [],
       "cache": true
@@ -398,8 +397,7 @@
         "!README.md",
         "!**/*AGENT_TRACER.md",
         "!**/codemap.md",
-        "$TURBO_ROOT$/biome.json",
-        ".eslintrc.*"
+        "$TURBO_ROOT$/biome.json"
       ],
       "outputs": [],
       "cache": true
@@ -470,7 +468,6 @@
         "!**/*AGENT_TRACER.md",
         "!**/codemap.md",
         "jest.config.*",
-        "vitest.config.*",
         "playwright.config.*"
       ],
       "outputs": [],
@@ -483,8 +480,7 @@
         "!README.md",
         "!**/*AGENT_TRACER.md",
         "!**/codemap.md",
-        "jest.config.*",
-        "vitest.config.*"
+        "jest.config.*"
       ],
       "outputs": ["coverage/**"],
       "cache": true
