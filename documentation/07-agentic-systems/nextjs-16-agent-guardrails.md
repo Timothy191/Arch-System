@@ -16,3 +16,8 @@
 
 - `setAll(cookiesToSet, headers)` in `packages/supabase/src/{middleware,proxy}.ts` must apply both cookies and `Cache-Control` / `Expires` / `Pragma` headers onto `supabaseResponse.headers`.
 - Redirect helpers in `apps/portal/server/proxy.ts` (`copyCookies`) must propagate those auth cache headers onto redirect responses so CDNs/proxies never cache `Set-Cookie` responses.
+
+## 4. CSP with `cacheComponents: true`
+
+- Next.js documents nonce-based CSP (`'nonce-...'` + `'strict-dynamic'`) as **incompatible with Partial Prerendering**. With `cacheComponents: true`, prerendered shells bake a nonce generated at render time while `proxy.ts` emits a fresh header nonce per request, so every script tag mismatches the policy and gets blocked (blank white screen).
+- `apps/portal/lib/security/csp.js` therefore keeps `'unsafe-inline'` in `script-src` and must not emit a nonce or `'strict-dynamic'`. Do not set `Content-Security-Policy` or `x-nonce` on `request.headers` for nonce extraction.

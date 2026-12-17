@@ -21,17 +21,16 @@ function extractDirective(csp: string, name: string): string {
 }
 
 describe('Unified CSP builder', () => {
-  it('enforces per-request nonce and strict-dynamic without unsafe-inline in production script-src', () => {
+  it('allows self and unsafe-inline scripts without nonce or strict-dynamic in production script-src', () => {
     const csp = buildCspHeader({
       isProduction: true,
-      nonce: 'abc123',
     });
 
     const scriptSrc = extractDirective(csp, 'script-src');
     expect(scriptSrc).toContain("'self'");
-    expect(scriptSrc).toContain("'nonce-abc123'");
-    expect(scriptSrc).toContain("'strict-dynamic'");
-    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).toContain("'unsafe-inline'");
+    expect(scriptSrc).not.toContain("'nonce-");
+    expect(scriptSrc).not.toContain("'strict-dynamic'");
     expect(scriptSrc).not.toContain("'unsafe-eval'");
     expect(scriptSrc).toContain('https://va.vercel-scripts.com');
     expect(scriptSrc).toContain('https://challenges.cloudflare.com');
@@ -45,29 +44,28 @@ describe('Unified CSP builder', () => {
     expect(csp).toContain("frame-ancestors 'none'");
   });
 
-  it('includes unsafe-eval, local origins, and report-uri in development when requested', () => {
+  it('includes unsafe-inline, unsafe-eval, local origins, and report-uri in development when requested', () => {
     const csp = buildCspHeader({
       isProduction: false,
-      nonce: 'dev-nonce',
       reportUri: '/api/csp-violations',
     });
 
     const scriptSrc = extractDirective(csp, 'script-src');
-    expect(scriptSrc).toContain("'nonce-dev-nonce'");
-    expect(scriptSrc).toContain("'strict-dynamic'");
+    expect(scriptSrc).toContain("'unsafe-inline'");
+    expect(scriptSrc).not.toContain("'nonce-");
+    expect(scriptSrc).not.toContain("'strict-dynamic'");
     expect(scriptSrc).toContain("'unsafe-eval'");
-    expect(scriptSrc).not.toContain("'unsafe-inline'");
     expect(csp).toContain('http://localhost:*');
     expect(csp).toContain('http://127.0.0.1:*');
     expect(csp).toContain('https://*.ngrok-free.app');
     expect(csp).toContain('report-uri /api/csp-violations;');
   });
 
-  it('omits unsafe-inline in production script-src even without a per-request nonce (next.config.mjs fallback)', () => {
+  it('matches the next.config.mjs fallback script-src in production', () => {
     const csp = buildCspHeader({ isProduction: true });
     const scriptSrc = extractDirective(csp, 'script-src');
     expect(scriptSrc).toBe(
-      "script-src 'self' https://va.vercel-scripts.com https://challenges.cloudflare.com"
+      "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com https://challenges.cloudflare.com"
     );
   });
 
