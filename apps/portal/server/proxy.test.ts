@@ -524,12 +524,11 @@ describe('proxy', () => {
         ?.split(';')
         .map((d) => d.trim())
         .find((d) => d.startsWith('script-src '));
-      const xNonce = res.headers.get('x-nonce');
-      expect(xNonce).toBeTruthy();
-      expect(scriptSrc).toContain(`'nonce-${xNonce}'`);
-      expect(scriptSrc).toContain("'strict-dynamic'");
-      expect(scriptSrc).not.toContain("'unsafe-inline'");
-      expect(req.headers.get('Content-Security-Policy')).toBe(csp);
+      expect(scriptSrc).toContain("'unsafe-inline'");
+      expect(scriptSrc).not.toContain("'nonce-");
+      expect(scriptSrc).not.toContain("'strict-dynamic'");
+      expect(res.headers.get('x-nonce')).toBeNull();
+      expect(req.headers.get('Content-Security-Policy')).toBeNull();
       expect(csp).not.toContain("'unsafe-eval'");
       expect(csp).not.toContain('http://localhost:*');
       expect(csp).not.toContain('http://127.0.0.1:*');
@@ -583,7 +582,8 @@ describe('proxy', () => {
       .split(';')
       .map((d) => d.trim())
       .find((d) => d.startsWith('script-src '));
-    expect(prodScriptSrc).not.toContain("'unsafe-inline'");
+    expect(prodScriptSrc).toContain("'unsafe-inline'");
+    expect(prodScriptSrc).not.toContain("'nonce-");
     expect(prodCsp).toContain("object-src 'none'");
     expect(prodCsp).toContain("base-uri 'self'");
     expect(prodCsp).toContain("form-action 'self'");

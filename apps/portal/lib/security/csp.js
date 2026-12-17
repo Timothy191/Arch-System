@@ -65,16 +65,18 @@ export function resolveGatewayConnectOrigin(rawGatewayUrl) {
 
 /**
  * Builds the canonical Content-Security-Policy header value shared by
- * `apps/portal/proxy.ts` (per-request nonce) and `apps/portal/next.config.mjs`.
+ * `apps/portal/proxy.ts` (per-request headers) and `apps/portal/next.config.mjs`.
  *
- * @param {{ isProduction: boolean; nonce?: string; gatewayConnectOrigin?: string; reportUri?: string }} options
+ * Uses `'unsafe-inline'` for `script-src` instead of a per-request nonce:
+ * nonce-based CSP is incompatible with Partial Prerendering, and this portal
+ * runs with `cacheComponents: true`, so prerendered shells bake a stale nonce
+ * that never matches the request header. See the bundled Next.js CSP guide.
+ *
+ * @param {{ isProduction: boolean; gatewayConnectOrigin?: string; reportUri?: string }} options
  * @returns {string}
  */
-export function buildCspHeader({ isProduction, nonce, gatewayConnectOrigin = '', reportUri }) {
-  const scriptTokens = ["'self'"];
-  if (nonce) {
-    scriptTokens.push(`'nonce-${nonce}'`, "'strict-dynamic'");
-  }
+export function buildCspHeader({ isProduction, gatewayConnectOrigin = '', reportUri }) {
+  const scriptTokens = ["'self'", "'unsafe-inline'"];
   if (!isProduction) {
     scriptTokens.push("'unsafe-eval'");
   }
