@@ -76,6 +76,7 @@ const traceExcludes = [
   '**/REVIEW.md',
   '**/AGENT_TRACER.md',
   '**/*AGENT_TRACER.md',
+  '**/codemap.md',
   '**/.mcp.json*',
   // Non-production trees
   '**/docs/**',
