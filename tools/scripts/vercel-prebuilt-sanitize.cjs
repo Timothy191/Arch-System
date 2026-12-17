@@ -12,10 +12,10 @@
 
 /**
  * @file tools/scripts/vercel-prebuilt-sanitize.cjs
- * @description Removes .env* and codemap.md entries from prebuilt function filePathMaps.
+ * @description Removes `.env*` and `codemap.md` entries (at any depth) from prebuilt function filePathMaps.
  *
- * `@vercel/next` adds root `.env*` and `codemap.md` files present on disk to each
- * function's `filePathMap`, but `.vercelignore` intentionally excludes them from uploads.
+ * `@vercel/next` adds `.env*` and `codemap.md` files present on disk (at any depth) to each
+ * function's `filePathMap`, while `.vercelignore` intentionally excludes them from uploads.
  * The prebuilt uploader then resolves each mapped path and dies with ENOENT.
  * Hosted (remote) builds never include these ignored files, so stripping these map
  * entries restores parity with the remote build artifact. Runtime env comes from
