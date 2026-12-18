@@ -280,7 +280,7 @@ function runCleanCheck(tokens) {
     }
   }
   console.log(
-    '   ACTION: Finish all remaining [ ] items, verify, then run `pnpm agent:finish -- --message "<type>(<scope>): <summary>" --merge` before concluding.'
+    '   ACTION: Finish all remaining [ ] items, verify, then run `pnpm agent:finish -- --message "<type>(<scope>): <summary>"` and open/update a PR before concluding. Never merge without explicit owner approval.'
   );
   process.exit(strict ? 2 : 0);
 }

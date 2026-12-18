@@ -1,12 +1,12 @@
 ---
 name: deploy-vercel
-description: Deploy Arch-System's portal to Vercel (preview or production, including local prebuilt uploads via VERCEL_PREBUILT=1) with preflight and autonomous release verification. Use when asked to deploy, promote a preview to production, or roll back a Vercel release. Covers the arch-system project guard, the post-deploy /api/version gate with auto-rollback, and verification before shipping.
+description: Deploy Arch-System's portal to Vercel (preview or production, including local prebuilt uploads via VERCEL_PREBUILT=1) with preflight and owner-approved release verification. Use when asked to deploy, promote a preview to production, or roll back a Vercel release. Covers the arch-system project guard, the post-deploy /api/version gate with auto-rollback, and verification before shipping.
 disable-model-invocation: true
 ---
 
 # Deploy (Vercel)
 
-After `pnpm agent:verify` and `pnpm deploy:vercel:preflight:prod` pass, autonomously merge to `main`, push to `origin/main`, and deploy to production via `pnpm deploy:vercel:prod`.
+After `pnpm agent:verify` and `pnpm deploy:vercel:preflight:prod` pass, open or update a pull request and wait. Merge, push to `origin/main`, or run `pnpm deploy:vercel:prod` only with explicit project-owner approval for that action (`.agents/command/CHARTER.md`).
 
 ## 1. Preconditions
 
@@ -28,7 +28,7 @@ pnpm deploy:vercel:preflight:prod # required env vars, Next config, Supabase/DB 
 
 ```bash
 pnpm deploy:vercel:preview        # tools/scripts/vercel-deploy.sh --preview
-pnpm deploy:vercel:prod           # tools/scripts/vercel-deploy.sh --prod  (autonomous after agent:verify)
+pnpm deploy:vercel:prod           # tools/scripts/vercel-deploy.sh --prod  (owner approval required)
 ```
 
 `vercel-deploy.sh` runs the preflight itself, runs `vercel link --yes` if `.vercel/project.json` is absent, then calls `vercel deploy --yes` (`--prod` for production). With `VERCEL_PREBUILT=1` it builds locally, runs `tools/scripts/vercel-prebuilt-sanitize.cjs` (strips `.env*` and `codemap.md` `filePathMap` entries at any depth or the uploader dies with ENOENT), then deploys `--prebuilt`. The `vercel` CLI comes from mise.

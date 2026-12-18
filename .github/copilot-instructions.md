@@ -122,7 +122,7 @@ Commit both source and generated files in the same atomic change.
 
 - One commit per task; no amend/force-push without permission; never `--no-verify`.
 - Husky runs `quality-gate-pre-commit.cjs` (QG-1) on commit and `turbo:affected:type-check`, `biome-parse-guard.cjs`, `agent-verify.sh` (cached <15m per tree), and `quality-gate-pre-push.cjs` on push.
-- Follow `.agents/rules/universal-agent-workflow.md`: assess -> break into `- [ ]` checkboxes (`1` task = `1` checkbox) -> branch (`pnpm agent:start`) -> finish all primary, related, and recommended items -> verify -> `pnpm agent:finish -- --message "<type>(<scope>): <summary>" --merge` (once `pnpm agent:verify` passes and `--ff-only` merge succeeds, autonomously push to `origin/main` and deploy via `pnpm deploy:vercel:prod`).
+- Follow `.agents/rules/universal-agent-workflow.md`: assess -> break into `- [ ]` checkboxes (`1` task = `1` checkbox) -> branch (`pnpm agent:start`) -> finish all primary, related, and recommended items -> verify -> `pnpm agent:finish -- --message "<type>(<scope>): <summary>"` -> open/update a PR. Never merge, push to `main`, or deploy without explicit project-owner approval (`.agents/command/CHARTER.md`).
 
 ---
 

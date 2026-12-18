@@ -28,7 +28,7 @@ if [ -f .agents/memory_base/index.json ]; then
 fi
 
 echo -e "\n### Universal Cross-Agent Flow (.agents/rules/universal-agent-workflow.md)"
-echo "- Flow: Assess -> Atomic [ ] Checklist (1 task = 1 checkbox) -> Branch (pnpm agent:start) -> Complete all primary, related & recommended items (0 [ ] left) -> Verify -> Safe commit/merge (pnpm agent:finish -- --message \"<type>(<scope>): <summary>\" --merge)."
+echo "- Flow: Assess -> Atomic [ ] Checklist (1 task = 1 checkbox) -> Branch (pnpm agent:start) -> Complete all primary, related & recommended items (0 [ ] left) -> Verify -> Safe commit (pnpm agent:finish -- --message \"<type>(<scope>): <summary>\") -> Open/update PR; never merge without explicit owner approval."
 if [ -f .ci-local/active-checklist.md ]; then
   echo -e "\n### Open Active Checklist (.ci-local/active-checklist.md)"
   cat .ci-local/active-checklist.md

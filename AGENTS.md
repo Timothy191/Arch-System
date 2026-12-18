@@ -14,6 +14,13 @@ Arch-System (Plantcor / Arch OS) is a production industrial mining portal: multi
 - `libs/`: feature slices `libs/features/{auth,departments,hub}` and shared code `libs/shared/{data-access,hooks,utils}`.
 - `packages/`: `contract`, `database`, `supabase`, `theme`, `ui`, `redis`, `rate-limiter`, `logger`, `errors`, `eval`, `agents`, `code-intelligence`, `intelligence`, `utils`, `typescript-config`.
 
+## Request and data flow
+
+- `apps/portal/proxy.ts` sets tracing and CSP, then `server/proxy.ts` refreshes the Supabase session, gates routes by role and department, and resolves department slugs to UUIDs. Sessions and lookups are cached in Redis.
+- `public.employees` is the authorization source of truth. Server code authorizes against it in addition to RLS.
+- Schema changes flow from `packages/database/migrations/` to generated types in `@repo/supabase`, with matching Zod schemas in `@repo/contract`.
+- `workers/scada-monitor.js` is a standalone, read-only Cloudflare Worker. Do not deploy it without explicit project-owner approval.
+
 ## Toolchain
 
 - Node 24 and pnpm 9.15.9 only (`mise.toml`, `.node-version`, `packageManager`, `engine-strict=true`). Run every command from this repo root.
@@ -43,6 +50,13 @@ Arch-System (Plantcor / Arch OS) is a production industrial mining portal: multi
 | `pnpm env:check`                                 | Validates `apps/portal/.env` against `libs/shared/utils/src/env.ts`.                                                                                |
 
 Single portal test: `pnpm --filter portal test -- --testPathPatterns="name"`. Jest 30 takes the plural `--testPathPatterns`; the singular form silently matches nothing.
+
+Other test entry points:
+
+- One Jest package: `pnpm --filter @repo/<name> exec jest <pattern>`
+- One department: `pnpm test:dept <slug>`
+- SCADA worker: `pnpm test:workers`
+- E2E: `pnpm test:e2e` (needs the portal on `:3000` and Chromium)
 
 Environment gates: `RUN_LIVE_E2E=1` enables live E2E inside `agent:verify`; `CODEGRAPH_STRICT=1` makes a missing CodeGraph index fail hard; `FORCE_AGENT_VERIFY=1` bypasses the pre-push evidence cache.
 
