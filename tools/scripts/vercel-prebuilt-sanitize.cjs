@@ -12,12 +12,12 @@
 
 /**
  * @file tools/scripts/vercel-prebuilt-sanitize.cjs
- * @description Removes .env* entries from prebuilt function filePathMaps.
+ * @description Removes `.env*` and `codemap.md` entries (at any depth) from prebuilt function filePathMaps.
  *
- * `@vercel/next` adds every root `.env*` file present on disk to each function's
- * `filePathMap`, but `.vercelignore` intentionally excludes them from uploads.
+ * `@vercel/next` adds `.env*` and `codemap.md` files present on disk (at any depth) to each
+ * function's `filePathMap`, while `.vercelignore` intentionally excludes them from uploads.
  * The prebuilt uploader then resolves each mapped path and dies with ENOENT.
- * Hosted (remote) builds never include local env files, so stripping these map
+ * Hosted (remote) builds never include these ignored files, so stripping these map
  * entries restores parity with the remote build artifact. Runtime env comes from
  * the Vercel project environment, not from bundled files.
  */
@@ -26,7 +26,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const FUNCTIONS_ROOT = path.resolve('.vercel/output/functions');
-const ENV_ENTRY = /(^|\/)\.env(\.|$)/;
+const IGNORED_ENTRY = /(^|\/)(\.env(\.|$)|codemap\.md$)/;
 
 function collectConfigs(dir, acc) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -37,29 +37,56 @@ function collectConfigs(dir, acc) {
   return acc;
 }
 
-function stripEnvEntries(configPath) {
+function normalizeEntryPath(entry) {
+  return String(entry).replace(/\\/g, '/');
+}
+
+function isIgnoredEntry(key, value) {
+  if (IGNORED_ENTRY.test(normalizeEntryPath(key))) return true;
+  return typeof value === 'string' && IGNORED_ENTRY.test(normalizeEntryPath(value));
+}
+
+function stripIgnoredEntries(configPath) {
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const map = config.filePathMap;
   if (!map || typeof map !== 'object') return 0;
-  const envKeys = Object.keys(map).filter((key) => ENV_ENTRY.test(key));
-  for (const key of envKeys) delete map[key];
-  if (envKeys.length > 0) {
+  const ignoredKeys = Object.keys(map).filter((key) => isIgnoredEntry(key, map[key]));
+  for (const key of ignoredKeys) delete map[key];
+  if (ignoredKeys.length > 0) {
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
   }
-  return envKeys.length;
+  return ignoredKeys.length;
 }
 
-if (!fs.existsSync(FUNCTIONS_ROOT)) {
-  console.warn(`⚠️  [PREBUILT SANITIZE] ${FUNCTIONS_ROOT} not found; nothing to sanitize.`);
-  process.exit(0);
+function sanitizeFunctionsDir(functionsRoot = FUNCTIONS_ROOT) {
+  if (!fs.existsSync(functionsRoot)) {
+    return { found: false, configs: 0, stripped: 0 };
+  }
+  let configs = 0;
+  let stripped = 0;
+  for (const configPath of collectConfigs(functionsRoot, [])) {
+    configs += 1;
+    stripped += stripIgnoredEntries(configPath);
+  }
+  return { found: true, configs, stripped };
 }
 
-let configs = 0;
-let stripped = 0;
-for (const configPath of collectConfigs(FUNCTIONS_ROOT, [])) {
-  configs += 1;
-  stripped += stripEnvEntries(configPath);
+if (require.main === module) {
+  const result = sanitizeFunctionsDir(FUNCTIONS_ROOT);
+  if (!result.found) {
+    console.warn(`⚠️  [PREBUILT SANITIZE] ${FUNCTIONS_ROOT} not found; nothing to sanitize.`);
+    process.exit(0);
+  }
+  console.log(
+    `✅ [PREBUILT SANITIZE] Removed ${result.stripped} ignored (.env* / codemap.md) filePathMap entries across ${result.configs} function config(s).`
+  );
 }
-console.log(
-  `✅ [PREBUILT SANITIZE] Removed ${stripped} .env* filePathMap entries across ${configs} function config(s).`
-);
+
+module.exports = {
+  FUNCTIONS_ROOT,
+  IGNORED_ENTRY,
+  collectConfigs,
+  isIgnoredEntry,
+  stripIgnoredEntries,
+  sanitizeFunctionsDir,
+};

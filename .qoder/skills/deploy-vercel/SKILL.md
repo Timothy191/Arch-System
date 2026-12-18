@@ -31,7 +31,7 @@ pnpm deploy:vercel:preview        # tools/scripts/vercel-deploy.sh --preview
 pnpm deploy:vercel:prod           # tools/scripts/vercel-deploy.sh --prod  (autonomous after agent:verify)
 ```
 
-`vercel-deploy.sh` runs the preflight itself, runs `vercel link --yes` if `.vercel/project.json` is absent, then calls `vercel deploy --yes` (`--prod` for production). With `VERCEL_PREBUILT=1` it builds locally, runs `tools/scripts/vercel-prebuilt-sanitize.cjs` (strips `.env*` filePathMap entries or the uploader dies with ENOENT), then deploys `--prebuilt`. The `vercel` CLI comes from mise.
+`vercel-deploy.sh` runs the preflight itself, runs `vercel link --yes` if `.vercel/project.json` is absent, then calls `vercel deploy --yes` (`--prod` for production). With `VERCEL_PREBUILT=1` it builds locally, runs `tools/scripts/vercel-prebuilt-sanitize.cjs` (strips `.env*` and `codemap.md` `filePathMap` entries at any depth or the uploader dies with ENOENT), then deploys `--prebuilt`. The `vercel` CLI comes from mise.
 
 ## 4. After deploy
 

@@ -143,7 +143,7 @@
     "verify:preflight": "node tools/scripts/vercel-preflight.cjs --env=production",
     "verify:endpoints": "bash -c 'if [ -z \"${BASE_URL:-}\" ]; then echo \"BASE_URL environment variable is required\" >&2; exit 2; fi; bash scripts/verify-endpoints.sh \"$BASE_URL\"'",
     "verify:env": "bash scripts/check-env-local.sh",
-    "test:deploy-gates": "node --test tools/scripts/vercel-preflight.test.cjs scripts/verify-endpoints.test.mjs",
+    "test:deploy-gates": "node --test tools/scripts/vercel-preflight.test.cjs tools/scripts/vercel-prebuilt-sanitize.test.cjs scripts/verify-endpoints.test.mjs",
     "verify:all": "pnpm lint && pnpm type-check && pnpm test && pnpm test:deploy-gates && pnpm verify:env && pnpm verify:preflight",
     "audit:compliance": "pnpm audit:agents:test && node tools/audits/run-audit.cjs --check && node tools/audits/audit-design-tokens.cjs && pnpm audit:tailwind && node tools/audits/audit-image-optimization.cjs && node tools/audits/audit-data-fetching.cjs && node tools/audits/audit-caching.cjs && node tools/audits/audit-turbopack.cjs && node tools/audits/audit-routing-and-actions.cjs && node tools/audits/audit-server-components.cjs && node tools/audits/audit-hooks-and-clients.cjs && node tools/scripts/vercel-preflight.cjs && node tools/audits/audit-contract-drift.cjs && node tools/audits/audit-rls-matrix.cjs && node tools/audits/audit-agentic-content.cjs --check && node tools/audits/audit-ssot-duplicates.cjs && node tools/scripts/enforce-ownership-headers.mjs && node tools/scripts/generate-third-party-notices.mjs --check && pnpm --filter @repo/database test",
     "audit:explain": "node tools/ops/explain-query-plans.cjs",

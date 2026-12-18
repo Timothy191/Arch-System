@@ -218,5 +218,6 @@ if (require.main === module) {
 }
 
 module.exports = {
+  DEPARTMENT_WEBP_DERIVATIVES,
   ensureOptimizedDepartmentWebpBanners,
 };

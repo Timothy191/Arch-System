@@ -60,8 +60,8 @@ if [ "${PREBUILT}" = "1" ]; then
     BUILD_FLAGS="--prod --yes"
   fi
   vercel build ${BUILD_FLAGS}
-  # @vercel/next maps local .env* files into every function; .vercelignore
-  # excludes them, so the uploader would fail with ENOENT. Strip the entries.
+  # @vercel/next maps local .env* and codemap.md files (at any depth) into every
+  # function; .vercelignore excludes them, so the uploader would fail with ENOENT.
   node tools/scripts/vercel-prebuilt-sanitize.cjs
   DEPLOY_FLAGS="--prebuilt ${DEPLOY_FLAGS}"
 fi
