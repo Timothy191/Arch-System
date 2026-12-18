@@ -2,7 +2,12 @@
 
 ## Architectural Role
 
-`workers/scada-monitor.js` is a standalone Cloudflare Workers ES Module (`arch-system-scada-monitor`) that augments the primary Next.js 16 portal hosted on Vercel (`https://arch-system.vercel.app`). It handles edge sensor heartbeat ingestion, staleness evaluation, and read-only WebSocket connection acknowledgements without proxying or replacing primary portal traffic.
+`workers/scada-monitor.js` is a standalone Cloudflare Workers ES Module (`arch-system-scada-monitor`) that augments the primary Next.js 16 portal hosted on Vercel (`https://plantcorarch.app`). It handles edge sensor heartbeat ingestion, staleness evaluation, and read-only WebSocket connection acknowledgements without proxying or replacing primary portal traffic.
+
+## Deployment Status (ADR-013)
+
+- **Status:** **HOLD (local-only)** — see [ADR-013: SCADA Monitor Deployment Deferral](../docs/wiki/concepts/adr-013-scada-monitor-deployment-deferral.md).
+- **Guardrail:** Passing `pnpm test:workers` or `wrangler deploy --dry-run` establishes technical readiness only, not operational readiness. Agents **must not** deploy this Worker autonomously; deployment requires completing Gates 1–3, the activation checklist in ADR-013, and explicit project-owner approval.
 
 ### Strict Read-Only Industrial Safety Boundary
 
