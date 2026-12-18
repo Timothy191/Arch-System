@@ -18,6 +18,7 @@ const { describe, it } = require('node:test');
 
 const {
   IGNORED_ENTRY,
+  isIgnoredEntry,
   sanitizeFunctionsDir,
   stripIgnoredEntries,
 } = require('./vercel-prebuilt-sanitize.cjs');
@@ -41,7 +42,11 @@ describe('vercel-prebuilt-sanitize', () => {
     ];
     for (const entry of shouldMatch) {
       assert.equal(IGNORED_ENTRY.test(entry), true, `Expected IGNORED_ENTRY to match ${entry}`);
+      assert.equal(isIgnoredEntry(entry, entry), true, `Expected isIgnoredEntry to match ${entry}`);
     }
+
+    assert.equal(isIgnoredEntry('apps\\portal\\codemap.md', 'apps\\portal\\codemap.md'), true);
+    assert.equal(isIgnoredEntry('aliased-map', 'packages/redis/src/codemap.md'), true);
 
     const shouldNotMatch = [
       'apps/portal/my-codemap.md',
@@ -55,6 +60,11 @@ describe('vercel-prebuilt-sanitize', () => {
         IGNORED_ENTRY.test(entry),
         false,
         `Expected IGNORED_ENTRY NOT to match ${entry}`
+      );
+      assert.equal(
+        isIgnoredEntry(entry, entry),
+        false,
+        `Expected isIgnoredEntry NOT to match ${entry}`
       );
     }
   });
@@ -78,20 +88,22 @@ describe('vercel-prebuilt-sanitize', () => {
         JSON.stringify({
           runtime: 'nodejs24.x',
           filePathMap: {
-            '.env': { fsPath: '.env' },
-            'apps/portal/.env.local': { fsPath: 'apps/portal/.env.local' },
-            'codemap.md': { fsPath: 'codemap.md' },
-            'apps/portal/app/admin/codemap.md': { fsPath: 'apps/portal/app/admin/codemap.md' },
-            'apps/portal/server.js': { fsPath: 'apps/portal/server.js' },
+            '.env': '.env',
+            'apps/portal/.env.local': 'apps/portal/.env.local',
+            'codemap.md': 'codemap.md',
+            'apps/portal/app/admin/codemap.md': 'apps/portal/app/admin/codemap.md',
+            'aliased-codemap': 'packages/redis/src/codemap.md',
+            'apps\\portal\\codemap.md': 'apps\\portal\\codemap.md',
+            'apps/portal/server.js': 'apps/portal/server.js',
           },
         })
       );
-      const cleanOriginal = `${JSON.stringify({ runtime: 'nodejs24.x', filePathMap: { 'apps/portal/health.js': { fsPath: 'apps/portal/health.js' } } }, null, 2)}\n`;
+      const cleanOriginal = `${JSON.stringify({ runtime: 'nodejs24.x', filePathMap: { 'apps/portal/health.js': 'apps/portal/health.js' } }, null, 2)}\n`;
       fs.writeFileSync(fn2Config, cleanOriginal);
       fs.writeFileSync(fn3Config, JSON.stringify({ runtime: 'nodejs24.x' }));
 
       const result = sanitizeFunctionsDir(dir);
-      assert.deepEqual(result, { found: true, configs: 3, stripped: 4 });
+      assert.deepEqual(result, { found: true, configs: 3, stripped: 6 });
 
       const updatedFn1 = JSON.parse(fs.readFileSync(fn1Config, 'utf8'));
       assert.deepEqual(Object.keys(updatedFn1.filePathMap), ['apps/portal/server.js']);
@@ -159,5 +171,56 @@ describe('vercel-prebuilt-sanitize', () => {
     assert.equal(banner.height, 432);
     assert.equal(card.width, 480);
     assert.equal(card.height, 270);
+  });
+
+  it('generates, validates, and repairs WebP department derivatives via optimizeDepartmentImages', async () => {
+    const dir = makeTempDir('dept-webp-');
+    try {
+      const srcJpg = path.join(REPO_ROOT, 'apps/portal/public/images/departments/overview.jpg');
+      const tmpJpg = path.join(dir, 'overview.jpg');
+      fs.copyFileSync(srcJpg, tmpJpg);
+
+      const { optimizeDepartmentImages } = await import(
+        path.join(REPO_ROOT, 'scripts/optimize-department-images.mjs')
+      );
+      const sharp = require('sharp');
+
+      const missingCheck = await optimizeDepartmentImages({ dir, check: true });
+      assert.deepEqual(missingCheck.outOfSpec, ['overview.webp', 'overview-card.webp']);
+
+      const generated = await optimizeDepartmentImages({ dir });
+      assert.equal(generated.generatedCount, 2);
+
+      const bannerPath = path.join(dir, 'overview.webp');
+      const cardPath = path.join(dir, 'overview-card.webp');
+      const bannerMeta = await sharp(bannerPath).metadata();
+      const cardMeta = await sharp(cardPath).metadata();
+
+      assert.equal(bannerMeta.format, 'webp');
+      assert.equal(bannerMeta.width, 768);
+      assert.equal(bannerMeta.height, 432);
+      assert.equal(fs.statSync(bannerPath).size <= 95 * 1024, true);
+
+      assert.equal(cardMeta.format, 'webp');
+      assert.equal(cardMeta.width, 480);
+      assert.equal(cardMeta.height, 270);
+      assert.equal(fs.statSync(cardPath).size <= 45 * 1024, true);
+
+      const cleanCheck = await optimizeDepartmentImages({ dir, check: true });
+      assert.deepEqual(cleanCheck.outOfSpec, []);
+
+      // Corrupt card derivative dimensions (640x360) and verify check + repair
+      await sharp(tmpJpg).resize({ width: 640, height: 360 }).webp().toFile(cardPath);
+      const corruptCheck = await optimizeDepartmentImages({ dir, check: true });
+      assert.deepEqual(corruptCheck.outOfSpec, ['overview-card.webp']);
+
+      const repaired = await optimizeDepartmentImages({ dir });
+      assert.equal(repaired.generatedCount, 1);
+      const repairedMeta = await sharp(cardPath).metadata();
+      assert.equal(repairedMeta.width, 480);
+      assert.equal(repairedMeta.height, 270);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

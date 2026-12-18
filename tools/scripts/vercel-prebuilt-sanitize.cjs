@@ -37,11 +37,20 @@ function collectConfigs(dir, acc) {
   return acc;
 }
 
+function normalizeEntryPath(entry) {
+  return String(entry).replace(/\\/g, '/');
+}
+
+function isIgnoredEntry(key, value) {
+  if (IGNORED_ENTRY.test(normalizeEntryPath(key))) return true;
+  return typeof value === 'string' && IGNORED_ENTRY.test(normalizeEntryPath(value));
+}
+
 function stripIgnoredEntries(configPath) {
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const map = config.filePathMap;
   if (!map || typeof map !== 'object') return 0;
-  const ignoredKeys = Object.keys(map).filter((key) => IGNORED_ENTRY.test(key));
+  const ignoredKeys = Object.keys(map).filter((key) => isIgnoredEntry(key, map[key]));
   for (const key of ignoredKeys) delete map[key];
   if (ignoredKeys.length > 0) {
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
@@ -77,6 +86,7 @@ module.exports = {
   FUNCTIONS_ROOT,
   IGNORED_ENTRY,
   collectConfigs,
+  isIgnoredEntry,
   stripIgnoredEntries,
   sanitizeFunctionsDir,
 };

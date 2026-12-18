@@ -21,7 +21,7 @@
  *   node scripts/optimize-department-images.mjs --check  # verify all derivatives exist, are fresh & match spec
  */
 
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,73 +38,100 @@ const args = new Set(process.argv.slice(2));
 const isCheck = args.has('--check');
 const isForce = args.has('--force');
 
-async function needsRegeneration(srcPath, destPath, variant) {
+async function needsRegeneration(destPath, variant) {
   if (!existsSync(destPath)) return true;
   const destStat = statSync(destPath);
-  if (destStat.mtimeMs < statSync(srcPath).mtimeMs) return true;
   if (destStat.size > variant.maxBytes) return true;
-  const meta = await sharp(destPath).metadata();
-  return meta.width !== variant.width || meta.height !== variant.height;
+  const meta = await sharp(readFileSync(destPath)).metadata();
+  return meta.format !== 'webp' || meta.width !== variant.width || meta.height !== variant.height;
 }
 
-async function run() {
-  if (!existsSync(DEPT_IMAGES_DIR)) {
-    console.error(`[optimize-dept-images] Directory not found: ${DEPT_IMAGES_DIR}`);
-    process.exit(1);
+async function processJpgDerivatives({ dir, jpgName, check, force, outOfSpec }) {
+  const base = jpgName.slice(0, -4);
+  const srcPath = path.join(dir, jpgName);
+  let generated = 0;
+
+  for (const variant of DEPARTMENT_WEBP_DERIVATIVES) {
+    const destPath = path.join(dir, `${base}${variant.suffix}`);
+    const needsUpdate = force || (await needsRegeneration(destPath, variant));
+    if (!needsUpdate) continue;
+
+    if (check) {
+      outOfSpec.push(`${base}${variant.suffix}`);
+      continue;
+    }
+
+    await sharp(srcPath)
+      .resize({ width: variant.width, height: variant.height, fit: 'cover' })
+      .webp({
+        quality: variant.quality,
+        effort: variant.effort,
+        smartSubsampling: true,
+      })
+      .toFile(destPath);
+    generated += 1;
   }
 
-  const jpgFiles = readdirSync(DEPT_IMAGES_DIR)
+  return generated;
+}
+
+export async function optimizeDepartmentImages({
+  dir = DEPT_IMAGES_DIR,
+  check = false,
+  force = false,
+} = {}) {
+  if (!existsSync(dir)) {
+    throw new Error(`Directory not found: ${dir}`);
+  }
+
+  const jpgFiles = readdirSync(dir)
     .filter((name) => name.endsWith('.jpg'))
     .sort();
 
-  const missingOrStale = [];
+  const outOfSpec = [];
   let generatedCount = 0;
 
   for (const jpgName of jpgFiles) {
-    const base = jpgName.slice(0, -4);
-    const srcPath = path.join(DEPT_IMAGES_DIR, jpgName);
-
-    for (const variant of DEPARTMENT_WEBP_DERIVATIVES) {
-      const destPath = path.join(DEPT_IMAGES_DIR, `${base}${variant.suffix}`);
-      const needsUpdate = isForce || (await needsRegeneration(srcPath, destPath, variant));
-      if (!needsUpdate) continue;
-
-      if (isCheck) {
-        missingOrStale.push(`${base}${variant.suffix}`);
-        continue;
-      }
-
-      await sharp(srcPath)
-        .resize({ width: variant.width, height: variant.height, fit: 'cover' })
-        .webp({
-          quality: variant.quality,
-          effort: variant.effort,
-          smartSubsampling: true,
-        })
-        .toFile(destPath);
-      generatedCount += 1;
-    }
+    generatedCount += await processJpgDerivatives({ dir, jpgName, check, force, outOfSpec });
   }
 
+  return {
+    jpgCount: jpgFiles.length,
+    expectedCount: jpgFiles.length * DEPARTMENT_WEBP_DERIVATIVES.length,
+    generatedCount,
+    outOfSpec,
+  };
+}
+
+async function main() {
+  const result = await optimizeDepartmentImages({
+    dir: DEPT_IMAGES_DIR,
+    check: isCheck,
+    force: isForce,
+  });
+
   if (isCheck) {
-    if (missingOrStale.length > 0) {
+    if (result.outOfSpec.length > 0) {
       console.error(
-        `[optimize-dept-images] Missing, stale, or out-of-spec derivatives (${missingOrStale.length}): ${missingOrStale.join(', ')}`
+        `[optimize-dept-images] Missing, stale, or out-of-spec derivatives (${result.outOfSpec.length}): ${result.outOfSpec.join(', ')}`
       );
       process.exit(1);
     }
     console.log(
-      `[optimize-dept-images] OK: ${jpgFiles.length} source JPEGs, all ${jpgFiles.length * DEPARTMENT_WEBP_DERIVATIVES.length} WebP derivatives up to date.`
+      `[optimize-dept-images] OK: ${result.jpgCount} source JPEGs, all ${result.expectedCount} WebP derivatives up to date.`
     );
     return;
   }
 
   console.log(
-    `[optimize-dept-images] Done: checked ${jpgFiles.length} JPEGs, generated ${generatedCount} WebP derivative(s).`
+    `[optimize-dept-images] Done: checked ${result.jpgCount} JPEGs, generated ${result.generatedCount} WebP derivative(s).`
   );
 }
 
-run().catch((err) => {
-  console.error('[optimize-dept-images] Failed:', err);
-  process.exit(1);
-});
+const isCliEntry = process.argv[1] && path.resolve(process.argv[1]) === __filename;
+if (isCliEntry) {
+  main().catch((err) => {
+    console.error('[optimize-dept-images] Failed:', err);
+    process.exit(1);
+  });
+}
