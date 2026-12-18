@@ -1,6 +1,9 @@
 # Cloudflare Workers configuration for Arch-System SCADA edge monitor
-# Primary portal hosting remains on Vercel (https://arch-system.vercel.app);
+# Primary portal hosting remains on Vercel (https://plantcorarch.app);
 # do not attach a wildcard /* route to this worker.
+# DEPLOYMENT HOLD (ADR-013): Keep local-only. Do NOT deploy autonomously
+# until all 3 gates and checklist items in
+# docs/wiki/concepts/adr-013-scada-monitor-deployment-deferral.md are approved.
 
 name = "arch-system-scada-monitor"
 main = "workers/scada-monitor.js"
