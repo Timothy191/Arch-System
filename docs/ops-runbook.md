@@ -99,9 +99,9 @@ VERCEL_PREBUILT=1 pnpm deploy:vercel:prod  # production: preflight → QG-4 → 
                                            # → post-deploy gate (auto-rollback on failure)
 ```
 
-- `tools/scripts/vercel-prebuilt-sanitize.cjs` strips root `.env*` filePathMap entries the
-  `@vercel/next` builder injects but `.vercelignore` excludes — without it the prebuilt
-  uploader fails with ENOENT.
+- `tools/scripts/vercel-prebuilt-sanitize.cjs` strips `.env*` and `codemap.md` `filePathMap`
+  entries (at any depth) the `@vercel/next` builder injects but `.vercelignore` excludes —
+  without it the prebuilt uploader fails with ENOENT.
 - `apps/portal/next.config.mjs` mirrors every `outputFileTracingExcludes` pattern with a
   `../../` prefix; Next resolves patterns against `apps/portal`, so repo-root artifacts
   (`.ci-local`, `.vibemon`) only match when prefixed.

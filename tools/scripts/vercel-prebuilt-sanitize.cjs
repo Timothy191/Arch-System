@@ -49,17 +49,34 @@ function stripIgnoredEntries(configPath) {
   return ignoredKeys.length;
 }
 
-if (!fs.existsSync(FUNCTIONS_ROOT)) {
-  console.warn(`⚠️  [PREBUILT SANITIZE] ${FUNCTIONS_ROOT} not found; nothing to sanitize.`);
-  process.exit(0);
+function sanitizeFunctionsDir(functionsRoot = FUNCTIONS_ROOT) {
+  if (!fs.existsSync(functionsRoot)) {
+    return { found: false, configs: 0, stripped: 0 };
+  }
+  let configs = 0;
+  let stripped = 0;
+  for (const configPath of collectConfigs(functionsRoot, [])) {
+    configs += 1;
+    stripped += stripIgnoredEntries(configPath);
+  }
+  return { found: true, configs, stripped };
 }
 
-let configs = 0;
-let stripped = 0;
-for (const configPath of collectConfigs(FUNCTIONS_ROOT, [])) {
-  configs += 1;
-  stripped += stripIgnoredEntries(configPath);
+if (require.main === module) {
+  const result = sanitizeFunctionsDir(FUNCTIONS_ROOT);
+  if (!result.found) {
+    console.warn(`⚠️  [PREBUILT SANITIZE] ${FUNCTIONS_ROOT} not found; nothing to sanitize.`);
+    process.exit(0);
+  }
+  console.log(
+    `✅ [PREBUILT SANITIZE] Removed ${result.stripped} ignored (.env* / codemap.md) filePathMap entries across ${result.configs} function config(s).`
+  );
 }
-console.log(
-  `✅ [PREBUILT SANITIZE] Removed ${stripped} ignored (.env* / codemap.md) filePathMap entries across ${configs} function config(s).`
-);
+
+module.exports = {
+  FUNCTIONS_ROOT,
+  IGNORED_ENTRY,
+  collectConfigs,
+  stripIgnoredEntries,
+  sanitizeFunctionsDir,
+};

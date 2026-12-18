@@ -70,6 +70,22 @@ function runVercel(args) {
   });
 }
 
+function runPrebuiltSanitize() {
+  const sanitizePath = path.resolve(__dirname, 'vercel-prebuilt-sanitize.cjs');
+  return new Promise((resolve, reject) => {
+    const child = spawn('node', [sanitizePath], {
+      cwd: ROOT_DIR,
+      stdio: 'inherit',
+      env: { ...process.env },
+    });
+    child.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`vercel-prebuilt-sanitize.cjs exited with status code ${code}`));
+    });
+    child.on('error', reject);
+  });
+}
+
 async function main() {
   switch (command) {
     case 'build': {
@@ -84,6 +100,7 @@ async function main() {
       const buildFlags = ['build', '--yes'];
       if (isProd) buildFlags.push('--prod');
       await runVercel(buildFlags);
+      await runPrebuiltSanitize();
       console.log(
         chalk.green('✅ Local Vercel prebuilt build completed successfully in .vercel/output.')
       );
@@ -99,6 +116,7 @@ async function main() {
           )
         )
       );
+      await runPrebuiltSanitize();
       const deployFlags = ['deploy', '--prebuilt', '--yes'];
       if (isProd) deployFlags.push('--prod');
       await runVercel(deployFlags);

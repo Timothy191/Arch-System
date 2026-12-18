@@ -183,6 +183,7 @@ if (!fs.existsSync(vercelIgnorePath)) {
     '.cursorrules',
     'REVIEW.md',
     '.mcp.json',
+    '**/codemap.md',
     'tools/',
     'scripts/',
   ];
@@ -230,7 +231,13 @@ if (!fs.existsSync(nextConfigPath)) {
   if (!nextConfigContent.includes('outputFileTracingExcludes')) {
     recordWarn('next.config.mjs should configure outputFileTracingExcludes for agent isolation.');
   } else {
-    const requiredTracingExcludes = ['AGENTS.md', 'CLAUDE.md', '.cursorrules', 'tools/'];
+    const requiredTracingExcludes = [
+      'AGENTS.md',
+      'CLAUDE.md',
+      '.cursorrules',
+      'codemap.md',
+      'tools/',
+    ];
     const missingTracingExcludes = requiredTracingExcludes.filter(
       (p) => !nextConfigContent.includes(p)
     );
