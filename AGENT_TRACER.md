@@ -6,6 +6,12 @@
 
 <!-- cspell:ignore commandcode autohand Autohand styleguides EOVERRIDE PLAYWRIGHT_MISE_DIR btrim unevidenced fastapi agentsroom typegen fulcra uvx Xhakaza Muduwana Mohapi Mabiliso Muretsele Josia -->
 
+## [2026-12-18T20:34:06+02:00] - Agent Release Guidance Aligned With Charter
+
+- Replaced wording that told agents to merge, push to `main`, or deploy autonomously with the owner-approval rule from `.agents/command/CHARTER.md`, across agent rules, skills, hooks, and the Copilot, Cursor, Cline, and Command Code instructions.
+- Removed `--merge` from the closing command suggested by `tools/scripts/agent-lifecycle.cjs`; the flag itself is unchanged.
+- Added request/data flow and more test entry points to `AGENTS.md`.
+
 ## [2026-12-07T10:20:00+02:00] - Control Room Historical Shift Date Selector, Excavator Telemetry HTTP 500 Fix, Weather Delay Column Fix & SAST Hydration Parity
 
 - **Excavator Activity Server Action & Operator Roster (`apps/portal/app/(departments)/[department]/excavator-activity/`, `apps/portal/features/admin/actions/fleet.ts`, `apps/portal/actions/employee-provisioning.ts`)**:

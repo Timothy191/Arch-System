@@ -224,11 +224,11 @@ App Router groups: `(auth)/`, `(departments)/[department]/`, `hub/`, `admin/`, `
 - Mock at the network boundary (Supabase, Redis), not at function calls.
 - Bugfixes require a reproducing test that fails without the fix.
 
-### Git, Branching & Autonomous Release Lifecycle
+### Git, Branching & Owner-Approved Release Lifecycle
 
 - **Always Branch First**: Create a dedicated feature/task branch (`git checkout -b <type>/<scope>`) before executing any user-provided actions. Perform all requested work autonomously on that branch.
 - **Zero Assumptions & 3-Option Uncertainty Prompt**: Never assume, guess, or invent requirements. If any uncertainty remains after grounded codebase inspection, immediately prompt the user with **exactly 3 clear options** (marking Option 1 `(Recommended)`).
-- **Autonomous Release Gate**: After `pnpm agent:verify` passes, autonomously merge to `main` (`--ff-only`), push to GitHub (`git push origin main`), and deploy to Vercel (`pnpm deploy:vercel:prod` / `vercel --prod --yes`).
+- **Owner-Approved Release Gate**: After `pnpm agent:verify` passes, open or update a pull request and stop. Merging, pushing to `main`, and deploying to production each require explicit project-owner approval (`.agents/command/CHARTER.md`).
 - **Conventional Commits**: Enforced via commitlint + Husky (lint-staged on commit, lint + type-check on push). Never use `--no-verify`.
 
 ### Agent Tracing

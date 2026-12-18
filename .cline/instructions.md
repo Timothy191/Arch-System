@@ -6,7 +6,7 @@
 
 ## Core Directives
 
-1. **Follow Universal 6-Step Flow** — follow [`.agents/rules/universal-agent-workflow.md`](../.agents/rules/universal-agent-workflow.md): assess → `- [ ]` 1-task-per-checkbox checklist & branch (`pnpm agent:start`) → complete all primary, related, and recommended items (`0` `[ ]` left) → verify → `pnpm agent:finish -- --message "..." --merge`.
+1. **Follow Universal 6-Step Flow** — follow [`.agents/rules/universal-agent-workflow.md`](../.agents/rules/universal-agent-workflow.md): assess → `- [ ]` 1-task-per-checkbox checklist & branch (`pnpm agent:start`) → complete all primary, related, and recommended items (`0` `[ ]` left) → verify → `pnpm agent:finish -- --message "..."` → open/update a PR; never merge without explicit project-owner approval.
 2. **Never duplicate canonical guidance** — this `.cline/` folder points to `AGENTS.md` and `.agents/`; do not inline their content here.
 3. **Run verification before completion** — `pnpm agent:verify` (28-gate suite), `pnpm type-check`, `pnpm lint`, `pnpm test`.
 4. **Trace every task** — append ISO-8601 entries to root `AGENT_TRACER.md` via `.cline/hooks/post-task-tracer.sh`.

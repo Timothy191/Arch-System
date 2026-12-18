@@ -71,4 +71,4 @@ Always run commands **inside the repository root** (or a sibling project directo
 - [ ] **L0 (Observer):** Autonomous read-only inspection.
 - [ ] **L1 (Advisor):** Autonomous brief/audit creation.
 - [ ] **L2 (Operator):** Code changes verified in worktree with quality gate score $\ge 90$.
-- [ ] **L3 (Executive):** Production deploy / push to `main` runs autonomously once `pnpm agent:verify` passes (destructive DB schema migrations still require specification/verification).
+- [ ] **L3 (Executive):** Production deploy / push to `main` requires explicit project-owner approval for that exact action, even after `pnpm agent:verify` passes (`.agents/command/CHARTER.md`).
